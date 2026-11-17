@@ -19,7 +19,9 @@ def safe_failure(exc):
                 for number in re.findall(r'\((\d{2,5})\)', arg):
                     if number in mapping:
                         return mapping[number]
-    return 'QUERY_SCRIPT_PREVIEW_FAILED'
+    sqlstate = getattr(exc, 'sqlstate', None)
+    return {'42P01': 'QUERY_SQL_OBJECT_NOT_FOUND', '42703': 'QUERY_SQL_COLUMN_NOT_FOUND',
+            '42601': 'QUERY_SQL_SYNTAX_ERROR', '42501': 'QUERY_SQL_PERMISSION_DENIED'}.get(sqlstate, 'QUERY_SCRIPT_PREVIEW_FAILED')
 
 
 def main():
@@ -28,14 +30,22 @@ def main():
         if len(raw) > MAX_INPUT:
             raise ValueError('QUERY_INPUT_INVALID')
         payload = json.loads(raw)
-        if not isinstance(payload, dict) or set(payload) != {'target', 'query'}:
+        if not isinstance(payload, dict) or set(payload) != {'target', 'query', 'dialect'}:
             raise ValueError('QUERY_INPUT_INVALID')
-        import pyodbc
-        pyodbc.pooling = False
-        from app.connectors.sqlserver import SqlServerTarget, open_readonly_connection
         from app.services.studio_source_sql_script import preview_sql_script
-        target = SqlServerTarget(**payload['target'])
-        data = preview_sql_script(target, payload['query'], connect=open_readonly_connection)
+        if payload['dialect'] == 'sqlserver':
+            import pyodbc
+            pyodbc.pooling = False
+            from app.connectors.sqlserver import SqlServerTarget, open_readonly_connection
+            target = SqlServerTarget(**payload['target'])
+            connect = open_readonly_connection
+        elif payload['dialect'] == 'postgresql':
+            from app.connectors.postgresql_adapter import PostgreSQLTarget, _connect
+            target = PostgreSQLTarget(**payload['target'])
+            connect = _connect
+        else:
+            raise ValueError('QUERY_INPUT_INVALID')
+        data = preview_sql_script(target, payload['query'], connect=connect, dialect=payload['dialect'])
         result = json.dumps({'success': True, 'data': data}, ensure_ascii=False,
                             allow_nan=False, separators=(',', ':')).encode('utf-8')
         if len(result) > MAX_OUTPUT:

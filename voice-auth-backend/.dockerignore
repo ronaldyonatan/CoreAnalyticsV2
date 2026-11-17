@@ -12,6 +12,8 @@ venv
 .gitignore
 
 .env
+storage/file-sources/
+.env.*
 
 voice-profiles
 

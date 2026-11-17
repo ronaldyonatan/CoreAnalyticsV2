@@ -1,0 +1,32 @@
+/* One record per horizontal row across History, ETL and Scheduler. */
+.studio-dense-table-wrap { width:100%;min-width:0;overflow:auto;border:1px solid var(--studio-border,var(--border-default,#244151));border-radius:8px; }
+.studio-dense-table-wrap .studio-dense-table { width:100%;border-collapse:collapse;font-size:12px;table-layout:auto; }
+.studio-dense-table-wrap .studio-dense-table :is(th,td) { padding:8px 10px!important;white-space:nowrap!important;vertical-align:middle!important;text-align:left;line-height:1.35!important;border-bottom:1px solid var(--studio-border,var(--border-default,#244151));height:38px; }
+.studio-dense-table th { font-size:11px;font-weight:600;background:color-mix(in srgb,currentColor 4%,transparent); }
+.studio-dense-table tbody tr:last-child td { border-bottom:0; }
+.studio-dense-table tbody tr:hover,.studio-dense-table tr.is-selected { background:color-mix(in srgb,currentColor 5%,transparent); }
+.studio-dense-table :is(td,th):first-child { max-width:260px;overflow:hidden;text-overflow:ellipsis; }
+.studio-dense-table .dense-run-id { font-family:ui-monospace,SFMono-Regular,monospace;font-size:11px; }
+.studio-dense-table .dense-table-actions { white-space:nowrap; }
+.studio-dense-table button,.studio-dense-toolbar button,.ca-job-monitor-filters button,.studio-etl-filters button { font:inherit;font-size:12px;color:inherit;background:transparent;border:1px solid var(--studio-border,#244151);border-radius:5px;padding:5px 8px;cursor:pointer; }
+.studio-dense-table .dense-table-actions button+button { margin-left:5px; }
+.studio-dense-toolbar { display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px; }
+.studio-dense-toolbar h2 { margin:0 12px 0 0;font-size:17px; }
+.studio-dense-toolbar button[aria-pressed="true"] { color:var(--studio-accent,#00b4d0);border-color:currentColor; }
+.dense-table-count { font-size:12px;opacity:.65;white-space:nowrap; }
+.ca-job-monitor .ca-job-monitor-filters,.studio-etl-monitor-compact .studio-etl-filters { display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0;margin:0 0 10px; }
+.ca-job-monitor-filters input,.studio-etl-monitor-compact .studio-etl-filters input { flex:1;min-width:160px;max-width:320px; }
+.ca-job-monitor-filters :is(input,select),.studio-etl-monitor-compact .studio-etl-filters :is(input,select) { padding:7px 9px;font-size:12px; }
+.dataset-history.dataset-history-compact { padding:14px 18px; }
+.dataset-history-compact .ca-job-monitor { border:0;box-shadow:none;padding:0;background:transparent; }
+.ca-scheduler .ca-scheduler-history-area { margin-top:10px; }
+.studio-etl-monitor-compact .studio-etl-status { display:inline-flex;font-size:11px;line-height:1;padding:4px 7px;white-space:nowrap; }
+.studio-dense-overlay { position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.5); }
+.studio-dense-dialog { width:min(950px,95vw);max-height:85dvh;overflow:auto;margin:0!important;padding:18px!important;background:var(--surface-card,var(--surface-primary,var(--studio-surface,#142b39)))!important;border:1px solid var(--studio-border,#244151);border-radius:10px;color:var(--text-primary,inherit); }
+.studio-dense-dialog .studio-etl-output { margin-bottom:8px; }
+@media(max-width:700px){.dataset-history.dataset-history-compact{padding:10px}.studio-dense-overlay{padding:8px}.studio-dense-table-wrap .studio-dense-table :is(th,td){padding:7px 8px!important}}
+.ca-scheduler { max-width:none; }
+.ca-scheduler .studio-dense-table button { min-height:26px;padding:4px 7px; }
+.studio-dense-table-wrap { max-height:calc(100dvh - 270px); }
+.studio-dense-table-wrap .studio-dense-table th { position:sticky;top:0;z-index:1;background:var(--surface-card,var(--surface-primary,var(--studio-surface,#142b39))); }
+.dense-table-target { max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px; }

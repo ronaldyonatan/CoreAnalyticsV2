@@ -150,7 +150,7 @@
 /* Cosmic Black composition: blue-black space, restrained cyan accents and glass panels. */
 .ca-landing[data-theme="cosmic-black"]{--ca-bg:#010611;--ca-bg-secondary:#000b19;--ca-ink:#e6fbff;--ca-muted:#94a9bc;--ca-primary:var(--core-primary,#00f2fe);--ca-accent:var(--core-primary-strong,#00bfff);--ca-border:rgba(35,167,218,.24);--ca-surface:rgba(2,15,31,.68);background:transparent;}
 .ca-landing-header{background:rgba(1,6,17,.80);border-bottom-color:rgba(48,173,218,.18);}
-.ca-landing-card,.ca-landing-roadmap>div{background:linear-gradient(145deg,rgba(1,17,37,.62),rgba(0,7,19,.73));border-color:rgba(38,158,205,.20);backdrop-filter:blur(10px);}
+.ca-landing-card,.ca-landing-roadmap>div{background:linear-gradient(145deg,rgba(1,17,37,.82),rgba(0,7,19,.88));border-color:rgba(38,158,205,.20);backdrop-filter:none;}
 .ca-landing-flow,.ca-landing-preview,.ca-landing-voice-panel{background:linear-gradient(145deg,rgba(1,16,33,.77),rgba(0,7,19,.81));border-color:rgba(35,167,218,.22);}
 .ca-landing-hero-art{background:radial-gradient(circle at center,rgba(0,71,120,.14),transparent 68%);}
 .ca-landing-btn--primary{background:linear-gradient(112deg,#64d4f4,#009dd7);color:#001525;box-shadow:0 0 24px rgba(0,150,215,.14);}

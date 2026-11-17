@@ -12,6 +12,7 @@ class SchedulerTests(unittest.TestCase):
         # Fake BEAM-dependent imports so tests are runnable without live credentials.
         clients = types.ModuleType('app.clients.core_api_client')
         clients.core_api = types.SimpleNamespace(session=object(), url='unused', timeout=1)
+        clients.CoreApiClient = object
         connections = types.ModuleType('app.services.studio_connections')
         connections._rows = lambda x: x
         with patch.dict(sys.modules, {
@@ -23,6 +24,28 @@ class SchedulerTests(unittest.TestCase):
     def setUp(self):
         auth = patch.object(self.scheduler, 'require_access', return_value='OWNER')
         auth.start(); self.addCleanup(auth.stop)
+        from app.services.studio_pipelines import pipeline_store
+        graph = patch.object(pipeline_store, 'get', return_value={'document': {'graph': {'sources': []}}})
+        self.pipeline_get = graph.start(); self.addCleanup(graph.stop)
+
+    def test_temporary_file_source_cannot_be_scheduled(self):
+        self.pipeline_get.return_value={'document':{'graph':{'sources':[{'kind':'file','file_source_id':'c8355667-4044-4d24-a334-f8d4f88d0c9f'}]}}}
+        with patch('app.services.studio_file_sources.get',return_value={'reusable':False}), patch.object(self.scheduler,'_rpc') as rpc:
+            with self.assertRaisesRegex(self.scheduler.SchedulerError,'FILE_SOURCE_NOT_PERSISTENT'):
+                self.scheduler.save('397ebb69-2aab-4bb0-89b6-731c1b95ab13',self.form(target_type='PIPELINE',pipeline_version=2))
+        rpc.assert_not_called()
+
+    def test_reusable_file_scheduling_requires_confirmed_worker_storage(self):
+        self.pipeline_get.return_value={'document':{'graph':{'sources':[{'kind':'file','file_source_id':'c8355667-4044-4d24-a334-f8d4f88d0c9f'}]}}}
+        form=self.form(target_type='PIPELINE',pipeline_version=2)
+        with patch('app.services.studio_file_sources.get',return_value={'reusable':True}),patch.object(self.scheduler,'_rpc',return_value={}) as rpc:
+            with patch.dict('os.environ',{},clear=True):
+                with self.assertRaisesRegex(self.scheduler.SchedulerError,'STORAGE_NOT_CONFIRMED'):
+                    self.scheduler.save('397ebb69-2aab-4bb0-89b6-731c1b95ab13',form)
+            rpc.assert_not_called()
+            with patch.dict('os.environ',{'STUDIO_FILE_SOURCE_SCHEDULING_ENABLED':'true'},clear=True):
+                self.scheduler.save('397ebb69-2aab-4bb0-89b6-731c1b95ab13',form)
+            rpc.assert_called_once()
 
     def form(self, **updates):
         result = dict(schedule_id=None, schedule_name='Finance pagi', target_type='STORED',

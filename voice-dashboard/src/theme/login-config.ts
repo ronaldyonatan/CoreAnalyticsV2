@@ -338,7 +338,7 @@ export const staticFieldLogin: LoginConfiguration = {
   staticCoreLabel: "STATIC CORE",
   neuralCore: false,
   suppressCoreLabel: false,
-  coreLabel: "JEC FRIDAY CORE",
+  coreLabel: "JEC CORA CORE",
   statusDotClassName: "bg-sky-100",
 };
 
@@ -387,6 +387,6 @@ export const animatedFieldLogin: LoginConfiguration = {
   staticCoreLabel: "STATIC CORE",
   neuralCore: false,
   suppressCoreLabel: false,
-  coreLabel: "JEC FRIDAY CORE",
+  coreLabel: "JEC CORA CORE",
   statusDotClassName: "bg-sky-100",
 };

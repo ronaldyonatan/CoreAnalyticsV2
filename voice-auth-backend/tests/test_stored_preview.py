@@ -1,5 +1,6 @@
 """Offline regression tests; no BEAM, SQL Server, or Spark connection needed."""
 import sys
+import json
 import types
 import unittest
 from pathlib import Path
@@ -74,6 +75,20 @@ class SnapshotTests(unittest.TestCase):
             sp.stored_page(USER, self.rows[0], 0)
         with self.assertRaisesRegex(sp.StoredPreviewError, 'DATASET_PAGE_INVALID'):
             sp.stored_page(USER, self.rows[0], True)
+
+    @patch.object(sp, '_private_page')
+    @patch.object(sp, '_snapshot')
+    def test_restricted_preview_returns_filtered_count(self, snapshot, reader):
+        from app.services.studio_row_access_policy import parse_resolved_policy
+        schema={'fields':[{'name':'HealthcareID','type':'string'}]}
+        snapshot.return_value={'run_id':RUN,'row_count':100,'schema_json':json.dumps(schema)}
+        columns=[{'name':'HealthcareID','type':'string'}]
+        reader.return_value=dict(page=1,page_size=50,schema=schema,rows=[['Menteng']],columns=columns,
+            preview_columns=columns,total_rows=1,has_more=False,stable_order=True,omitted_columns=0,truncated_cells=False)
+        policy=parse_resolved_policy({'protected':True,'column':'HealthcareID','values':['Menteng']})
+        result=sp.stored_page(USER,self.rows[0],1,row_access=policy)
+        self.assertEqual(result['total_rows'],1)
+        reader.assert_called_once_with(RUN,1,row_access={'column':'HealthcareID','values':['Menteng']})
 
 
 if __name__ == '__main__':

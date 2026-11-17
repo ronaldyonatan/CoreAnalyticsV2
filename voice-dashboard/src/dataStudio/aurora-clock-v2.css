@@ -19,3 +19,11 @@
 .ca-clock-menu-aurora .ca-clock-foot strong{color:var(--av2-text);font-size:12px}
 .ca-clock-menu-aurora .ca-clock-error{color:var(--core-danger-text,#d85c66)}
 @media(prefers-reduced-motion:reduce){.ca-clock-menu-aurora *{transition:none!important;animation:none!important}}
+
+/* Run feedback stays inside the existing clock footprint. */
+.ca-clock-trigger.is-running { color:var(--core-primary-strong,var(--studio-accent,#20b8d3)); }
+.ca-clock-hourglass { transform-origin:center; animation:ca-clock-hourglass-turn 2.4s ease-in-out infinite; }
+.ca-clock-sand { animation:ca-clock-sand-flow .65s linear infinite; }
+@keyframes ca-clock-hourglass-turn { 0%,35%{transform:rotate(0deg)} 50%,85%{transform:rotate(180deg)} 100%{transform:rotate(360deg)} }
+@keyframes ca-clock-sand-flow { to{stroke-dashoffset:-3} }
+@media(prefers-reduced-motion:reduce){.ca-clock-hourglass,.ca-clock-sand{animation:none}}

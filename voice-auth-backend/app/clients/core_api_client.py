@@ -700,7 +700,8 @@ class CoreApiClient:
         return self._post_mode("CoreStudioConnectionList", {"UserID": str(user_id)})
 
     def create_studio_connection(self, *, user_id: str, record: dict):
-        return self._post_mode("CoreStudioConnectionCreate", {
+        return self._post_mode("CoreStudioTypesenseConnection" if record.get("connector_type") == "typesense" else "CoreStudioConnectionCreate", {
+            "Action": "CREATE",
             "UserID": str(user_id),
             "ConnectionType": record.get("connector_type", "sqlserver").upper(),
             "AuthType": "PASSWORD" if record.get("connector_type") == "postgresql" else "SQL_LOGIN",
@@ -730,7 +731,7 @@ class CoreApiClient:
         if 'encrypted_password_base64' in record:
             payload['EncryptedPasswordBase64'] = record['encrypted_password_base64']
             payload['EncryptionKeyVersion'] = record['encryption_key_version']
-        return self._post_mode('CoreStudioConnectionUpdate', payload)
+        return self._post_mode('CoreStudioTypesenseConnection' if record['connector_type'] == 'typesense' else 'CoreStudioConnectionUpdate', {**payload, 'Action':'UPDATE'})
 
     def set_studio_connection_active(self, *, user_id: str, connection_id: str, active: bool):
         return self._post_mode("CoreStudioConnectionSetActive", {

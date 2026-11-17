@@ -5,6 +5,7 @@ import sys
 import tempfile
 import re
 from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from app.batch_graph import execute_graph,validate_plan,BatchError
 from app.execution_policy import batch_execution
 from app.batch_sources import read_sources
@@ -18,7 +19,7 @@ SCRIPT_FAILURE_CODES = {'QUERY_SOURCE_DISABLED','QUERY_SOURCE_CONFIGURATION_INVA
 
 def is_script_request(request):
     return (isinstance(request, dict) and isinstance(request.get('sources'), list)
-            and any(isinstance(source, dict) and source.get('kind') == 'sqlserver_script' for source in request['sources']))
+            and any(isinstance(source, dict) and source.get('kind') in ('sqlserver_script', 'postgresql_script') for source in request['sources']))
 
 
 def safe_script_failure(exc):
@@ -59,7 +60,8 @@ def run(request,spark=None):
     if not isinstance(request,dict) or set(request)!={'run_id','sources','nodes','outputs'}:raise BatchError('INVALID_REQUEST')
     if not isinstance(request['sources'],list) or any(not isinstance(s,dict) or not isinstance(s.get('id'),str) for s in request['sources']):raise BatchError('INVALID_REQUEST')
     uuid_id(request['run_id'])
-    validate_plan([s['id'] for s in request['sources']],request['nodes'],request['outputs'])
+    graph_outputs=[{k:v for k,v in output.items() if k!='destination'} for output in request['outputs']]
+    validate_plan([s['id'] for s in request['sources']],request['nodes'],graph_outputs)
     root=storage_root()
     if (root/request['run_id']).exists():raise BatchError('OUTPUT_ALREADY_EXISTS')
     owned=spark is None
@@ -76,21 +78,102 @@ def run(request,spark=None):
     try:
         # Freeze each source once. Branches and multiple outputs then read the same staged data.
         with tempfile.TemporaryDirectory(prefix='.inputs-'+request['run_id']+'-',dir=root) as staging:
-            script_sources=[item for item in request['sources'] if item.get('kind')=='sqlserver_script']
+            script_sources=[item for item in request['sources'] if item.get('kind') in ('sqlserver_script','postgresql_script')]
             if script_sources:
                 if len(request['sources'])!=1 or len(script_sources)!=1 or request['nodes'] or len(request['outputs'])!=1:
                     raise BatchError('INVALID_SOURCE')
-                from app.sql_script_source import stage_source
+                if script_sources[0]['kind'] == 'postgresql_script':
+                    from app.postgresql_script_source import stage_source
+                else:
+                    from app.sql_script_source import stage_source
                 query_path,_ = stage_source(script_sources[0],staging)
                 frames={script_sources[0]['id']:spark.read.parquet(str(query_path))}
             else:
-                frames=read_sources(spark,request['sources'],root)
+                files=[source for source in request['sources'] if source.get('kind')=='file']
+                frames=read_sources(spark,[source for source in request['sources'] if source.get('kind')!='file'],root) if len(files)<len(request['sources']) else {}
+                if files:
+                    from integration_runtime.files import read_batches
+                    import hashlib
+                    allowed=Path(os.environ.get('STUDIO_FILE_SOURCE_ROOT','/nonexistent')).resolve()
+                    for index,source in enumerate(files):
+                        path=Path(source['path'])
+                        if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(allowed):raise BatchError('FILE_SOURCE_INVALID')
+                        digest=hashlib.sha256()
+                        with path.open('rb') as stream:
+                            for chunk in iter(lambda:stream.read(65536),b''):digest.update(chunk)
+                        if digest.hexdigest()!=source['sha256']:raise BatchError('FILE_SOURCE_CHANGED')
+                        normalized=Path(staging)/('file-'+str(index)+'.jsonl')
+                        with normalized.open('w') as stream:
+                            for batch in read_batches(path,source['format'],source['options'],source['columns']):
+                                for row in batch:stream.write(json.dumps(dict(zip([c['name'] for c in source['columns']],row)),allow_nan=False)+'\n')
+                        from pyspark.sql.types import StructType,StructField,StringType,LongType,DoubleType,BooleanType,DateType
+                        types={'string':StringType,'integer':LongType,'double':DoubleType,'boolean':BooleanType,'date':DateType}
+                        schema=StructType([StructField(c['name'],types[c['type']](),True) for c in source['columns']])
+                        frames[source['id']]=spark.read.schema(schema).option('mode','FAILFAST').json(str(normalized))
             snapshots={}
             for index,(identifier,frame) in enumerate(frames.items()):
                 path=str(Path(staging)/('source-'+str(index)))
                 frame.write.mode('errorifexists').parquet(path)
                 snapshots[identifier]=spark.read.parquet(path)
-            outputs=execute_graph(snapshots,request['nodes'],request['outputs'])
+            outputs=execute_graph(snapshots,request['nodes'],graph_outputs)
+            external=[output for output in request['outputs'] if 'destination' in output]
+            if external:
+                if len(outputs)!=1 or len(external)!=1:raise BatchError('DESTINATION_SINGLE_OUTPUT_REQUIRED')
+                from integration_runtime.typesense import TypesenseDestination, document, TypesenseError
+                from app.batch_storage import publish_receipt
+                config=external[0]['destination'];frame=outputs[0]['frame']
+                missing=set(config['mapping'])|{config['id_column']}
+                if missing-set(frame.columns):raise BatchError('DESTINATION_MAPPING_INVALID')
+                # Materialize only inside the temporary run scope to freeze all writes.
+                path=str(Path(staging)/'destination-snapshot');frame.write.mode('errorifexists').parquet(path)
+                frame=spark.read.parquet(path)
+                adapter=TypesenseDestination(config['config'],config['api_key'],os.environ.get('STUDIO_TYPESENSE_ALLOWED_NETWORKS',''),
+                    allowed_http_endpoints=os.environ.get('STUDIO_TYPESENSE_HTTP_ALLOWED_ENDPOINTS',''))
+                collection=config['collection'];mode=config['mode'];schema=config['schema']
+                from pyspark.sql import functions as F
+                stable_ids=frame.select(F.col('`'+config['id_column'].replace('`','``')+'`').cast('string').alias('__document_id'))
+                if stable_ids.groupBy('__document_id').count().filter(F.col('count')>1).limit(1).count():raise BatchError('DESTINATION_DUPLICATE_ID')
+                if mode=='full_refresh':
+                    collection=collection+'_'+request['run_id'].replace('-','')
+                    adapter.create_collection({**schema,'name':collection})
+                stats={'records_read':sum(f.count() for f in snapshots.values()),'records_transformed':0,'records_written':0,'records_failed':0,'records_rejected':0,'records_uncertain':0,'retries':0,'errors':[]}
+                batch=[];batch_bytes=0;aborted=False
+                def flush():
+                    try:result=adapter.write_batch(collection,batch,'upsert' if mode=='full_refresh' else mode)
+                    except TypesenseError as exc:
+                        stats['records_uncertain']+=len(batch)
+                        code=str(exc) if re.fullmatch(r'TYPESENSE_[A-Z_]{1,80}',str(exc)) else 'TYPESENSE_IMPORT_FAILED'
+                        stats['errors'].append({'code':code,'count':len(batch)});batch.clear();return False
+                    stats['records_written']+=result['written'];stats['records_failed']+=result['failed'];stats['records_rejected']+=result['rejected'];stats['retries']+=result['retried']
+                    stats['errors']=(stats['errors']+result['errors'])[:20];batch.clear();return True
+                from pyspark.sql import functions as F
+                selected=frame.select(*[F.col('`'+column.replace('`','``')+'`') for column in sorted(missing)])
+                for row in selected.toLocalIterator(prefetchPartitions=False):
+                    stats['records_transformed']+=1
+                    try:
+                        doc=document(row.asDict(recursive=True),config['mapping'],config['id_column'],schema)
+                        size=len(json.dumps(doc,ensure_ascii=False,allow_nan=False,separators=(',',':')).encode())+1
+                        if size>4*1024*1024:raise TypesenseError('TYPESENSE_DOCUMENT_TOO_LARGE')
+                    except (TypesenseError,TypeError,ValueError):
+                        stats['records_rejected']+=1
+                        if not any(item['code']=='LOCAL_DOCUMENT_INVALID' for item in stats['errors']):stats['errors'].append({'code':'LOCAL_DOCUMENT_INVALID','count':1})
+                        else:next(item for item in stats['errors'] if item['code']=='LOCAL_DOCUMENT_INVALID')['count']+=1
+                        continue
+                    if batch and batch_bytes+size>4*1024*1024:
+                        if not flush():stats['records_rejected']+=1;aborted=True;break
+                        batch_bytes=0
+                    batch.append(doc);batch_bytes+=size
+                    if len(batch)>=config['batch_size']:
+                        if not flush():aborted=True;break
+                        batch_bytes=0
+                if batch and not aborted:flush()
+                if mode=='full_refresh' and not stats['records_rejected'] and not stats['records_uncertain']:
+                    try:adapter.finalize(config['alias'],collection,0)
+                    except TypesenseError:
+                        stats['finalize_failed']=True;stats['errors'].append({'code':'ALIAS_SWITCH_FAILED','count':1})
+                receipt={'id':outputs[0]['id'],'name':outputs[0]['name'],'kind':'typesense','connection_id':config['connection_id'],
+                    'collection':collection,'metrics':stats,'schema':frame.schema.jsonValue()}
+                return publish_receipt(root,request['run_id'],receipt)
             return publish_outputs(root,request['run_id'],outputs)
     finally:
         if owned:spark.stop()

@@ -20,8 +20,15 @@ class OutputError(ValueError):
 
 
 def validate_request(value):
-    if not isinstance(value, dict) or set(value) != {'run_id', 'node_id', 'page'}:
+    if not isinstance(value, dict) or not {'run_id', 'node_id', 'page'}.issubset(value) or set(value)-{'run_id','node_id','page','row_access'}:
         raise OutputError('PARQUET_REQUEST_INVALID', 400)
+    if 'row_access' in value:
+        policy=value['row_access']
+        if (not isinstance(policy,dict) or set(policy)!={'column','values'}
+                or not isinstance(policy['column'],str) or not policy['column'] or len(policy['column'])>128
+                or not isinstance(policy['values'],list) or len(policy['values'])>1000
+                or any(not isinstance(v,str) or not v or len(v)>256 or '\x00' in v for v in policy['values'])):
+            raise OutputError('PARQUET_ROW_ACCESS_INVALID', 400)
     run, node, page = value['run_id'], value['node_id'], value['page']
     try:
         if not isinstance(run, str) or str(uuid.UUID(run)) != run:
@@ -111,6 +118,7 @@ def output_index(root_name, run_id, node_id):
 
 
 def read_page(root, value):
+    import pyarrow as pa
     import pyarrow.parquet as pq
     run_id, node_id, page = validate_request(value)
     schema, groups, count = output_index(str(Path(root).resolve()), run_id, node_id)
@@ -119,6 +127,32 @@ def read_page(root, value):
     selected = [f['name'] for f in fields[:MAX_COLUMNS]]
     start, stop = (page - 1) * PAGE_SIZE, page * PAGE_SIZE
     rows, truncated = [], False
+    if 'row_access' in value:
+        policy = value['row_access']
+        policy_column = policy['column']
+        if policy_column not in [field['name'] for field in fields]:
+            raise OutputError('PARQUET_ROW_ACCESS_COLUMN_UNAVAILABLE', 400)
+        allowed = set(policy['values'])
+        matched = 0
+        projection = selected if policy_column in selected else selected + [policy_column]
+        for path, group, _, _ in groups:
+            with pq.ParquetFile(path, coerce_int96_timestamp_unit='us') as parquet:
+                arrow_type = parquet.schema_arrow.field(policy_column).type
+                if not (pa.types.is_string(arrow_type) or pa.types.is_large_string(arrow_type)):
+                    raise OutputError('PARQUET_ROW_ACCESS_TYPE_UNSUPPORTED', 400)
+                for batch in parquet.iter_batches(batch_size=64, row_groups=[group], columns=projection, use_threads=False):
+                    for record in batch.to_pylist():
+                        if record[policy_column] not in allowed:
+                            continue
+                        if start <= matched < stop:
+                            cells = [display_value(record[name]) for name in selected]
+                            rows.append([cell[0] for cell in cells])
+                            truncated = truncated or any(cell[1] for cell in cells)
+                        matched += 1
+        return {'columns': columns, 'preview_columns': columns[:MAX_COLUMNS], 'rows': rows,
+                'page': page, 'page_size': PAGE_SIZE, 'has_more': stop < matched,
+                'total_rows': matched, 'omitted_columns': max(0, len(fields)-MAX_COLUMNS),
+                'stable_order': True, 'truncated_cells': truncated, 'schema': schema}
     for path, group, first, last in groups:
         if last <= start:
             continue

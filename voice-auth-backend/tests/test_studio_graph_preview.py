@@ -33,14 +33,14 @@ class GraphApiTests(unittest.TestCase):
         self.body['sources'] = [{'id': 'a', 'kind': 'dataset', 'dataset_id': DATASET}, {'id': 'b', 'kind': 'dataset', 'dataset_id': '00000000-0000-4000-8000-000000000002'}]
         self.body['nodes'] = [{'id': 'append', 'inputs': [{'node': 'a', 'port': 'main'}, {'node': 'b', 'port': 'main'}], 'steps': [{'type': 'append', 'mode': 'all', 'conflict': 'compatible'}]}]
         self.body['outputs'][0]['input']['node'] = 'append'
-        with patch.object(api, '_principal', return_value='user'), patch.object(api, '_mutating'), patch.object(api.core_api, '_post_mode', return_value={'data': [{'dataset_id': DATASET, 'access_mode': 'DIRECT'}]}), patch.object(api, '_target') as target:
+        with patch.object(api, '_principal', return_value='user'), patch.object(api, '_mutating'), patch.object(api, '_visible_datasets', side_effect=lambda user, rows: rows), patch.object(api.core_api, '_post_mode', return_value={'data': [{'dataset_id': DATASET, 'access_mode': 'DIRECT'}]}), patch.object(api, '_target') as target:
             response = self.client.post(self.url, json=self.body)
             self.assertEqual(response.status_code, 404); target.assert_not_called()
 
     def test_direct_source_sampling_is_bounded_and_authenticated(self):
         self.body['sources'] = [{'id': 'source', 'kind': 'dataset', 'dataset_id': DATASET}]
         definition = {'dataset_id': DATASET, 'access_mode': 'DIRECT', 'connection_id': DATASET, 'source_schema': 'dbo', 'source_name': 'Sales', 'source_type': 'VIEW'}
-        with patch.object(api, '_principal', return_value='user'), patch.object(api, '_mutating'), patch.object(api.core_api, '_post_mode', return_value={'data': [definition]}), patch.object(api, '_target', return_value='target'), patch.object(api, 'preview_sqlserver_object', return_value={'preview_columns': [{'name': 'n'}], 'rows': [['1']], 'has_more': True}) as source, patch('app.services.studio_spark_preview.spark_graph_preview', return_value={'columns': ['n'], 'rows': [['1']], 'has_more': False, 'outputs': [{'has_more': False}]}) as worker:
+        with patch.object(api, '_principal', return_value='user'), patch.object(api, '_mutating'), patch.object(api, '_visible_datasets', side_effect=lambda user, rows: rows), patch.object(api.core_api, '_post_mode', return_value={'data': [definition]}), patch.object(api, '_target', return_value='target'), patch.object(api, 'preview_sqlserver_object', return_value={'preview_columns': [{'name': 'n'}], 'rows': [['1']], 'has_more': True}) as source, patch('app.services.studio_spark_preview.spark_graph_preview', return_value={'columns': ['n'], 'rows': [['1']], 'has_more': False, 'outputs': [{'has_more': False}]}) as worker:
             response = self.client.post(self.url, json=self.body)
             self.assertEqual(response.status_code, 200); self.assertTrue(response.json['data']['has_more']); self.assertTrue(response.json['data']['outputs'][0]['has_more'])
             self.assertEqual(source.call_args.args[2:], (1, {}, None)); self.assertEqual(worker.call_args.args[0][0]['columns'], ['n'])

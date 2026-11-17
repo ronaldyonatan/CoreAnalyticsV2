@@ -14,7 +14,7 @@ import requests
 from app.services.studio_pipelines import pipeline_store, PipelineError, identifier
 from app.services.studio_chart_query import ChartQueryError
 
-def execute_parquet_chart(owner, record, spec):
+def execute_parquet_chart(owner, record, spec, *, row_access=None):
     # Re-check ownership even when caller already resolved it.
     owned = pipeline_store.output(owner, spec['dataset_id'])
     run_id = identifier(owned['run_id'])
@@ -45,6 +45,10 @@ def execute_parquet_chart(owner, record, spec):
     if any(c and c not in known for c in requested):
         raise ChartQueryError('CHART_COLUMN_NOT_FOUND')
     payload={'run_id':run_id,'node_id':node_id,'spec':spec}
+    if row_access is not None:
+        from app.services.studio_row_access_policy import reader_policy
+        policy=reader_policy(row_access, list(known))
+        if policy is not None: payload['row_access']=policy
     try:
         with requests.Session() as session:
             session.trust_env=False
@@ -81,8 +85,10 @@ def execute_parquet_chart(owner, record, spec):
             if row['value'] is not None and (type(row['value']) not in (int,float)):
                 raise ChartQueryError('CHART_PARQUET_RESPONSE_INVALID',503)
             clean.append(row)
+        if os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED','').strip().lower() == 'true':
+            pipeline_store.output(owner,spec['dataset_id'])
         return {'rows':clean,'columns':fields,'truncated':bool(output.get('truncated')),
                 'source_kind':'PARQUET','is_sample':False}
-    except ChartQueryError:raise
+    except (ChartQueryError,PipelineError):raise
     except (requests.RequestException,ValueError,KeyError,TypeError):
         raise ChartQueryError('CHART_PARQUET_READER_UNAVAILABLE',503) from None

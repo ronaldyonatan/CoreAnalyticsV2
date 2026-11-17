@@ -35,6 +35,8 @@ interface MyAccountProps {
   user: AccountUser | null;
   onClose: () => void;
   onPasswordChanged: () => void;
+  embedded?: boolean;
+  onBusyChange?: (busy: boolean) => void;
 }
 
 type AccountTab = 'security' | 'voice';
@@ -111,6 +113,8 @@ export default function MyAccount({
   user,
   onClose,
   onPasswordChanged,
+  embedded = false,
+  onBusyChange,
 }: MyAccountProps) {
   const [tab, setTab] = useState<AccountTab>('security');
 
@@ -192,6 +196,8 @@ export default function MyAccount({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  useEffect(() => { onBusyChange?.(passwordBusy || voiceBusy || recording); }, [onBusyChange, passwordBusy, voiceBusy, recording]);
 
   useEffect(() => () => {
     stopMedia();
@@ -429,8 +435,8 @@ export default function MyAccount({
   };
 
   const modal = (
-    <div className="my-account-overlay" role="dialog" aria-modal="true" aria-label="My Account">
-      <button type="button" className="my-account-backdrop" onClick={close} aria-label="Close My Account" />
+    <div className={embedded ? "my-account-embedded" : "my-account-overlay"} role={embedded ? undefined : "dialog"} aria-modal={embedded ? undefined : true} aria-label="My Account">
+      {!embedded && <button type="button" className="my-account-backdrop" onClick={close} aria-label="Close My Account" />}
 
       <section className="my-account-shell">
         <header className="my-account-header">
@@ -440,15 +446,15 @@ export default function MyAccount({
             <h2>{user.display_name || user.username}</h2>
             <div className="my-account-username">@{user.username} · {user.auth_method === 'voice' ? 'VOICE LOGIN' : 'PASSWORD LOGIN'}</div>
           </div>
-          <button type="button" className="my-account-close" onClick={close} disabled={passwordBusy || voiceBusy || recording}>×</button>
+          {!embedded && <button type="button" className="my-account-close" onClick={close} disabled={passwordBusy || voiceBusy || recording}>×</button>}
         </header>
 
         <nav className="my-account-tabs" aria-label="My Account sections">
-          <button type="button" className={tab === 'security' ? 'active' : ''} onClick={() => setTab('security')}>
+          <button type="button" className={tab === 'security' ? 'active' : ''} onClick={() => setTab('security')} disabled={passwordBusy || voiceBusy || recording} aria-current={tab === 'security' ? 'page' : undefined}>
             <LockIcon />
             <span>Account Security</span>
           </button>
-          <button type="button" className={tab === 'voice' ? 'active' : ''} onClick={() => setTab('voice')}>
+          <button type="button" className={tab === 'voice' ? 'active' : ''} onClick={() => setTab('voice')} disabled={passwordBusy || voiceBusy || recording} aria-current={tab === 'voice' ? 'page' : undefined}>
             <VoiceIcon />
             <span>Voice Identity</span>
           </button>
@@ -457,16 +463,13 @@ export default function MyAccount({
         <div className="my-account-content">
           {tab === 'security' ? (
             <form className="my-account-panel" onSubmit={changePassword}>
-              <div className="my-account-section-title">CHANGE PASSWORD</div>
-              <p className="my-account-help">
-                Password saat ini diverifikasi ulang oleh backend. Password baru minimal 8 karakter dan harus memiliki huruf besar, huruf kecil, angka, serta karakter khusus.
-              </p>
+              <div className="my-account-panel-intro"><div className="my-account-section-title">ACCOUNT SECURITY</div><h3>Ubah password</h3><p>Gunakan password baru minimal 8 karakter, dengan huruf besar, huruf kecil, angka, dan karakter khusus.</p></div>
 
               <label className="my-account-field">
                 <span>Current Password</span>
                 <div className="my-account-input-wrap">
                   <input type={showCurrent ? 'text' : 'password'} value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} disabled={passwordBusy} autoComplete="current-password" />
-                  <button type="button" onClick={() => setShowCurrent((value) => !value)} aria-label="Toggle current password"><EyeIcon open={showCurrent} /></button>
+                  <button type="button" onClick={() => setShowCurrent((value) => !value)} aria-label={showCurrent ? 'Sembunyikan password saat ini' : 'Tampilkan password saat ini'}><EyeIcon open={showCurrent} /></button>
                 </div>
               </label>
 
@@ -474,7 +477,7 @@ export default function MyAccount({
                 <span>New Password</span>
                 <div className="my-account-input-wrap">
                   <input type={showNew ? 'text' : 'password'} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} disabled={passwordBusy} autoComplete="new-password" />
-                  <button type="button" onClick={() => setShowNew((value) => !value)} aria-label="Toggle new password"><EyeIcon open={showNew} /></button>
+                  <button type="button" onClick={() => setShowNew((value) => !value)} aria-label={showNew ? 'Sembunyikan password baru' : 'Tampilkan password baru'}><EyeIcon open={showNew} /></button>
                 </div>
               </label>
 
@@ -493,10 +496,7 @@ export default function MyAccount({
             </form>
           ) : (
             <div className="my-account-panel">
-              <div className="my-account-section-title">VOICE IDENTITY</div>
-              <p className="my-account-help">
-                Voice profile adalah biometric credential. Untuk keamanan, password saat ini harus diverifikasi sebelum status profile dapat dibaca atau voice baru didaftarkan.
-              </p>
+              <div className="my-account-panel-intro"><div className="my-account-section-title">VOICE IDENTITY</div><h3>Identitas suara</h3><p>Verifikasi password untuk melihat atau mendaftarkan profil suara pada akun Anda.</p></div>
 
               {!voiceVerified ? (
                 <form onSubmit={verifyVoiceIdentity} className="my-account-voice-verify">
@@ -504,7 +504,7 @@ export default function MyAccount({
                     <span>Current Password</span>
                     <div className="my-account-input-wrap">
                       <input type={showVoicePassword ? 'text' : 'password'} value={voicePassword} onChange={(event) => setVoicePassword(event.target.value)} disabled={voiceBusy} autoComplete="current-password" />
-                      <button type="button" onClick={() => setShowVoicePassword((value) => !value)} aria-label="Toggle voice verification password"><EyeIcon open={showVoicePassword} /></button>
+                      <button type="button" onClick={() => setShowVoicePassword((value) => !value)} aria-label={showVoicePassword ? 'Sembunyikan password' : 'Tampilkan password'}><EyeIcon open={showVoicePassword} /></button>
                     </div>
                   </label>
                   <div className="my-account-actions compact">
@@ -578,5 +578,5 @@ export default function MyAccount({
     </div>
   );
 
-  return createPortal(modal, document.body);
+  return embedded ? modal : createPortal(modal, document.body);
 }

@@ -5,6 +5,7 @@ dist
 .gitignore
 
 .env
+.env.*
 
 .DS_Store
 

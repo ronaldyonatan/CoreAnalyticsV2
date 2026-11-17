@@ -1,0 +1,72 @@
+"""Owner/administrator metadata API; no data-plane sharing is enabled yet."""
+from flask import Blueprint, jsonify, request
+
+from app.routes.studio_connections_api import _principal, _mutating
+from app.services.studio_object_access import execute, AccessError
+
+studio_object_access_bp = Blueprint(
+    'studio_object_access', __name__, url_prefix='/api/studio/object-access'
+)
+
+
+def _error(exc):
+    if isinstance(exc, PermissionError):
+        code = str(exc)
+        return jsonify(success=False, code=code), 401 if code == 'AUTH_REQUIRED' else 403
+    return jsonify(success=False, code=str(exc)), exc.status
+
+
+def _result(data, status=200):
+    result = jsonify(success=True, data=data)
+    result.headers['Cache-Control'] = 'no-store'
+    return result, status
+
+
+def _payload():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or set(data) - {'action', 'principal_type', 'principal_id', 'access_role'}:
+        raise AccessError('INVALID_FIELDS')
+    action = str(data.get('action') or '').upper()
+    expected = {
+        'GRANT': {'action', 'principal_type', 'principal_id', 'access_role'},
+        'REVOKE': {'action', 'principal_type', 'principal_id'},
+    }
+    if action not in expected or set(data) != expected[action]:
+        raise AccessError('INVALID_FIELDS_FOR_ACTION')
+    return action, data
+
+
+@studio_object_access_bp.route('/<object_type>/<uuid:object_id>', methods=['GET','POST'])
+def object_access(object_type, object_id):
+    try:
+        actor = _principal()
+        if request.method == 'GET':
+            return _result(execute(actor,'GET',object_type,object_id))
+        _mutating()
+        action, data = _payload()
+        return _result(execute(actor, action, object_type, object_id,
+                               principal_type=data['principal_type'],
+                               principal_id=data['principal_id'],
+                               access_role=data.get('access_role')))
+    except (PermissionError, AccessError) as exc:
+        return _error(exc)
+
+
+@studio_object_access_bp.get('/<object_type>/<uuid:object_id>/check')
+def object_access_check(object_type,object_id):
+    try:
+        return _result(execute(_principal(),'CHECK',object_type,object_id))
+    except (PermissionError, AccessError) as exc:
+        return _error(exc)
+
+
+@studio_object_access_bp.post('/<object_type>/<uuid:object_id>/register')
+def register_ownership(object_type,object_id):
+    try:
+        actor = _principal()
+        _mutating()
+        if request.get_data(cache=False) not in (b'',b'{}'):
+            raise AccessError('REGISTER_BODY_NOT_ALLOWED')
+        return _result(execute(actor,'REGISTER',object_type,object_id),201)
+    except (PermissionError, AccessError) as exc:
+        return _error(exc)

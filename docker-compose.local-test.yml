@@ -1,0 +1,35 @@
+# Isolated local trial. Does not replace the existing CoreAnalytics containers.
+# Build: docker compose -f docker-compose.local-test.yml build
+# Start: docker compose -f docker-compose.local-test.yml up -d
+# Stop:  docker compose -f docker-compose.local-test.yml down
+name: coreanalytics-local-test
+services:
+  voice-auth:
+    image: coreanalytics-local/voice-auth:1.1.0
+    build:
+      context: ./voice-auth-backend
+    platform: linux/amd64
+    env_file:
+      - ./voice-auth-backend/.env
+    environment:
+      VOICE_STORAGE_ROOT: /app/voice-profiles
+    volumes:
+      - local_voice_profiles:/app/voice-profiles
+    expose: ["5001"]
+    networks: [local-test]
+
+  voice-dashboard:
+    image: coreanalytics-local/voice-dashboard:1.1.0
+    build:
+      context: ./voice-dashboard
+      args:
+        APP_VERSION: 1.1.0
+    platform: linux/amd64
+    depends_on: [voice-auth]
+    ports: ["127.0.0.1:18081:80"]
+    networks: [local-test]
+
+volumes:
+  local_voice_profiles:
+networks:
+  local-test:

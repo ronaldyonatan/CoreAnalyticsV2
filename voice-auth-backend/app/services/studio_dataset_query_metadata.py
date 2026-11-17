@@ -100,13 +100,13 @@ def read_script_definition(actor, dataset_id):
     """Retrieve a signed, authorized script for the future ingest worker."""
     dataset_id = _uuid(dataset_id)
     row = _call({'Action':'GET', 'ActorUserID':_uuid(actor), 'DatasetID':dataset_id})
-    if row.get('code') != 'DATASET_QUERY_INFO' or row.get('dialect') != 'sqlserver':
+    if row.get('code') != 'DATASET_QUERY_INFO' or row.get('dialect') not in ('sqlserver', 'postgresql'):
         raise DatasetQueryMetadataError('DATASET_QUERY_RESPONSE_INVALID')
     script = validate_sql_script(row.get('source_query'))
     if _uuid(row.get('dataset_id')) != dataset_id:
         raise DatasetQueryMetadataError('DATASET_QUERY_RESPONSE_INVALID')
     return {'dataset_id':dataset_id, 'connection_id':_uuid(row.get('connection_id')),
-            'dialect':'sqlserver', 'query':script}
+            'dialect':row['dialect'], 'query':script}
 
 
 def script_metadata_ready(actor):

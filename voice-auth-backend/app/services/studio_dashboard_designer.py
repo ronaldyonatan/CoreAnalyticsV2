@@ -152,7 +152,8 @@ def get_dashboard(actor, dashboard_id):
     row = _call(actor, 'GET', DashboardID=_uuid(dashboard_id))
     try:
         return {'dashboard_id': _uuid(row['dashboard_id']), 'name': row['dashboard_name'],
-                'version': int(row['version']), 'document': validate_document(json.loads(row['document_json']))}
+                'version': int(row['version']), 'access_level': int(row.get('access_level', 30)),
+                'document': validate_document(json.loads(row['document_json']))}
     except (KeyError, TypeError, ValueError):
         raise DashboardError('DASHBOARD_SERVICE_UNAVAILABLE', 503) from None
 

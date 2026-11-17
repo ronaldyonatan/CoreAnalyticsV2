@@ -52,6 +52,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const root = document.documentElement;
 
     root.dataset.theme = themeId;
+    // Clear preferences from the retired Cosmic appearance experiment.
+    delete root.dataset.cosmicMode;
+    delete root.dataset.cosmicAnimate;
+    window.localStorage.removeItem('coreanalytics-cosmic-mode');
+    window.localStorage.removeItem('coreanalytics-cosmic-animate');
     root.dataset.performance = theme.performance;
     root.dataset.appearance = theme.appearance;
     root.dataset.surfaceFamily = getSurfaceFamily(theme);

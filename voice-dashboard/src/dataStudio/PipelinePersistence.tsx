@@ -1,3 +1,5 @@
+import StudioRunStatus, { useStudioRuns } from './StudioRunStatus';
+import { activeRun, currentRun, trackStudioRun } from './studioRunState';
 import { useEffect, useRef, useState } from 'react';
 import { batchReadiness, pipelineApi, pipelineMessage, pipelineUuid } from './pipelineMetadata';
 import type { PipelineDocument } from './pipelineMetadata';
@@ -14,6 +16,8 @@ export default function PipelinePersistence({ document, editing, onEditingChange
   const [name,setName]=useState('Pipeline baru'),[id,setId]=useState(''),[version,setVersion]=useState(0),[saved,setSaved]=useState('');
   const [items,setItems]=useState<Summary[]>([]),[ready,setReady]=useState(false),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
   const [message,setMessage]=useState(''),[error,setError]=useState(''),[attempt,setAttempt]=useState(0),[query,setQuery]=useState(''),[opened,setOpened]=useState(false);
+  const runState=useStudioRuns('pipeline');
+  const running=activeRun(currentRun(runState.jobs,'pipeline',id));
   const request=useRef<{ key:string; id:string } | null>(null);
   const loadRequest=useRef<AbortController | null>(null);
   const [loadingDocument,setLoadingDocument]=useState(Boolean(initialPipelineId));
@@ -63,14 +67,16 @@ export default function PipelinePersistence({ document, editing, onEditingChange
     finally {if (!controller.signal.aborted) {setLoadingDocument(false);setBusy(false);}}
   }
   async function run() {
+    if(running)return;
     setBusy(true);setError('');setMessage('');
     let runId:string;
     try {runId=pipelineUuid(id);} catch(error) {setError(pipelineMessage(error));setBusy(false);return;}
     const key=runId+':'+version;
     if (request.current?.key!==key) request.current={key,id:crypto.randomUUID()};
     try {
-      await pipelineApi<{run_id:string;status:string}>('/'+runId+'/runs',{version,request_id:request.current!.id});
-      setMessage('Job masuk antrean. Pantau hasil di Job Monitor.');request.current=null;
+      const accepted=await pipelineApi<{run_id:string;status:string}>('/'+runId+'/runs',{version,request_id:request.current!.id});
+      trackStudioRun('pipeline',{...accepted,pipeline_id:runId,version});
+      setMessage('Job diterima. Status proses dipantau otomatis di bawah.');request.current=null;
     } catch (error) {setError(pipelineMessage(error));} finally {setBusy(false);}
   }
   const filtered=items.filter(item=>item.pipeline_name.toLowerCase().includes(query.trim().toLowerCase()));
@@ -80,7 +86,7 @@ export default function PipelinePersistence({ document, editing, onEditingChange
       <label className="pipeline-name-field"><span className="connections-sr-only">Nama pipeline</span><input aria-label="Nama pipeline" value={name} maxLength={150} onChange={event=>setName(event.target.value)} /></label>
       <span className="pipeline-version">{version ? `v${version}`:'Baru'}<span className={dirty ? 'is-dirty':''}>{dirty ? 'Belum disimpan':'Tersimpan'}</span></span>
       <div className="pipeline-editor-actions"><button type="button" className="pipeline-save" disabled={!ready || busy || !name.trim() || !dirty} onClick={()=>void save()}>Simpan</button>
-      <button type="button" className="pipeline-run" disabled={!ready || busy || !id || dirty || !!reason} title={reason || (dirty ? 'Simpan perubahan terlebih dahulu':'Jalankan pipeline')} onClick={()=>void run()}>Jalankan</button>
+      <button type="button" className="pipeline-run" disabled={!ready || busy || running || !id || dirty || !!reason} title={reason || (dirty ? 'Simpan perubahan terlebih dahulu':'Jalankan pipeline')} onClick={()=>void run()}>{running?'Proses sedang berjalan':'Jalankan'}</button>
       <details className="pipeline-more"><summary aria-label="Tindakan pipeline lainnya">•••</summary><div><button type="button" disabled={!ready || busy || !name.trim()} onClick={()=>void save(true)}>Simpan sebagai baru</button><button type="button" disabled={!ready || busy || !id} onClick={()=>void load(id)}>Muat ulang versi tersimpan</button></div></details></div>
     </div> : <>
       <div className="pipeline-catalog-toolbar"><label className="pipeline-search"><span aria-hidden="true">⌕</span><input aria-label="Cari pipeline" placeholder="Cari pipeline…" value={query} onChange={event=>setQuery(event.target.value)} /></label><div>{opened && <button type="button" disabled={busy} onClick={()=>onEditingChange(true)}>{dirty ? 'Lanjutkan rancangan':'Kembali ke editor'}</button>}<button type="button" disabled={busy || loading} onClick={refresh}>Perbarui</button><button type="button" className="pipeline-run" disabled={busy} onClick={create}>＋ Pipeline baru</button></div></div>
@@ -89,6 +95,7 @@ export default function PipelinePersistence({ document, editing, onEditingChange
         {!loading && !filtered.length && !error && !metadataError && <tr><td colSpan={4} className="pipeline-table-empty">{query ? 'Pipeline tidak ditemukan.':'Belum ada pipeline tersimpan.'}</td></tr>}
       </tbody></table></div>
     </>}
+    {editing&&id&&<StudioRunStatus kind="pipeline" id={id}/>}
     {metadataError && <div className="pipeline-feedback is-error" role="alert">{metadataError}<button type="button" disabled={busy || loading} onClick={refresh}>Coba lagi</button></div>}
     {error && <div className="pipeline-feedback is-error" role="alert">{error}<button type="button" disabled={busy || loading} onClick={() => { if (initialPipelineId && !opened) void load(initialPipelineId); else refresh(); }}>Coba lagi</button></div>}
     {message && <p className="pipeline-feedback" role="status">{message}</p>}

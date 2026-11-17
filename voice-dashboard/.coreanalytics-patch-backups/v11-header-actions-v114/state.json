@@ -1,0 +1,20 @@
+{
+  "version": "v11-header-actions-v114",
+  "files": {
+    "src/dataStudio/ChartLibrary.tsx": {
+      "before": "9907f674a13785ee99219eaa52a1c2d5d5bf4fdbb853d0f64c7fc1bd06fecd5e",
+      "after": "d35127ec838149199862881b44e5a32fb33085e67ae04a949c8ec9bcfc54f0a6",
+      "backup": "ChartLibrary.tsx.before"
+    },
+    "src/design-system/components/universe/universe.css": {
+      "before": "bc8da8d2d64e02717d7a4abdee2033c25da52dfdc1b50c7536dc19c5a8dc6259",
+      "after": "703fb815ee3bc64e2d211b65f180a1e3fed39414855c2559b5b3c420dd542bd0",
+      "backup": "universe.css.before"
+    },
+    "src/design-system/components/universe/UniverseRefreshButton.tsx": {
+      "before": null,
+      "after": "e2ffd1ea004d8bfd16effda756c202ec1a3b17655556ae831087abb6b94c7744",
+      "backup": "UniverseRefreshButton.tsx.before"
+    }
+  }
+}

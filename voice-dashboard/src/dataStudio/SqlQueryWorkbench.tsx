@@ -64,6 +64,9 @@ function SqlEditor({ value, onChange, onRun, sources, sourceColumns, columns, se
   }, [value]);
 
   useEffect(() => {
+    const postgres = ['postgres', 'postgresql'].includes(connectionType.toLowerCase());
+    const quoteIdentifier = (name: string) => /^[a-z_][a-z0-9_$]*$/.test(name) ? name
+      : postgres ? `"${name.replace(/"/g, '""')}"` : `[${name.replace(/]/g, ']]')}]`;
     const schema: Record<string, Record<string, string[]>> = Object.create(null);
     for (const source of sources) (schema[source.schema] ??= Object.create(null))[source.name] = sourceColumns[`${source.schema.toLocaleLowerCase()}.${source.name.toLocaleLowerCase()}`] ?? [];
     const allColumns = [...new Set([...columns, ...Object.values(sourceColumns).flat()])];
@@ -72,7 +75,7 @@ function SqlEditor({ value, onChange, onRun, sources, sourceColumns, columns, se
       if (!word && !context.explicit) return null;
       return { from: word?.from ?? context.pos, options: allColumns.map(column => ({
         label: column, type: 'property', detail: 'kolom yang dimuat',
-        apply: /^[A-Za-z_][\w$]*$/.test(column) ? column : `[${column.replace(/]/g, ']]')}]`,
+        apply: quoteIdentifier(column),
       })) };
     };
     const remoteCompletion = async (context: CompletionContext) => {
@@ -88,11 +91,10 @@ function SqlEditor({ value, onChange, onRun, sources, sourceColumns, columns, se
         if (context.aborted) return null;
         return { from: word.from, options: items.map(item => ({
           label: item.name, type: 'property', detail: `${item.schema}.${item.table}`,
-          apply: /^[A-Za-z_][\w$]*$/.test(item.name) ? item.name : `[${item.name.replace(/]/g, ']]')}]`,
+          apply: quoteIdentifier(item.name),
         })) };
       } catch { return null; }
     };
-    const postgres = ['postgres', 'postgresql'].includes(connectionType.toLowerCase());
     view.current?.dispatch({ effects: [
       language.reconfigure(sql({ dialect: postgres ? PostgreSQL : MSSQL, schema, defaultSchema: postgres ? 'public' : 'dbo' })),
       resultCompletion.reconfigure(EditorState.languageData.of(() => [{ autocomplete: completion }, { autocomplete: remoteCompletion }])),

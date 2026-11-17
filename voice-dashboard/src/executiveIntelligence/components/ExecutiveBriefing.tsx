@@ -18,6 +18,8 @@ import { ServiceScene } from "./ServiceScene";
 import { ProfitabilityScene } from "./ProfitabilityScene";
 import { BalanceSheetScene } from "./BalanceSheetScene";
 import { ExecutiveSummaryScene } from "./ExecutiveSummaryScene";
+import useSpotlightLanguage from '../../onboarding/spotlightLanguage';
+import './executive-cinematic.css';
 
 
 function SceneRenderer({
@@ -58,10 +60,12 @@ function presenterState(status: BriefingEngineStatus) {
   return { title: "SIAP", detail: "Menunggu perintah" };
 }
 
-export default function ExecutiveBriefing() {
+export default function ExecutiveBriefing({ onExit }: { onExit?: () => void }) {
+  const {language} = useSpotlightLanguage();
+  const autoFullscreen = Boolean(onExit);
   const briefing = useMemo(
-    () => createJecExecutiveBriefing(jecQ3_2026),
-    []
+    () => createJecExecutiveBriefing(jecQ3_2026, language),
+    [language]
   );
 
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -125,6 +129,15 @@ export default function ExecutiveBriefing() {
     return () =>
       document.removeEventListener("fullscreenchange", handleFullscreen);
   }, []);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!autoFullscreen || !root?.requestFullscreen || document.fullscreenElement) return;
+    // Voice recognition and server verification are asynchronous. Browsers may
+    // require a fresh user gesture; the full-window layout and button remain
+    // available if this request is rejected.
+    void root.requestFullscreen().catch(() => {});
+  }, [autoFullscreen]);
 
 
   useEffect(() => {
@@ -197,8 +210,22 @@ export default function ExecutiveBriefing() {
     await engineRef.current.run(briefing.scenes, {
       audio: true,
       gapAfterSceneMs: 500,
+      language,
     });
-  }, [briefing.scenes, status]);
+  }, [briefing.scenes, language, status]);
+
+  const lastLanguage = useRef(language);
+  useEffect(() => {
+    if (lastLanguage.current === language) return;
+    lastLanguage.current = language;
+    engineRef.current?.stop();
+    if (activeIndex >= 0 && briefing.scenes[activeIndex]) {
+      currentSceneRef.current = briefing.scenes[activeIndex];
+      setActiveScene(briefing.scenes[activeIndex]);
+    }
+    setPreviousScene(null);
+    setHighlightKeys([]);
+  }, [language, briefing.scenes, activeIndex]);
 
   const stopBriefing = useCallback(() => {
     engineRef.current?.stop();
@@ -265,7 +292,8 @@ export default function ExecutiveBriefing() {
   const isStartState = !activeScene && status !== "running";
 
   return (
-    <div ref={rootRef} className={`ebi5-page${status === "running" ? " ebi5-page--live" : ""}`}>
+    <div ref={rootRef} className={`ebi5-page ebi5-page--cinematic${status === "running" ? " ebi5-page--live" : ""}`}>
+      <div className="ebi5-cinematic-atmosphere" aria-hidden="true"><i /><i /><i /></div>
       <div className="ebi5-viewport">
         <header className="ebi5-shell-header">
           <div className="ebi5-brand">
@@ -279,8 +307,11 @@ export default function ExecutiveBriefing() {
             <span>{briefing.periodLabel}</span>
             <span>{briefing.sourceLabel}</span>
             <button type="button" onClick={() => void toggleFullscreen()}>
-              {isFullscreen ? "KELUAR PRESENTASI" : "MODE PRESENTASI"}
+              {isFullscreen ? (language === 'id' ? 'KELUAR LAYAR PENUH' : 'EXIT FULL SCREEN') : (language === 'id' ? 'LAYAR PENUH' : 'FULL SCREEN')}
             </button>
+            {onExit && <button type="button" onClick={() => { if (document.fullscreenElement === rootRef.current) void document.exitFullscreen().catch(() => {}); onExit(); }}>
+              {language === 'id' ? '← KEMBALI' : '← BACK'}
+            </button>}
           </div>
         </header>
 
@@ -291,7 +322,7 @@ export default function ExecutiveBriefing() {
                 <span>
                   {activeScene
                     ? activeScene.eyebrow
-                    : "FRIDAY EXECUTIVE BRIEFING"}
+                    : "CORA EXECUTIVE BRIEFING"}
                 </span>
                 <small>
                   {sceneNumber > 0
@@ -312,7 +343,7 @@ export default function ExecutiveBriefing() {
                 </div>
 
                 <div>
-                  <small>JEC · FRIDAY</small>
+                  <small>JEC · CORA</small>
                   <strong>{friday.title}</strong>
                   <em>{friday.detail}</em>
                 </div>
@@ -381,10 +412,10 @@ export default function ExecutiveBriefing() {
                     <h1>
                       Kondisi JEC saat ini,
                       <br />
-                      dijelaskan oleh Friday.
+                      dijelaskan oleh Cora.
                     </h1>
                     <p>
-                      Friday akan membawakan enam scene singkat berdasarkan data
+                      Cora akan membawakan enam scene singkat berdasarkan data
                       publik sampai Q3 2026.
                     </p>
                   </div>
@@ -392,7 +423,7 @@ export default function ExecutiveBriefing() {
                   <div className="ebi5-launch-command">
                     <small>COBA UCAPKAN</small>
                     <blockquote>
-                      “Hei Friday, bisa info saya kondisi JEC saat ini?”
+                      “Hei Cora, bisa info saya kondisi JEC saat ini?”
                     </blockquote>
                     <p>
                       Perintah suara memerlukan <b>VOICE ON</b>. Mulai manual tetap
@@ -442,6 +473,7 @@ export default function ExecutiveBriefing() {
                   />
                 </PresentationReveal.Provider>
                 </div>
+                <div className="ebi5-holo-assembly" aria-hidden="true"><i /><i /><i /><b /></div>
                 {previousScene && <div className="ebi5-hologram" aria-hidden="true"><i className="ebi5-hologram-grid" /><i className="ebi5-hologram-trail" /><i className="ebi5-hologram-reticle" /></div>}
                 </div>
               ) : null}
@@ -449,11 +481,11 @@ export default function ExecutiveBriefing() {
 
             <footer className="ebi5-footer">
               <div className="ebi5-transcript">
-                <span>{activeScene ? "FRIDAY" : "STATUS"}</span>
+                <span>{activeScene ? "CORA" : "STATUS"}</span>
                 <p>
                   {activeScene
                     ? activeScene.narration
-                    : "Friday siap menjelaskan Executive Briefing."}
+                    : "Cora siap menjelaskan Executive Briefing."}
                 </p>
               </div>
 

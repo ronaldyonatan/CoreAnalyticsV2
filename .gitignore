@@ -1,6 +1,8 @@
 
 # Local Spark deployment paths (data itself lives outside this repository).
 .env.spark.local
+voice-auth-backend/storage/file-sources/
+voice-auth-backend/storage/dataset-catalog.sqlite3*
 
 # Environment and secrets
 .env

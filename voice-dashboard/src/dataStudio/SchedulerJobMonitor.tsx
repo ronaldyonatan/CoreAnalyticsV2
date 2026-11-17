@@ -1,8 +1,11 @@
-import { UniverseInspector, UniverseToolbar, UniverseCatalogButton, UniverseCatalogList } from '../design-system/components/universe';
+import { useStudioRuns } from './StudioRunStatus';
+import { UniverseInspector, UniverseToolbar } from '../design-system/components/universe';
+import type { ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { pipelineApi } from './pipelineMetadata';
 import type { ScheduleTarget } from './Scheduler';
 import './scheduler-job-monitor.css';
+import './studio-dense-tables.css';
 
 export type MonitorSchedule = {
   schedule_id: string; schedule_name: string; target_type: 'STORED' | 'PIPELINE';
@@ -23,7 +26,7 @@ type Execution = {
 type TimelineItem = {
   id: string; kind: 'STORED' | 'PIPELINE' | 'SCHEDULER_EVENT';
   targetKey: string; name: string; runId: string | null;
-  startedAt: string | null; finishedAt: string | null;
+  createdAt: string | null; startedAt: string | null; finishedAt: string | null;
   status: string; trigger: string; errorCode: string | null;
   duration: string; raw: Execution | null;
 };
@@ -62,17 +65,18 @@ function sourceLabel(job: Execution, scheduled: boolean): string {
   return 'Manual / API*';
 }
 
-export default function SchedulerJobMonitor({ schedules, events, selected, onSelectTarget, onPreviewOutput }:{
+export default function SchedulerJobMonitor({ schedules, events, selected, onSelectTarget, onPreviewOutput, targetOnly = false, refreshKey = 0, actions }:{
   schedules: MonitorSchedule[]; events: SchedulerDispatchEvent[];
   selected: ScheduleTarget | null;
   onSelectTarget?: (target: ScheduleTarget | null) => void;
   onPreviewOutput?: (outputId:string)=>void;
+  targetOnly?: boolean; refreshKey?: number; actions?: ReactNode;
 }) {
-  const [stored,setStored] = useState<Execution[]>([]);
-  const [pipeline,setPipeline] = useState<Execution[]>([]);
-  const [sourceErrors,setSourceErrors] = useState<string[]>([]);
-  const [loading,setLoading] = useState(true);
-  const [reload,setReload] = useState(0);
+  const storedLive=useStudioRuns('ingest',!(targetOnly&&selected?.type==='PIPELINE'));
+  const pipelineLive=useStudioRuns('pipeline',!(targetOnly&&selected?.type==='STORED'));
+  const stored=storedLive.jobs as Execution[],pipeline=pipelineLive.jobs as Execution[];
+  const loading=storedLive.loading||pipelineLive.loading;
+  const sourceErrors=[...(storedLive.error?['Riwayat STORED belum dapat diperbarui.']:[]),...(pipelineLive.error?['Riwayat ETL belum dapat diperbarui.']:[])];
   const [filter,setFilter] = useState('');
   const [statusFilter,setStatusFilter] = useState('ALL');
   const [triggerFilter,setTriggerFilter] = useState('ALL');
@@ -80,24 +84,7 @@ export default function SchedulerJobMonitor({ schedules, events, selected, onSel
   const [detail,setDetail] = useState<Execution | null>(null);
   const [detailError,setDetailError] = useState('');
   const [detailBusy,setDetailBusy] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    // Keep independently available history even if the other source is offline.
-    Promise.allSettled([
-      storedApi<Execution[]>('/jobs',controller.signal),
-      pipelineApi<Execution[]>('/jobs',undefined,controller.signal),
-    ]).then(([storedResult,pipelineResult]) => {
-      if (controller.signal.aborted) return;
-      const errors: string[] = [];
-      if (storedResult.status === 'fulfilled') setStored(Array.isArray(storedResult.value) ? storedResult.value : []);
-      else errors.push('Riwayat STORED belum dapat dimuat.');
-      if (pipelineResult.status === 'fulfilled') setPipeline(Array.isArray(pipelineResult.value) ? pipelineResult.value : []);
-      else errors.push('Riwayat ETL belum dapat dimuat.');
-      setSourceErrors(errors);
-    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  },[reload]);
+  useEffect(()=>{storedLive.refresh();pipelineLive.refresh();},[refreshKey,selected?.id,storedLive.refresh,pipelineLive.refresh]);
   const timeline = useMemo(() => {
     const byRun = new Map(events.filter(e => e.run_id).map(e => [String(e.run_id).toLowerCase(),e]));
     const scheduleById = new Map(schedules.map(s => [s.schedule_id.toLowerCase(), s]));
@@ -114,8 +101,8 @@ export default function SchedulerJobMonitor({ schedules, events, selected, onSel
         const schedule = schedules.find(s => s.target_type === kind && s.target_id.toLowerCase() === idForTarget.toLowerCase());
         output.push({
           id:`${kind}:${id}`,kind,targetKey:targetKey(kind,idForTarget),
-          name:kind === 'STORED' ? (schedule?.target_name || schedule?.schedule_name || 'STORED Dataset') : (job.pipeline_name || schedule?.target_name || 'ETL Pipeline'),
-          runId:job.run_id,startedAt:job.started_at || job.created_at || null,finishedAt:job.finished_at || null,
+          name:kind === 'STORED' ? (selected?.type === kind && selected.id.toLowerCase() === idForTarget.toLowerCase() ? selected.name : schedule?.target_name || schedule?.schedule_name || 'STORED Dataset') : (job.pipeline_name || schedule?.target_name || 'ETL Pipeline'),
+          runId:job.run_id,createdAt:job.created_at||null,startedAt:job.started_at || null,finishedAt:job.finished_at || null,
           status:job.status,trigger:sourceLabel(job,Boolean(event)),errorCode:job.error_code || null,
           duration:runDuration(job),raw:job,
         });
@@ -129,12 +116,12 @@ export default function SchedulerJobMonitor({ schedules, events, selected, onSel
       output.push({
         id:`EVENT:${e.event_id}`,kind:'SCHEDULER_EVENT',targetKey:targetKey(schedule.target_type,schedule.target_id),
         name:schedule.target_name || schedule.schedule_name,runId:e.run_id || null,
-        startedAt:e.scheduled_at,finishedAt:e.finished_at || null,status:e.status,
+        createdAt:e.scheduled_at,startedAt:null,finishedAt:e.finished_at || null,status:e.status,
         trigger:'Scheduled',errorCode:e.error_code || null,duration:'—',raw:null,
       });
     }
-    return output.sort((a,b) => (parseUtc(b.startedAt) || 0) - (parseUtc(a.startedAt) || 0));
-  },[stored,pipeline,events,schedules]);
+    return output.sort((a,b) => (parseUtc(b.createdAt||b.startedAt) || 0) - (parseUtc(a.createdAt||a.startedAt) || 0));
+  },[stored,pipeline,events,schedules,selected]);
   const filtered = useMemo(() => timeline.filter(j => {
     if (selected && j.targetKey !== targetKey(selected.type, selected.id)) return false;
     if (statusFilter !== 'ALL' && j.status !== statusFilter) return false;
@@ -142,11 +129,6 @@ export default function SchedulerJobMonitor({ schedules, events, selected, onSel
     if (triggerFilter === 'OTHER' && j.trigger === 'Scheduled') return false;
     return `${j.name} ${j.runId||''} ${j.errorCode||''}`.toLowerCase().includes(filter.toLowerCase());
   }),[timeline,selected,statusFilter,triggerFilter,filter]);
-  const totals = useMemo(() => ({
-    success:filtered.filter(j=>j.status==='SUCCEEDED').length,
-    failed:filtered.filter(j=>j.status==='FAILED').length,
-    running:filtered.filter(j=>['RUNNING','QUEUED'].includes(j.status)).length,
-  }),[filtered]);
   useEffect(() => {
     if (!selectedRun || !selectedRun.runId || selectedRun.kind === 'SCHEDULER_EVENT') {
       setDetail(null);setDetailError('');setDetailBusy(false);return;
@@ -161,20 +143,8 @@ export default function SchedulerJobMonitor({ schedules, events, selected, onSel
       .finally(()=>{if(!controller.signal.aborted)setDetailBusy(false);});
     return ()=>controller.abort();
   },[selectedRun]);
+  useEffect(()=>{if(!selectedRun)return;const close=(event:KeyboardEvent)=>{if(event.key==='Escape')setSelectedRun(null);};document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close);},[selectedRun]);
   return <UniverseInspector className="ca-job-monitor" aria-label="Execution history">
-    <div className="ca-job-monitor-head">
-      <div><h3>Execution History</h3><p>{selected ? `Filter: ${selected.name}` : 'Semua jadwal dan run manual'}</p></div>
-      <div className="ca-job-monitor-tools">
-        {selected && <button type="button" onClick={()=>onSelectTarget?.(null)}>Semua</button>}
-        <button type="button" disabled={loading} onClick={()=>setReload(v=>v+1)} className="universe-refresh-icon" aria-label="Muat ulang" data-tooltip="Muat ulang">↻</button>
-      </div>
-    </div>
-    <div className="ca-job-monitor-metrics">
-      <span><small>Riwayat</small><strong>{loading?'—':filtered.length}</strong></span>
-      <span><small>Selesai</small><strong>{loading?'—':totals.success}</strong></span>
-      <span><small>Gagal</small><strong>{loading?'—':totals.failed}</strong></span>
-      <span><small>Antrean / berjalan</small><strong>{loading?'—':totals.running}</strong></span>
-    </div>
     <UniverseToolbar className="ca-job-monitor-filters">
       <input value={filter} onChange={e=>setFilter(e.target.value)} aria-label="Cari run" placeholder="Cari job / Run ID…" />
       <select aria-label="Filter trigger" value={triggerFilter} onChange={e=>setTriggerFilter(e.target.value)}>
@@ -183,20 +153,25 @@ export default function SchedulerJobMonitor({ schedules, events, selected, onSel
       <select aria-label="Filter status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
         <option value="ALL">Semua status</option>{Object.keys(statuses).map(s=><option value={s} key={s}>{statuses[s]}</option>)}
       </select>
+      {selected&&!targetOnly&&<span className="dense-table-target" title={selected.name}>{selected.name}</span>}
+      <span className="dense-table-count">{loading?'Memuat…':`${filtered.length} run`}</span>
+      {actions}
+      {selected&&onSelectTarget&&!targetOnly&&<button type="button" onClick={()=>onSelectTarget(null)}>Semua target</button>}
+      <button type="button" disabled={loading} onClick={()=>{storedLive.refresh();pipelineLive.refresh();}} aria-label="Muat ulang riwayat">↻</button>
     </UniverseToolbar>
     {sourceErrors.length>0 && <p className="ca-job-monitor-warning" role="status">{sourceErrors.join(' ')}</p>}
-    <UniverseCatalogList className="ca-job-monitor-list">
-      {loading && <p className="ca-job-monitor-empty">Memuat riwayat job…</p>}
-      {!loading && !filtered.length && <p className="ca-job-monitor-empty">Belum ada eksekusi pada filter ini. Pastikan Scheduler dan worker berjalan untuk job terjadwal.</p>}
-      {!loading && filtered.map(job=><UniverseCatalogButton type="button" key={job.id} className={`ca-job-monitor-item${selectedRun?.id===job.id?' is-selected':''}`} onClick={()=>setSelectedRun(job)}>
-        <span className="ca-job-monitor-item-line"><strong>{job.name}</strong><span className={`ca-job-monitor-status ca-state-${job.status.toLowerCase()}`}>{statuses[job.status]||job.status}</span></span>
-        <small>{displayTime(job.startedAt)} · {job.duration} · {job.trigger}</small>
-        {job.runId && <small className="ca-job-monitor-run">{job.runId}</small>}
-        {job.errorCode && <small className="ca-job-monitor-error">{job.errorCode}</small>}
-      </UniverseCatalogButton>)}
-    </UniverseCatalogList>
-    <p className="ca-job-monitor-footnote">*Jika metadata pemicu tidak tersedia, run di luar riwayat Scheduler ditandai Manual / API. Pembeda pasti membutuhkan metadata trigger dari backend.</p>
-    {selectedRun && <section className="ca-job-monitor-detail" aria-label="Detail eksekusi">
+    <div className="studio-dense-table-wrap"><table className="studio-dense-table" aria-label="Riwayat eksekusi"><thead><tr><th>Target</th><th>Jenis</th><th>Run ID</th><th>Pemicu</th><th>Antre</th><th>Mulai</th><th>Selesai</th><th>Durasi</th><th>Status</th><th>Error</th><th>Aksi</th></tr></thead><tbody>
+      {loading&&<tr><td colSpan={11}>Memuat riwayat…</td></tr>}
+      {!loading&&!filtered.length&&<tr><td colSpan={11}>Belum ada eksekusi pada filter ini.</td></tr>}
+      {!loading&&filtered.map(job=><tr key={job.id} className={selectedRun?.id===job.id?'is-selected':''}>
+        <td title={job.name}>{job.name}</td><td>{job.kind==='STORED'?'Dataset':job.kind==='PIPELINE'?'ETL':'Scheduler'}</td>
+        <td className="dense-run-id" title={job.runId||''}>{job.runId||'—'}</td><td title="Manual / API berarti backend tidak menyediakan pembeda pemicu yang pasti">{job.trigger}</td>
+        <td>{displayTime(job.createdAt)}</td><td>{displayTime(job.startedAt)}</td><td>{displayTime(job.finishedAt)}</td><td>{job.duration}</td>
+        <td><span className={`ca-job-monitor-status ca-state-${job.status.toLowerCase()}`}>{statuses[job.status]||job.status}</span></td>
+        <td title={job.errorCode||''}>{job.errorCode||'—'}</td><td><button type="button" onClick={()=>setSelectedRun(job)}>Detail</button></td>
+      </tr>)}
+    </tbody></table></div>
+    {selectedRun && <div className="studio-dense-overlay" onClick={event=>{if(event.target===event.currentTarget)setSelectedRun(null);}}><section className="ca-job-monitor-detail studio-dense-dialog" role="dialog" aria-modal="true" aria-label="Detail eksekusi">
       <div className="ca-job-monitor-head"><h3>Run Detail</h3><button type="button" onClick={()=>setSelectedRun(null)}>Tutup</button></div>
       <dl>
         <dt>Target</dt><dd>{selectedRun.name}</dd>
@@ -225,6 +200,6 @@ export default function SchedulerJobMonitor({ schedules, events, selected, onSel
         })()}
       </>}
       {selectedRun.kind === 'SCHEDULER_EVENT' && <p>Ini adalah kejadian dispatcher Scheduler, bukan detail job worker.</p>}
-    </section>}
+    </section></div>}
   </UniverseInspector>;
 }

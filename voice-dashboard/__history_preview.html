@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#0a1522;color:#dfedf7;font-family:system-ui"><div class="studio-window-content" style="--studio-border:#253b50;--studio-surface:#0c1c2d;--studio-accent:#5ac9dd;min-height:100vh" id="root"></div><script type="module">
+import React from '/node_modules/.vite/deps/react.js';
+import ReactDOM from '/node_modules/.vite/deps/react-dom_client.js';
+import DatasetDetails from '/src/dataStudio/DatasetDetails.tsx';
+import '/src/design-system/components/universe/universe.css';
+import '/src/dataStudio/data-studio-executive.css';
+const id='22222222-2222-4222-8222-222222222222',pipeline='33333333-3333-4333-8333-333333333333',run='44444444-4444-4444-8444-444444444444',sid='55555555-5555-4555-8555-555555555555';
+const mode=new URLSearchParams(location.search).get('mode');const etl=mode==='etl';
+const row={dataset_id:id,dataset_name:'Finance Stored',connection_id:id,connection_name:'Finance ETL',source_schema:'dbo',source_name:'Finance',access_mode:etl?'PARQUET':mode==='direct'?'DIRECT':'STORED',pipeline_id:pipeline,storage_status:'PENDING',owner_name:'Administrator',version:2};
+const schedule={schedule_id:sid,schedule_name:'Finance setiap pagi',target_type:etl?'PIPELINE':'STORED',target_id:etl?pipeline:id,enabled:true,frequency:'DAILY',time_of_day:'07:00',next_run_at:'2026-11-17T00:00:00',last_run_at:'2026-11-16T00:00:00',pipeline_version:7};
+const jobs=[{run_id:run,dataset_id:id,pipeline_id:pipeline,status:'SUCCEEDED',created_at:'2026-11-16T00:00:00',finished_at:'2026-11-16T00:02:00',row_count:500}, {run_id:'66666666-6666-4666-8666-666666666666',dataset_id:'77777777-7777-4777-8777-777777777777',pipeline_id:'77777777-7777-4777-8777-777777777777',status:'FAILED',error_code:'OTHER_DATASET_ERROR'}];
+window.calls=[];
+window.fetch=async(url,options={})=>{
+ if(!String(url).includes('/voice-api/'))throw Error('External request blocked');
+ const path=String(url).replace('/voice-api/api/studio','');const body=options.body?JSON.parse(options.body):null;window.calls.push({path,method:options.method||'GET',body});
+ let data=[];
+ if(path==='/scheduler')data=[schedule];
+ if(path==='/scheduler/history')data=[{event_id:sid,schedule_id:sid,schedule_name:schedule.schedule_name,scheduled_at:'2026-11-16T00:00:00',status:'SUCCEEDED',run_id:run}];
+ if(path===`/scheduler/${sid}/toggle`){schedule.enabled=body.enabled;data={};}
+ if(path==='/ingest/jobs'||path==='/pipelines/jobs')data=jobs;
+ if(path.includes('/jobs/')&&path.endsWith(run))data=jobs[0];
+ if(path===`/pipelines/${pipeline}`)data={version:7};
+ if(path===`/datasets/${id}/ingest`||path===`/pipelines/${pipeline}/runs`){data={run_id:'88888888-8888-4888-8888-888888888888'};jobs.unshift({...data,dataset_id:id,pipeline_id:pipeline,status:'QUEUED',created_at:'2026-11-16T05:00:00'});}
+ if(path==='/datasets')data=[row];
+ if(path==='/pipelines')data=[{pipeline_id:pipeline,pipeline_name:'Finance ETL',version:7}];
+ return {ok:true,json:async()=>({success:true,data})};
+};
+ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(DatasetDetails,{dataset:row,initialTab:'history',onBack:()=>{},onStorageDeleted:async()=>{}}));
+</script></body></html>

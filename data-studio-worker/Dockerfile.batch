@@ -5,9 +5,10 @@ ADD --checksum=sha256:e6933c0711e598a224060e52ed31392f720a4a7664e85d8ae37c52a85b
 # Pinned PostgreSQL JDBC driver; verify upstream checksum before production deployment.
 ADD --chown=185:185 https://repo.maven.apache.org/maven2/org/postgresql/postgresql/42.7.7/postgresql-42.7.7.jar /opt/spark/jars/postgresql-42.7.7.jar
 WORKDIR /opt/coreanalytics
-COPY --chown=185:185 app ./app
-COPY --chown=185:185 run_batch.py ./run_batch.py
-COPY --chown=185:185 cluster/start.py ./start_cluster.py
+COPY --chown=185:185 data-studio-worker/app ./app
+COPY --chown=185:185 data-studio-worker/run_batch.py ./run_batch.py
+COPY --chown=185:185 data-studio-worker/cluster/start.py ./start_cluster.py
+COPY --chown=185:185 voice-auth-backend/app/integration_runtime /opt/integration_runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 STUDIO_SQLSERVER_JDBC_JAR=/opt/spark/jars/mssql-jdbc-12.8.1.jre11.jar STUDIO_POSTGRESQL_JDBC_JAR=/opt/spark/jars/postgresql-42.7.7.jar
 # Bootstrap reads the externally mounted secret, then drops UID/GID before starting Spark.
 ENTRYPOINT ["python3", "/opt/coreanalytics/start_cluster.py"]

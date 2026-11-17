@@ -10,6 +10,7 @@ interface VoiceCommandGuideProps {
   authorizedRoutes: string[];
   activeRoute?: string;
   onClose: () => void;
+  embedded?: boolean;
 }
 
 const SCOPE_META: Record<VoiceCommandScope, { label: string; short: string }> = {
@@ -58,6 +59,7 @@ export default function VoiceCommandGuide({
   authorizedRoutes,
   activeRoute,
   onClose,
+  embedded = false,
 }: VoiceCommandGuideProps) {
   const [query, setQuery] = useState('');
   const [scopeFilter, setScopeFilter] = useState<'all' | VoiceCommandScope>('all');
@@ -69,13 +71,14 @@ export default function VoiceCommandGuide({
       return;
     }
 
+    if (embedded) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, embedded]);
 
   const authorizedSet = useMemo(
     () => new Set(authorizedRoutes),
@@ -121,14 +124,14 @@ export default function VoiceCommandGuide({
   const dailyAuthorized = authorizedSet.has('daily_tracking');
 
   return (
-    <div className="fixed inset-0 z-[12000] flex items-center justify-center p-2 sm:p-4">
-      <button
+    <div className={embedded ? "lobby-voice-embedded" : "fixed inset-0 z-[12000] flex items-center justify-center p-2 sm:p-4"}>
+      {!embedded && <button
         type="button"
         aria-label="Close Voice Command Guide"
         onClick={onClose}
         className="absolute inset-0 cursor-default"
         style={{ background: 'rgba(0, 5, 14, .78)' }}
-      />
+      />}
 
       <section
         className="relative z-10 flex max-h-[94vh] w-full max-w-[1180px] flex-col overflow-hidden rounded-2xl border font-mono"

@@ -1,0 +1,29 @@
+{
+  "version": "v10-datasets-parity",
+  "files": {
+    "src/dataStudio/Connections.tsx": {
+      "before": "13ba00f27bb58bb1a5ce32b8996a639bf73b91764f16c669540f5906dce577b7",
+      "after": "9cb8d85106bb398a303729f8f81328e1925edfadc788d1c5aa0edce927dda2a8"
+    },
+    "src/dataStudio/ETLWorkspace.tsx": {
+      "before": "88f7409cd50cf4f04611f62e4d85a20d2ee877e50d6754b2c40d8df334048912",
+      "after": "206556d653dadef07590af02b4a8f4453b3b52aa491eab309698364f77902a82"
+    },
+    "src/dataStudio/ChartLibrary.tsx": {
+      "before": "9b9b2c7fdd771ea716810f45dd76224c31ce5739abf7ace8c63a0b9956ee8632",
+      "after": "9907f674a13785ee99219eaa52a1c2d5d5bf4fdbb853d0f64c7fc1bd06fecd5e"
+    },
+    "src/design-system/components/universe/index.ts": {
+      "before": "68a457e935d0d17fbe0c4c1ecbce9eff4f5f8f7818658c39ec6a3bdb5690628d",
+      "after": "bf99d188e378600238eddcf455b38d65e48923bda826784d6f664214807aa012"
+    },
+    "src/design-system/components/universe/universe.css": {
+      "before": "0e21e7f11b16d817864c0e6d7620e8c575d5b9a884a08f96dec0a9d2d0bae13e",
+      "after": "6d3f15c9a087de63f088e7d7ef508c4147b15e51b15d5ae70b3a7ce8fd8a5aa9"
+    },
+    "src/design-system/components/universe/UniverseCatalogExperience.tsx": {
+      "before": null,
+      "after": "c9311b4729d6b117202e0fbccdcccae6d91e8a3a3875b1fb22dee78100a67506"
+    }
+  }
+}

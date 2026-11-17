@@ -40,6 +40,17 @@ class ScriptSourceTests(unittest.TestCase):
         connection.cursor.return_value.close.assert_called_once()
         connection.close.assert_called_once()
 
+    def test_all_connections_accepts_new_uuid_but_keeps_address_policy(self):
+        connection = MagicMock()
+        connect = MagicMock(return_value=connection)
+        env = {**ENV, 'STUDIO_SQL_SCRIPT_ALL_CONNECTIONS_ENABLED':'true'}
+        item = {**source(), 'connection_id':'00000000-0000-4000-8000-000000000001'}
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, env, clear=True), patch('app.sql_script_source.stage_sql_script', return_value=('staged', 1)):
+            self.assertEqual(stage_source(item, folder, connect=connect), ('staged', 1))
+            with self.assertRaisesRegex(ValueError, 'INVALID_SQL_SOURCE'):
+                stage_source({**item, 'address':'127.0.0.1'}, folder, connect=connect)
+        connect.assert_called_once()
+
     def test_stage_failure_does_not_retry(self):
         connection = MagicMock(); connect = MagicMock(return_value=connection)
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, ENV, clear=True), \

@@ -1,6 +1,7 @@
 """Unified scheduler metadata via existing private BEAM Core API (never executes Spark in Flask)."""
 from app.services.studio_object_access import require_access, visible_rows
 import json
+import os
 import re
 import uuid
 
@@ -105,6 +106,15 @@ def save(owner, body):
     if body['schedule_id'] is not None:
         require_access(owner, 'SCHEDULE', body['schedule_id'], 'edit')
     require_access(owner, 'PIPELINE' if target_type == 'PIPELINE' else 'DATASET', body['target_id'], 'execute')
+    if target_type == 'PIPELINE':
+        from app.services.studio_pipelines import pipeline_store
+        from app.services.studio_file_sources import get as get_file
+        graph=pipeline_store.get(owner,body['target_id'],ver)['document'].get('graph')
+        for source in (graph or {}).get('sources',[]):
+            if source['kind']=='file' and not get_file(owner,source['file_source_id'])['reusable']:
+                raise SchedulerError('SCHEDULER_FILE_SOURCE_NOT_PERSISTENT')
+            if source['kind']=='file' and os.environ.get('STUDIO_FILE_SOURCE_SCHEDULING_ENABLED','').lower()!='true':
+                raise SchedulerError('SCHEDULER_FILE_SOURCE_STORAGE_NOT_CONFIRMED')
     return _rpc('Save', owner, ScheduleID=_uuid(body['schedule_id'], optional=True), ScheduleName=name.strip(),
                 TargetType=target_type, TargetID=_uuid(body['target_id']), PipelineVersion=ver,
                 Frequency=frequency, IntervalMinutes=interval, TimeOfDay=clock, WeekDay=weekday,

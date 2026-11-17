@@ -101,7 +101,7 @@ def identifier(name):
     return '[' + name.replace(']',']]') + ']'
 
 
-def build_direct_query(spec, source, columns):
+def build_direct_query(spec, source, columns, *, row_access=None):
     """Compile a single parameterized SQL Server SELECT from trusted schema metadata."""
     by_name = {row['name']:row['type'].lower() for row in columns if row['type'].lower() in ALLOWED_TYPES}
     dim = spec['dimension']; metric = spec['measure']; series = spec['series']
@@ -138,6 +138,10 @@ def build_direct_query(spec, source, columns):
             symbol={'eq':'=','neq':'<>','gt':'>','gte':'>=','lt':'<','lte':'<='}[op]
             conditions.append(f'{identifier(name)} {symbol} ?')
             params.append(value)
+    if row_access is not None:
+        from app.services.studio_row_access_policy import text_column_predicate
+        predicate, values = text_column_predicate(row_access, columns, 'sqlserver')
+        if predicate: conditions.append(predicate); params.extend(values)
     select=[]; grouping=[]
     if dim:
         expression=f'CONVERT(nvarchar(256),{identifier(dim)})'
@@ -160,14 +164,14 @@ def build_direct_query(spec, source, columns):
     return sql,params
 
 
-def execute_direct_chart(target, source, spec):
+def execute_direct_chart(target, source, spec, *, row_access=None):
     from app.connectors.sqlserver import open_readonly_connection, _dataset_columns
     with closing(open_readonly_connection(target)) as connection:
         connection.timeout=min(target.timeout,30)
         cursor=connection.cursor()
         # _dataset_columns verifies that the persisted object is still user-owned and valid.
         _,columns,_=_dataset_columns(cursor,source)
-        sql,params=build_direct_query(spec,source,columns)
+        sql,params=build_direct_query(spec,source,columns,row_access=row_access)
         cursor.execute('SET LOCK_TIMEOUT 5000')
         cursor.execute(sql,*params)
         rows=cursor.fetchmany(spec['limit']+1)

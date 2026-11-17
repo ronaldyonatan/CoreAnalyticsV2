@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
+import { useNearViewport } from './useNearViewport';
 import { LoginIdleCore } from '../LoginPortal';
 import { ComponentStyles } from '../design-system/ComponentStyles';
 import { MarketingThemeVisualProvider } from '../theme/ThemeContext';
@@ -26,14 +27,15 @@ type ThemeOption = {
 const THEME_OPTIONS: readonly ThemeOption[] = [
   { id: 'cosmic-black', title: 'Cosmic Black', label: 'Deep Space', mood: 'A deep-space command center with cyan neural energy and dark glass.', environment: 'Neural Core', performance: 'Immersive' },
   { id: 'aurora', title: 'Aurora', label: 'Living Light', mood: 'Luminous cyan and teal surfaces with an aurora-inspired atmosphere.', environment: 'Aurora Field', performance: 'Immersive' },
-  { id: 'jec-skywave', title: 'Skywave', label: 'Blue Energy', mood: 'Bright sky-blue energy waves surrounding the JEC Friday core.', environment: 'Skywave Field', performance: 'Immersive' },
+  { id: 'jec-skywave', title: 'Skywave', label: 'Blue Energy', mood: 'Bright sky-blue energy waves surrounding the JEC Cora core.', environment: 'Skywave Field', performance: 'Immersive' },
   { id: 'solaris', title: 'Solaris', label: 'Solar Clarity', mood: 'Bright blue-white presentation surfaces and a cool solar-plasma identity.', environment: 'Solar Core', performance: 'Immersive' },
   { id: 'lunar-eclipse', title: 'Lunar Eclipse', label: 'Midnight Orbit', mood: 'Midnight indigo with a shadowed lunar core and silver-blue highlights.', environment: 'Lunar Core', performance: 'Immersive' },
 ] as const;
 
 const sampleBars = [31, 48, 44, 61, 55, 71, 66, 84, 76, 91];
 
-export default function MarketingThemeShowcase() {
+function MarketingThemeShowcase() {
+  const { ref, visible } = useNearViewport<HTMLDivElement>();
   const [activeTheme, setActiveTheme] = useState<ShowcaseTheme>('cosmic-black');
   const selected = THEME_OPTIONS.find(theme => theme.id === activeTheme) ?? THEME_OPTIONS[0];
 
@@ -73,10 +75,10 @@ export default function MarketingThemeShowcase() {
 
         <div className="ca-landing-universe-stage-body">
           <div className="ca-landing-universe-identity">
-            <div className="ca-landing-universe-visual" aria-label={`${selected.title} original Login Portal idle core`} role="img">
+            <div ref={ref} className="ca-landing-universe-visual" aria-label={`${selected.title} original Login Portal idle core`} role="img">
               <div className="ca-landing-universe-original-core">
                 <MarketingThemeVisualProvider themeId={activeTheme}>
-                  <LoginIdleCore key={activeTheme} />
+                  {visible && <LoginIdleCore key={activeTheme} />}
                 </MarketingThemeVisualProvider>
               </div>
             </div>
@@ -119,3 +121,5 @@ export default function MarketingThemeShowcase() {
     </div>
   );
 }
+
+export default memo(MarketingThemeShowcase);

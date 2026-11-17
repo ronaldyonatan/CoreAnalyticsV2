@@ -1,3 +1,5 @@
+import StudioRunStatus, { useStudioRuns } from './StudioRunStatus';
+import { activeRun, currentRun, trackStudioRun } from './studioRunState';
 import OwnershipGrid from './OwnershipGrid';
 import './ownership-all-modules.css';
 import OwnershipPicker from './OwnershipPicker';
@@ -7,7 +9,7 @@ import Pipelines from './Pipelines';
 import JobMonitor from './JobMonitor';
 import { pipelineApi, pipelineMessage, pipelineUuid } from './pipelineMetadata';
 import type { PipelineDocument } from './pipelineMetadata';
-import './etl-workspace.css';
+import './Etl-Workspace.css';
 import Scheduler from './Scheduler';
 import type { ScheduleTarget } from './Scheduler';
 import SchedulerClockMenu, {useScheduleIndex} from './SchedulerClockMenu';
@@ -24,7 +26,9 @@ const statuses:Record<string,string> = {SUCCEEDED:'Sukses',FAILED:'Gagal',RUNNIN
 export default function ETLWorkspace({onExplore,onExploreSource,initialSection='overview',onSchedulerDetails}:{onExplore?:(id:string)=>void;onExploreSource?:(id:string,isParquet:boolean)=>void;initialSection?:'overview'|'history'|'lineage'|'pipeline';onSchedulerDetails?:(target:ScheduleTarget)=>void}) {
  const [section,setSection] = useState<Section>(initialSection==='pipeline'?'overview':initialSection);
  const [items,setItems] = useState<SavedPipeline[]>([]);
- const [jobs,setJobs] = useState<Job[]>([]);
+ const liveRuns=useStudioRuns('pipeline');
+ const jobs=liveRuns.jobs.filter(job=>job.pipeline_id) as Job[];
+ const jobsLoaded=liveRuns.checkedAt>0;
  const [selectedId,setSelectedId] = useState('');
  const [previewId,setPreviewId] = useState('');
  const [detail,setDetail] = useState<PipelineDetail|null>(null);
@@ -43,7 +47,6 @@ export default function ETLWorkspace({onExplore,onExploreSource,initialSection='
  const [detailError,setDetailError] = useState('');
  const [catalogLoading,setCatalogLoading] = useState(true);
  const [detailLoading,setDetailLoading] = useState(false);
- const [jobsLoaded,setJobsLoaded] = useState(false);
  const [attempt,setAttempt] = useState(0);
  const [newCanvas,setNewCanvas] = useState(false);
  const [canvasOpened,setCanvasOpened] = useState(false);
@@ -51,17 +54,7 @@ export default function ETLWorkspace({onExplore,onExploreSource,initialSection='
  useEffect(()=>{
    const controller = new AbortController();
    setCatalogLoading(true);setError('');
-   Promise.allSettled([pipelineApi<SavedPipeline[]>('',undefined,controller.signal),pipelineApi<Job[]>('/jobs',undefined,controller.signal)])
-    .then(([pipelines,runs])=>{
-      if(controller.signal.aborted)return;
-      const errors:string[]=[];
-      if(pipelines.status==='fulfilled')setItems(pipelines.value);
-      else errors.push(pipelineMessage(pipelines.reason));
-      if(runs.status==='fulfilled'){setJobs(runs.value);setJobsLoaded(true);}
-      else errors.push(pipelineMessage(runs.reason));
-      setError(errors.join(' · '));
-    })
-    .catch(e=>{if(!controller.signal.aborted)setError(pipelineMessage(e));})
+   pipelineApi<SavedPipeline[]>('',undefined,controller.signal).then(pipelines=>{if(!controller.signal.aborted)setItems(pipelines);}).catch(error=>{if(!controller.signal.aborted)setError(pipelineMessage(error));})
     .finally(()=>{if(!controller.signal.aborted)setCatalogLoading(false);});
    return ()=>controller.abort();
  },[attempt]);
@@ -81,13 +74,13 @@ export default function ETLWorkspace({onExplore,onExploreSource,initialSection='
  const failure = scoped.filter(j=>j.status==='FAILED').length;
  const current = items.find(p=>p.pipeline_id===selectedId);
  const nodes = detail?.document.nodes ?? [];
- const sourceCount = nodes.filter(n=>n.data.label==='Input Dataset'||n.data.label==='Fixed Input').length;
- const stepCount = nodes.filter(n=>!['Input Dataset','Fixed Input','Output Dataset'].includes(n.data.label)).length;
+ const sourceCount = nodes.filter(n=>n.data.label==='Input Dataset'||n.data.label==='Input File'||n.data.label==='Fixed Input').length;
+ const stepCount = nodes.filter(n=>!['Input Dataset','Input File','Fixed Input','Output Dataset'].includes(n.data.label)).length;
  const outputCount = nodes.filter(n=>n.data.label==='Output Dataset').length;
  function selectPipeline(p:SavedPipeline){setNewCanvas(false);if(selectedId!==p.pipeline_id){setDetail(null);setDetailError('');setDetailLoading(true);}setSelectedId(p.pipeline_id);setSection('overview');}
  function refresh(){setCatalogLoading(true);if(selectedId)setDetailLoading(true);setAttempt(v=>v+1);}
  const loading = catalogLoading||detailLoading;
- const lastJob=(id:string)=>jobs.filter(j=>j.pipeline_id.toLowerCase()===id.toLowerCase()).sort((a,b)=>b.created_at.localeCompare(a.created_at))[0];
+ const lastJob=(id:string)=>currentRun(jobs,'pipeline',id) as Job|undefined;
  const list = items.filter(p=>{
    if(!p.pipeline_name.toLowerCase().includes(filter.toLowerCase()))return false;
    const last=lastJob(p.pipeline_id);
@@ -108,7 +101,7 @@ export default function ETLWorkspace({onExplore,onExploreSource,initialSection='
  const preview = items.find(p=>p.pipeline_id===previewId);
  const previewRun = preview ? lastJob(preview.pipeline_id) : undefined;
  function requestId(){const b=new Uint8Array(16);crypto.getRandomValues(b);b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;}
- async function runPipeline(p:SavedPipeline){if(runBusy)return;setRunBusy(true);setRunNotice('');try{await pipelineApi(`/${pipelineUuid(p.pipeline_id)}/runs`,{version:p.version,request_id:requestId()});setRunNotice(`Pipeline ${p.pipeline_name} v${p.version} masuk antrean.`);refresh();}catch(e){setRunNotice(pipelineMessage(e));}finally{setRunBusy(false);}}
+ async function runPipeline(p:SavedPipeline){if(runBusy||activeRun(lastJob(p.pipeline_id)))return;setRunBusy(true);setRunNotice('');try{const accepted=await pipelineApi<{run_id:string;status:string}>(`/${pipelineUuid(p.pipeline_id)}/runs`,{version:p.version,request_id:requestId()});trackStudioRun('pipeline',{...accepted,pipeline_id:p.pipeline_id,version:p.version});setRunNotice(`Pipeline ${p.pipeline_name} v${p.version} masuk antrean. Status diperbarui otomatis.`);}catch(e){setRunNotice(pipelineMessage(e));}finally{setRunBusy(false);}}
 
  return <div className="studio-etl-unified studio-etl-detail-page">
 
@@ -120,18 +113,19 @@ export default function ETLWorkspace({onExplore,onExploreSource,initialSection='
      {catalogLoading ? <div className="studio-loading" role="status" aria-live="polite"><span className="studio-loading-spinner" aria-hidden="true"/><strong>Memuat katalog pipeline…</strong><span>Menunggu daftar pipeline dan riwayat run selesai dimuat.</span></div> : <UniverseCatalogSplit list={list.map(p=>{const last=lastJob(p.pipeline_id);const target:ScheduleTarget={type:'PIPELINE',id:p.pipeline_id,name:p.pipeline_name};return <div key={p.pipeline_id} className="u-dataset-entry-shell u-etl-entry-shell">
        <UniverseCatalogEntry mark="◇" title={p.pipeline_name} subtitle={`Versi ${p.version} · Diperbarui ${date(p.updated_at)}`}
          metadata={[{label:'Last run',value:!jobsLoaded?'—':last?date(last.started_at||last.created_at):'Never run'}, {label:'Next run',value:(()=>{const next=schedules.filter(s=>s.target_type==='PIPELINE'&&s.target_id.toLowerCase()===p.pipeline_id.toLowerCase()&&s.enabled&&s.next_run_at).map(s=>s.next_run_at as string).sort()[0];return next?date(next):'—';})()}]}
-         badge={<span className={'u-etl-status-icon status-'+(last?.status||'none').toLowerCase()} role="img" aria-label={!jobsLoaded?'Status belum dimuat':last?statuses[last.status]||last.status:'Belum dijalankan'} title={!jobsLoaded?'Status belum dimuat':last?statuses[last.status]||last.status:'Belum dijalankan'}>{!jobsLoaded?'·':last?.status==='SUCCEEDED'?'✓':last?.status==='FAILED'?'×':last?.status==='RUNNING'?'◷':last?.status==='QUEUED'?'…':last?.status==='CANCELLED'?'−':'·'}</span>}
+
          selected={previewId===p.pipeline_id} onClick={()=>setPreviewId(p.pipeline_id)} onDoubleClick={()=>selectPipeline(p)}/>
        <div className="studio-ownership-grid-cell"><OwnershipGrid objectType="PIPELINE" objectId={p.pipeline_id}/></div>
-       <div className="u-dataset-entry-tools"><SchedulerClockMenu target={target} schedule={schedules.find(s=>s.target_type==='PIPELINE'&&s.target_id.toLowerCase()===p.pipeline_id.toLowerCase())} lastRun={last?(last.started_at||last.created_at):null} disabled={runBusy} onRun={()=>void runPipeline(p)} onSchedule={()=>setScheduleTarget(target)} onDetails={()=>onSchedulerDetails?.(target)} onChange={()=>setScheduleRevision(v=>v+1)}/></div>
+       <div className="u-dataset-entry-tools"><SchedulerClockMenu target={target} schedule={schedules.find(s=>s.target_type==='PIPELINE'&&s.target_id.toLowerCase()===p.pipeline_id.toLowerCase())} lastRun={last?(last.started_at||last.created_at):null} disabled={runBusy} runDisabled={activeRun(last)} statusUnavailable={!!liveRuns.error} onRun={()=>runPipeline(p)} onSchedule={()=>setScheduleTarget(target)} onDetails={()=>onSchedulerDetails?.(target)} onChange={()=>setScheduleRevision(v=>v+1)}/></div>
      </div>})} inspector={<UniverseCatalogInspector emptyHeading="Explore your pipelines" emptyDescription="Pilih pipeline di sebelah kiri untuk melihat ringkasan dan membuka overview, DataFlow, atau riwayat eksekusi.">
        {preview && <UniverseInspectorDetails eyebrow="DATA INTELLIGENCE / PIPELINE" title={preview.pipeline_name} subtitle={`Pipeline versi ${preview.version}`}
          fields={[{label:'LAST RUN',value:date(previewRun?.started_at||previewRun?.created_at)},{label:'STATUS',value:previewRun?(statuses[previewRun.status]||previewRun.status):'Never run'},{label:'LAST UPDATED',value:date(preview.updated_at)},{label:'VERSION',value:`v${preview.version}`} ]}
-         actions={<><div className="studio-ownership-inspector"><span>OWNER / ACCESS</span><OwnershipPicker objectType="PIPELINE" objectId={preview.pipeline_id}/></div><button type="button" className="u-dataset-action is-primary" onClick={()=>selectPipeline(preview)}>Buka Pipeline ↗</button><button type="button" className="u-dataset-action is-run" disabled={runBusy} onClick={()=>void runPipeline(preview)}>Run now</button><button type="button" className="u-dataset-action" onClick={()=>setScheduleTarget({type:'PIPELINE',id:preview.pipeline_id,name:preview.pipeline_name})}>Edit schedule</button></>}/>} 
+         actions={<><div className="studio-ownership-inspector"><span>OWNER / ACCESS</span><OwnershipPicker objectType="PIPELINE" objectId={preview.pipeline_id}/></div><button type="button" className="u-dataset-action is-primary" onClick={()=>selectPipeline(preview)}>Buka Pipeline ↗</button><button type="button" className="u-dataset-action is-run" disabled={runBusy||activeRun(previewRun)} onClick={()=>void runPipeline(preview)}>Run now</button><button type="button" className="u-dataset-action" onClick={()=>setScheduleTarget({type:'PIPELINE',id:preview.pipeline_id,name:preview.pipeline_name})}>Edit schedule</button></>}/>}
      </UniverseCatalogInspector>}/>} 
      {!catalogLoading&&!error&&!items.length&&<p>Belum ada pipeline tersimpan. Buat pipeline pertama melalui tombol Pipeline baru.</p>}
    </section> : <>
      <UniverseHeader className="studio-etl-detail-header"><button type="button" onClick={()=>{setSelectedId('');setNewCanvas(false);setSection('overview');}}>← Semua pipeline</button><div><span className="studio-etl-kicker">ETL / PIPELINE DETAIL</span><h2>{newCanvas?'Pipeline baru':current?.pipeline_name||detail?.pipeline_name||'Memuat pipeline…'}</h2><small>{newCanvas?'Rancangan baru':`Versi ${detail?.version||current?.version||'—'} · ${selectedId}`}</small></div><div className="ca-scheduler-actions">{!newCanvas&&selectedId&&<OwnershipPicker objectType="PIPELINE" objectId={selectedId}/>}<button type="button" disabled={loading} onClick={refresh} className="universe-refresh-icon" aria-label="Muat ulang" data-tooltip="Muat ulang">↻</button></div></UniverseHeader>
+     {!newCanvas&&selectedId&&section!=='history'&&<StudioRunStatus kind="pipeline" id={selectedId} onDetails={()=>setSection('history')}/>}
      <UniverseTabs className="studio-etl-nav" aria-label="Detail pipeline">
       {(['overview','canvas','history','lineage'] as const).map(tab=><button type="button" key={tab} className={section===tab?'is-active':''} onClick={()=>setSection(tab)} disabled={newCanvas&&tab!=='canvas'}>{({overview:'Overview',canvas:'DataFlow / Canvas',history:'Runs & History',lineage:'Lineage'})[tab]}</button>)}
      </UniverseTabs>

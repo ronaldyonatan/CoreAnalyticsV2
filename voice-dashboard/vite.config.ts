@@ -21,7 +21,9 @@ export default defineConfig({
     proxy: {
       '/voice-api': {
         target: 'http://127.0.0.1:5001',
-        changeOrigin: true,
+        // Preserve the browser Host (including port) so same-origin CSRF
+        // validation sees the same origin through the development proxy.
+        changeOrigin: false,
         rewrite: (path) => path.replace(/^\/voice-api/, ''),
       },
     },

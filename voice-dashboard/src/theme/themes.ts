@@ -228,7 +228,7 @@ export const CORE_THEMES = {
       rootClassName: String.raw`login-jec-skywave-mode bg-[#080b19] bg-[image:var(--lunar-atmosphere)] before:content-[""] before:absolute before:inset-[-8%] before:pointer-events-none before:bg-[image:var(--lunar-drifting-field)] before:animate-[orbMistDrift_22s_ease-in-out_infinite_alternate] [&_.jec-brand-orb\_\_shell]:before:animate-[var(--orb-nebula-motion)] [&_.jec-brand-orb\_\_shell]:after:animate-[var(--orb-star-motion)]`,
       gatewayTitle: 'LUNAR ECLIPSE GATEWAY',
       networkLabel: 'LUNAR OBSERVATORY // 08',
-      coreLabel: 'LUNAR FRIDAY CORE',
+      coreLabel: 'LUNAR CORA CORE',
       spaceBackdrop: false,
       neuralCore: false,
       brandOrb: true,

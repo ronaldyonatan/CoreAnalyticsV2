@@ -68,6 +68,8 @@ def preview_output(owner, output_version_id, page):
             result.get('stable_order') is not True or type(result.get('truncated_cells')) is not bool):
             raise PipelineError('PARQUET_READER_RESPONSE_INVALID', 503)
         public={key:result[key] for key in ('columns','preview_columns','rows','page','page_size','has_more','total_rows','omitted_columns','stable_order','truncated_cells')}
+        if os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED','').strip().lower() == 'true':
+            pipeline_store.output(owner,output_version_id)
         return {**public, 'output_version_id': identifier(record['output_version_id']), 'dataset_name': record['output_name']}
     except PipelineError:
         raise

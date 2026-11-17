@@ -86,6 +86,15 @@ export default function OwnershipPicker({ objectType, objectId, fallbackOwner }:
   }, [path]);
   useEffect(() => { const controller = new AbortController(); setInfo(null); setError(''); setRole(''); void reload(controller.signal).catch(e => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'ACCESS_UNAVAILABLE'); }); return () => controller.abort(); }, [reload]);
   useEffect(() => {
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ path: string; source: symbol }>).detail;
+      if (detail?.path !== path || detail.source === instanceRef.current) return;
+      void reload().catch(() => setError('ACCESS_UNAVAILABLE'));
+    };
+    window.addEventListener('coreanalytics:ownership-changed', onChanged);
+    return () => window.removeEventListener('coreanalytics:ownership-changed', onChanged);
+  }, [path, reload]);
+  useEffect(() => {
     if (!open || !editable) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
@@ -96,14 +105,14 @@ export default function OwnershipPicker({ objectType, objectId, fallbackOwner }:
   }, [open, editable, search, path]);
   async function changeShare(person: Person, action: 'GRANT' | 'REVOKE', accessRole = 'EDITOR') {
     setSaving(true); setError('');
-    try { await request(path, { action, principal_type: 'USER', principal_id: person.user_id, ...(action === 'GRANT' ? { access_role: accessRole } : {}) }); await reload(); }
+    try { await request(path, { action, principal_type: 'USER', principal_id: person.user_id, ...(action === 'GRANT' ? { access_role: accessRole } : {}) }); await reload(); window.dispatchEvent(new CustomEvent('coreanalytics:ownership-changed', {detail:{path,source:instanceRef.current}})); }
     catch (e) { setError(e instanceof Error ? e.message : 'SHARE_CHANGE_FAILED'); }
     finally { setSaving(false); }
   }
   async function removeShare(share: Share) {
     if (!share.principal_id || !share.principal_type || !window.confirm('Cabut akses user/group ini?')) return;
     setSaving(true); setError('');
-    try { await request(path, { action: 'REVOKE', principal_type: share.principal_type.toUpperCase(), principal_id: share.principal_id }); await reload(); }
+    try { await request(path, { action: 'REVOKE', principal_type: share.principal_type.toUpperCase(), principal_id: share.principal_id }); await reload(); window.dispatchEvent(new CustomEvent('coreanalytics:ownership-changed', {detail:{path,source:instanceRef.current}})); }
     catch (e) { setError(e instanceof Error ? e.message : 'REVOKE_FAILED'); }
     finally { setSaving(false); }
   }

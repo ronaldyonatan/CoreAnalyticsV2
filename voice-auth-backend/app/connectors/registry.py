@@ -49,4 +49,7 @@ def resolve(kind: str | None = None) -> ConnectorSpec:
     from app.connectors.postgresql_adapter import install as install_postgresql
     if 'postgresql' not in _REGISTRY:
         install_postgresql()
+    from app.connectors.typesense_adapter import install as install_typesense
+    if 'typesense' not in _REGISTRY:
+        install_typesense()
     return get(kind or 'sqlserver')

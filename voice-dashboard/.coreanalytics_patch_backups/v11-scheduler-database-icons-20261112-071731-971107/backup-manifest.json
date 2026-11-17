@@ -1,0 +1,33 @@
+{
+  "version": "v11-scheduler-database-icons",
+  "files": {
+    "src/dataStudio/Datasets.tsx": {
+      "before": "25873553361885f850e64f2e9834c0abb6256bd9d5fc2e9111ffce8a8a0de98a",
+      "after": "02cedec0499dacb4d243801879ea002dbe45cfcdbe4b082fdcfbec2e2493bda2"
+    },
+    "src/dataStudio/Connections.tsx": {
+      "before": "9cb8d85106bb398a303729f8f81328e1925edfadc788d1c5aa0edce927dda2a8",
+      "after": "b71420f0f79fcb47b6160e17e5400c3250638a450fc326c687942339c59aa640"
+    },
+    "src/dataStudio/Scheduler.tsx": {
+      "before": "1297ec8f9fa3cce8271e8f90b56940a80bf036f879138cce11301f447657d13c",
+      "after": "0d9cc3387856a037e58239fcba94fdd167c4d788e5470049feb0ba5bb23e9ce5"
+    },
+    "src/dataStudio/scheduler.css": {
+      "before": "e9910c6eaa88071737f8cfeb23e16d04ed007b6598e6416e8dbe4370bc22c51b",
+      "after": "b6416fdfa9690d27a94580cb50f57b942e8f8ee732b524710a94b154721cb90c"
+    },
+    "src/design-system/components/universe/UniverseDatabaseMark.tsx": {
+      "before": null,
+      "after": "6e41dbff391f21af7efa7abc50ac953fde4d90cd7d9afbbfb475d91a331de852"
+    },
+    "src/design-system/components/universe/index.ts": {
+      "before": "bf99d188e378600238eddcf455b38d65e48923bda826784d6f664214807aa012",
+      "after": "37c043cfcadeb4ec8191b7394ccb1fcc502be658973a9736dcc6904fb492c54e"
+    },
+    "src/design-system/components/universe/universe.css": {
+      "before": "6d3f15c9a087de63f088e7d7ef508c4147b15e51b15d5ae70b3a7ce8fd8a5aa9",
+      "after": "6787c381e65ce33a79dde38da47d16a9ef4af20ea128588fc3c06e9b7c24a92e"
+    }
+  }
+}

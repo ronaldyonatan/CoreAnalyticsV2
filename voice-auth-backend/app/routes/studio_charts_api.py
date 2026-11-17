@@ -139,6 +139,8 @@ def query(user):
     spec,row=validate_spec(user,request.get_json(silent=True))
     if spec['dataset_kind']=='PARQUET':
         return _json(execute_parquet_chart(user, row, spec))
+    from app.services.studio_row_access_metadata import resolve_for_request, verify_before_response
+    row_access=resolve_for_request(user,spec['dataset_id'])
     from app.connectors.postgresql_adapter import PostgreSQLTarget
     target = _target(user,row['connection_id'],dataset_id=row['dataset_id'])
     if isinstance(target, PostgreSQLTarget):
@@ -146,8 +148,10 @@ def query(user):
         execute_chart = execute_postgresql_chart
     else:
         execute_chart = execute_direct_chart
-    result=execute_chart(target,
-            {'schema':row['source_schema'],'name':row['source_name'],'type':row['source_type']},spec)
+    source={'schema':row['source_schema'],'name':row['source_name'],'type':row['source_type']}
+    result=(execute_chart(target,source,spec,row_access=row_access) if row_access is not None
+            else execute_chart(target,source,spec))
+    verify_before_response(user,spec['dataset_id'],row_access)
     return _json(result)
 
 

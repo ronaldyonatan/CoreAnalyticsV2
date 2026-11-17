@@ -1,0 +1,8 @@
+.integration-editor { display: grid; gap: 12px; min-width: 0; }
+.integration-editor label { display: grid; gap: 5px; font-size: 13px; }
+.integration-editor :is(input,select,button) { font: inherit; color: var(--text-primary,inherit); background: var(--studio-surface,#071a26); border: 1px solid var(--studio-border,#244151); border-radius: 6px; padding: 8px; min-width: 0; }
+.integration-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(120px,1fr)); gap: 10px; }
+.integration-preview { max-height: 240px; overflow: auto; }
+.integration-preview table { border-collapse: collapse; font-size: 12px; }
+.integration-preview :is(th,td) { padding: 7px; border: 1px solid var(--studio-border,#244151); white-space: nowrap; }
+.integration-editor :is(input,select,button):focus-visible { outline: 2px solid var(--studio-accent,#00c8ed); outline-offset: 2px; }

@@ -18,7 +18,7 @@ def _category(type_name):
     return 'text'
 
 
-def execute_postgresql_chart(target, source, spec):
+def execute_postgresql_chart(target, source, spec, *, row_access=None):
     with closing(_connect(target)) as connection, connection.cursor() as cursor:
         _, columns, supported = _object_metadata(cursor, source)
         fields = {column['name']: column['type'] for column in supported}
@@ -54,6 +54,10 @@ def execute_postgresql_chart(target, source, spec):
                     raise ChartQueryError('CHART_FILTER_OPERATOR_INVALID')
                 conditions.append(sql.SQL('{} {} %s').format(sql.Identifier(name), sql.SQL(operators[op])))
                 params.append(value)
+        if row_access is not None:
+            from app.services.studio_row_access_policy import text_column_predicate
+            predicate, values = text_column_predicate(row_access, columns, 'postgresql')
+            if predicate: conditions.append(sql.SQL(predicate)); params.extend(values)
         if conditions: statement += sql.SQL(' WHERE ') + sql.SQL(' AND ').join(conditions)
         groups = ([dim_expr] if dim else []) + ([series_expr] if series else [])
         if groups: statement += sql.SQL(' GROUP BY ') + sql.SQL(', ').join(groups)

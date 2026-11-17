@@ -24,7 +24,7 @@ def validate_sql_script(sql):
     return sql
 
 
-def preview_sql_script(target, sql, *, connect):
+def preview_sql_script(target, sql, *, connect, dialect='sqlserver'):
     """Execute one batch in one non-pooled session; return the last rowset.
 
     Fetching is bounded, but source-side query cost and individual cell size
@@ -32,12 +32,16 @@ def preview_sql_script(target, sql, *, connect):
     have taken effect even if the query later fails. The caller must run this
     in an isolated process and enforce a deadline and authorization.
     """
-    import pyodbc
-    if pyodbc.pooling is not False:
-        raise ValueError('QUERY_NONPOOLED_CONNECTION_REQUIRED')
+    if dialect == 'sqlserver':
+        import pyodbc
+        if pyodbc.pooling is not False:
+            raise ValueError('QUERY_NONPOOLED_CONNECTION_REQUIRED')
+    elif dialect != 'postgresql':
+        raise ValueError('QUERY_SCRIPT_SOURCE_UNSUPPORTED')
     validate_sql_script(sql)
     with closing(connect(target)) as connection:
-        connection.timeout = min(target.timeout, 30)
+        if dialect == 'sqlserver':
+            connection.timeout = min(target.timeout, 30)
         cursor = connection.cursor()
         try:
             cursor.execute(sql)

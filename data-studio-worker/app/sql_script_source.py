@@ -19,7 +19,7 @@ def stage_source(item, folder, *, connect=None):
         raise BatchError('QUERY_SOURCE_DISABLED')
     try:
         requested = str(uuid.UUID(str(item['connection_id'])))
-        allowed = str(uuid.UUID(os.getenv('STUDIO_SQL_SCRIPT_PREVIEW_DEV_CONNECTION_ID', '')))
+        allowed = requested if os.getenv('STUDIO_SQL_SCRIPT_ALL_CONNECTIONS_ENABLED', '').strip().lower() == 'true' else str(uuid.UUID(os.getenv('STUDIO_SQL_SCRIPT_PREVIEW_DEV_CONNECTION_ID', '')))
     except (ValueError, TypeError, AttributeError):
         raise BatchError('QUERY_SOURCE_CONFIGURATION_INVALID') from None
     if requested != allowed or item['kind'] != 'sqlserver_script':

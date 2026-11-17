@@ -133,8 +133,8 @@ export const jecQ3_2026: JecPublicSnapshot = {
     allowRootCauseClaim: false,
     notes: [
       "Tahap 1 hanya menggunakan informasi publik sampai 30 September 2026.",
-      "Friday boleh menyampaikan tren dan fakta yang dapat dihitung dari laporan publik.",
-      "Friday tidak boleh menyimpulkan root cause operasional internal tanpa data internal.",
+      "Cora boleh menyampaikan tren dan fakta yang dapat dihitung dari laporan publik.",
+      "Cora tidak boleh menyimpulkan root cause operasional internal tanpa data internal.",
       "Angka P&L dibandingkan dengan periode sembilan bulan 2025.",
       "Angka neraca dibandingkan dengan posisi 31 Desember 2025.",
     ],

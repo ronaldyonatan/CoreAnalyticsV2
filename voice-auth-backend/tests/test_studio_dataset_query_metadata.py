@@ -71,6 +71,12 @@ class DatasetQueryMetadataTests(unittest.TestCase):
         with patch.object(metadata, '_call', return_value=row):
             self.assertEqual(metadata.read_script_definition(ACTOR, DATASET)['query'], script)
 
+    def test_postgres_script_definition_retains_verified_dialect(self):
+        row = {'success':True, 'code':'DATASET_QUERY_INFO', 'dataset_id':DATASET,
+               'connection_id':CONNECTION, 'dialect':'postgresql', 'source_query':'SELECT 1'}
+        with patch.object(metadata, '_call', return_value=row):
+            self.assertEqual(metadata.read_script_definition(ACTOR, DATASET)['dialect'], 'postgresql')
+
 
 if __name__ == '__main__':
     unittest.main()

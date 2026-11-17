@@ -9,7 +9,7 @@ import { compileText, TEXT_STEPS } from './textPreview.ts';
 import { compileUtility, UTILITY_PREVIEW_STEPS } from './utilityPreview.ts';
 
 /** Compile only operations supported by the bounded Spark preview worker. */
-export const PREVIEW_STEPS = ['Fixed Input', 'Input Dataset', 'Select Columns', 'Filter Rows', 'Output Dataset', ...TEXT_STEPS, ...UTILITY_PREVIEW_STEPS, ...RELATIONAL_STEPS, ...SCRIPTING_STEPS, ...SCIENCE_STEPS, ...PERFORMANCE_STEPS, ...AI_STEPS];
+export const PREVIEW_STEPS = ['Fixed Input', 'Input File', 'Input Dataset', 'Select Columns', 'Filter Rows', 'Output Dataset', ...TEXT_STEPS, ...UTILITY_PREVIEW_STEPS, ...RELATIONAL_STEPS, ...SCRIPTING_STEPS, ...SCIENCE_STEPS, ...PERFORMANCE_STEPS, ...AI_STEPS];
 
 export function compilePreview(nodes: GraphNode[], edges: GraphEdge[], datasetColumns: Record<string, string[]> = {}) {
   if (needsGraph(nodes, edges)) return compileGraph(nodes, edges, datasetColumns);

@@ -11,6 +11,7 @@ import {
   metricGrowth,
   trendOf,
 } from "../utils/formatters";
+import type { SpotlightLanguage } from '../../onboarding/spotlightLanguage';
 
 function directionSpeech(value: number): "tumbuh" | "turun" | "relatif stabil" {
   if (value > 0.05) return "tumbuh";
@@ -23,7 +24,8 @@ function narrationOf(segments: ExecutiveBriefingNarrationSegment[]): string {
 }
 
 export function createJecExecutiveBriefing(
-  snapshot: JecPublicSnapshot
+  snapshot: JecPublicSnapshot,
+  language: SpotlightLanguage = 'id',
 ): ExecutiveBriefing {
   const revenueGrowth = metricGrowth(snapshot.financial.revenue);
   const grossProfitGrowth = metricGrowth(snapshot.financial.grossProfit);
@@ -166,6 +168,47 @@ export function createJecExecutiveBriefing(
       highlightKeys: ["lasik"],
     },
   ];
+
+  const moneyEn = (billions: number) => Math.abs(billions) >= 1000
+    ? `${(billions / 1000).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2})} trillion rupiah`
+    : `${billions.toLocaleString('en-US', {maximumFractionDigits:0})} billion rupiah`;
+  const pctEn = (value: number) => `${Math.abs(value).toLocaleString('en-US', {minimumFractionDigits:1, maximumFractionDigits:1})} percent`;
+  const changeEn = (value: number) => value > 0.05 ? 'increased' : value < -0.05 ? 'decreased' : 'changed';
+  const segment = (text:string, ...highlightKeys:string[]): ExecutiveBriefingNarrationSegment => ({text, highlightKeys});
+  const english: Record<string, ExecutiveBriefingNarrationSegment[]> = {
+    overall: revenueGrowth > 0 && netProfitGrowth < 0 ? [
+      segment('Overall, JEC continued to grow through the third quarter of 2026.', 'revenue'),
+      segment('However, profitability is under pressure.', 'net-profit'),
+    ] : [segment('Here is a summary of JEC through the third quarter of 2026, based on public financial reports.', 'revenue', 'net-profit')],
+    revenue: [
+      segment(`Revenue reached approximately ${moneyEn(snapshot.financial.revenue.current)}.`, 'revenue-value'),
+      segment(`Revenue ${changeEn(revenueGrowth)} by approximately ${pctEn(revenueGrowth)} compared with the same period last year.`, 'revenue-chart'),
+    ],
+    services: [
+      segment(`Surgery revenue ${changeEn(surgeryGrowth)} by approximately ${pctEn(surgeryGrowth)}.`, 'surgery'),
+      segment(`Polyclinic revenue ${changeEn(polyclinicGrowth)} by approximately ${pctEn(polyclinicGrowth)}.`, 'polyclinic'),
+      segment(`Pharmacy revenue ${changeEn(pharmacyGrowth)} by approximately ${pctEn(pharmacyGrowth)}.`, 'pharmacy'),
+      segment(`Optical revenue ${changeEn(opticalGrowth)} by approximately ${pctEn(opticalGrowth)}.`, 'optical'),
+      segment(`LASIK revenue ${changeEn(lasikGrowth)} by approximately ${pctEn(lasikGrowth)}.`, 'lasik'),
+    ],
+    profitability: [
+      segment(`Revenue ${changeEn(revenueGrowth)} by approximately ${pctEn(revenueGrowth)}.`, 'revenue'),
+      segment(`Gross profit ${changeEn(grossProfitGrowth)} by approximately ${pctEn(grossProfitGrowth)}.`, 'gross-profit'),
+      segment(`Operating profit ${changeEn(operatingProfitGrowth)} by approximately ${pctEn(operatingProfitGrowth)}.`, 'operating-profit'),
+      segment(`Net profit attributable to owners of the parent ${changeEn(netProfitGrowth)} by approximately ${pctEn(netProfitGrowth)}.`, 'net-profit'),
+    ],
+    'balance-sheet': [
+      segment('The balance sheet position appears stronger.', 'balance-copy'),
+      segment(`Total liabilities ${changeEn(liabilitiesChange)} to approximately ${moneyEn(snapshot.balanceSheet.liabilities.current)}, from ${moneyEn(snapshot.balanceSheet.liabilities.previous)}.`, 'liabilities'),
+      segment(`Equity ${changeEn(equityChange)} to approximately ${moneyEn(snapshot.balanceSheet.equity.current)}.`, 'equity'),
+    ],
+    summary: [
+      segment(`Overall, JEC revenue ${changeEn(revenueGrowth)} by ${pctEn(revenueGrowth)}.`, 'revenue-growth'),
+      segment(`The balance sheet is stronger, with equity of approximately ${moneyEn(snapshot.balanceSheet.equity.current)}.`, 'equity'),
+      segment(`A key area to monitor is net profit, which ${changeEn(netProfitGrowth)} by approximately ${pctEn(netProfitGrowth)}.`, 'net-profit'),
+      segment(`LASIK performance also warrants attention: revenue ${changeEn(lasikGrowth)} by approximately ${pctEn(lasikGrowth)}.`, 'lasik'),
+    ],
+  };
 
   const scenes: ExecutiveBriefingScene[] = [
     {
@@ -356,11 +399,11 @@ export function createJecExecutiveBriefing(
   return {
     id: "jec-executive-q3-2026",
     title: "JEC Executive Briefing",
-    subtitle: "Friday · Public Financial Intelligence",
+    subtitle: "Cora · Public Financial Intelligence",
     periodLabel: snapshot.period.label,
     sourceLabel: snapshot.period.audited
       ? "Public Financial Report"
       : "Public Financial Report · Unaudited",
-    scenes,
+    scenes: language === 'en' ? scenes.map(scene => ({...scene, narrationSegments:english[scene.id], narration:narrationOf(english[scene.id])})) : scenes,
   };
 }

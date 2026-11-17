@@ -3,3 +3,12 @@
 .studio-guide-icon { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 1px solid currentColor; border-radius: 50%; font-size: 11px; line-height: 1; }
 .studio-guide-link:focus-visible { outline: 2px solid var(--core-border-strong); outline-offset: 3px; }
 @media (max-width: 480px) { .studio-guide-link { padding-inline: 10px; } .studio-guide-link > span:last-child { display: none; } }
+/* Match Lobby secondary actions without an enclosing pill border. */
+.studio-workspace-header .studio-header-button{border-color:transparent;background:transparent;box-shadow:none;color:var(--core-text-secondary);backdrop-filter:none;-webkit-backdrop-filter:none}
+.studio-workspace-header .studio-header-button:hover{color:var(--core-primary-strong);background:color-mix(in srgb,var(--core-primary) 9%,transparent);box-shadow:none}
+.studio-workspace-header .studio-header-button:focus-visible{color:var(--core-primary-strong);outline:2px solid var(--core-primary-strong);outline-offset:2px}
+.studio-workspace-header .studio-guide-icon{border:0;width:auto;height:auto}
+.studio-workspace-header .studio-theme-switcher{width:auto}
+.studio-workspace-header .studio-theme-switcher .ds-theme-trigger{width:auto;min-height:32px;padding:6px 10px;border-color:transparent;background:transparent;color:var(--core-text-secondary);box-shadow:none;font:700 9px ui-monospace,monospace}
+.studio-workspace-header .studio-theme-switcher .ds-theme-trigger:hover{color:var(--core-primary-strong);background:color-mix(in srgb,var(--core-primary) 9%,transparent)}
+.studio-workspace-header .studio-theme-switcher .ds-theme-trigger:focus-visible{outline:2px solid var(--core-primary-strong);outline-offset:2px}

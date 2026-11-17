@@ -12,6 +12,8 @@ from speechbrain.inference.speaker import SpeakerRecognition
 from app.routes.management_api import management_bp
 from app.routes.voice_auth_api import voice_auth_bp
 from app.services.auth_api import auth_bp
+from app.routes.studio_destinations_api import studio_destinations_bp
+from app.routes.studio_file_sources_api import studio_file_sources_bp
 from app.routes.studio_connections_api import studio_connections_bp
 from app.routes.studio_datasets_api import studio_datasets_bp
 from app.routes.studio_ingest_api import studio_ingest_bp
@@ -29,6 +31,8 @@ app.register_blueprint(management_bp)
 app.register_blueprint(voice_auth_bp)
 app.register_blueprint(auth_bp)
 app.register_blueprint(studio_connections_bp)
+app.register_blueprint(studio_file_sources_bp)
+app.register_blueprint(studio_destinations_bp)
 app.register_blueprint(studio_datasets_bp)
 app.register_blueprint(studio_ingest_bp)
 app.register_blueprint(studio_pipelines_bp)
@@ -215,7 +219,10 @@ def text_to_speech():
         return jsonify({"error": "Text empty"}), 400
 
     # Suara AI Bahasa Inggris Premium
-    voice = "en-US-JennyNeural"
+    language = data.get('language', 'en')
+    if language not in ('en', 'id'):
+        return jsonify({"error": "Language unsupported"}), 400
+    voice = "id-ID-GadisNeural" if language == 'id' else "en-US-JennyNeural"
 
     async def generate_audio():
         communicate = edge_tts.Communicate(text, voice)

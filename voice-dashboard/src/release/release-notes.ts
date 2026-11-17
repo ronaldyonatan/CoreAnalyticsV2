@@ -1,6 +1,6 @@
 // Versions are reconstructed from dashboard image tags and source changes in
 // Git. These dates are Git snapshot dates, not unverified registry push times.
-export const RELEASE_NOTES_VERSION = '1.0.4';
+export const RELEASE_NOTES_VERSION = '1.1.0';
 
 export interface ReleaseNote {
   version: string;
@@ -11,8 +11,8 @@ export interface ReleaseNote {
   evidence: { label: string; references: readonly string[]; description: string };
 }
 
-export const APP_RELEASE: ReleaseNote = {
-  version: __APP_VERSION__,
+const RELEASE_1_0_4: ReleaseNote = {
+  version: '1.0.4',
   date: '2026-11-04',
   title: 'Satu pengalaman, delapan karakter visual',
   summary: 'Theme yang lebih konsisten, identitas orbital yang berbeda, serta informasi pembaruan yang kini mudah dijangkau dari Login Portal.',
@@ -52,8 +52,54 @@ export const APP_RELEASE: ReleaseNote = {
   },
 };
 
+export const APP_RELEASE: ReleaseNote = {
+  // The release file is hot-reloaded in development; Vite's config-defined
+  // package version is fixed until the dev server restarts.
+  version: RELEASE_NOTES_VERSION,
+  date: '2026-11-15',
+  title: 'Dari data hingga dashboard dalam satu ruang kerja',
+  summary: 'Lobby baru, pengelolaan data dan akses, pembuatan chart serta Dashboard Designer menyatukan perjalanan analisis CoreAnalytics.',
+  sections: [
+    {
+      title: 'Fitur baru',
+      items: [
+        'Lobby menjadi halaman awal setelah login, dengan akses ke dashboard, Data Studio, akun, panduan, dan menu administrasi sesuai izin pengguna.',
+        'Dashboard Designer memungkinkan penyusunan dashboard dari Chart Library dengan layout drag-and-drop, pengaturan ukuran, konten, beberapa halaman, serta penyimpanan dan pembukaan kembali.',
+        'Chart Library menyediakan filter dropdown dan tanggal untuk digunakan dalam dashboard, dengan pencarian dan kategori chart yang dapat dilipat.',
+        'Dataset dapat dibuat dari tabel atau view; percobaan DEV untuk SQL Server juga menyediakan editor SQL dengan pewarnaan sintaks, saran kolom, dan pratinjau hasil.',
+        'Dashboard hasil Designer dapat dibagikan menggunakan kontrol ownership dan sharing seperti pada Dataset dan Pipeline.',
+      ],
+    },
+    {
+      title: 'Peningkatan',
+      items: [
+        'Pengaturan ownership dan sharing diperluas pada objek Data Studio; pemilik mengatur akses, sementara izin sumber data tetap diperiksa.',
+        'Scheduler dan worker memperoleh jalur BEAM bertanda tangan untuk operasi metadata dan pekerjaan di lingkungan DEV.',
+        'Katalog dan panel menu menggunakan tampilan yang lebih konsisten, dengan animasi transisi antara Lobby dan Data Studio.',
+        'Asisten suara menggunakan nama CORA; Spotlight Lobby dan Data Studio dipisahkan, dan narasi Executive Briefing mengikuti pilihan bahasa Inggris atau Indonesia.',
+        'Pemilih bahasa tersedia di login, Lobby, dan Data Studio; terjemahan antarmuka dan perintah suara lainnya masih dilengkapi.',
+        'Animasi tema dan beban rendering Aurora disesuaikan agar pengalaman lebih nyaman.',
+      ],
+    },
+    {
+      title: 'Catatan penggunaan',
+      items: [
+        'Sharing dashboard memerlukan akses terpisah ke chart dan dataset sumber agar isi dashboard dapat dimuat.',
+        'Integrasi SQL, sharing dashboard, worker BEAM, dan alur viewer masih memerlukan pengujian menyeluruh pada lingkungan target sebelum penggunaan produksi.',
+        'SQL Query Dataset pada mode DEV berjalan menggunakan izin akun Connection; gunakan akun sumber yang dibatasi sesuai kebutuhan.',
+      ],
+    },
+  ],
+  evidence: {
+    label: 'Ringkasan perubahan sejak 1.0.4',
+    references: ['baseline-before-ownership', 'cac0fae', 'ee69811', 'Perubahan lokal sampai 15 November 2026'],
+    description: 'Disusun dari riwayat Git dan perubahan lokal. Tanggal menunjukkan penyusunan catatan; bukan bukti image telah dibangun atau dipublikasikan.',
+  },
+};
+
 export const RELEASE_HISTORY: readonly ReleaseNote[] = [
   APP_RELEASE,
+  RELEASE_1_0_4,
   {
     version: '1.0.3',
     date: '2026-11-03',
@@ -189,9 +235,9 @@ export const RELEASE_HISTORY: readonly ReleaseNote[] = [
   },
 ];
 
-export const RELEASE_HISTORY_NOTE = 'Arsip dashboard v1.0.2 tidak ditemukan dalam riwayat yang tersedia. Nomor v1.0.2 tercatat untuk backend autentikasi, sehingga tidak disajikan sebagai rilis dashboard.';
+export const RELEASE_HISTORY_NOTE = 'Catatan v1.0.2 direkonstruksi dari riwayat pengembangan; snapshot source dashboard khusus versi tersebut belum tersedia untuk verifikasi.';
 
-export const formatReleaseDate = (date: string) => new Intl.DateTimeFormat('id-ID', {
+export const formatReleaseDate = (date: string, language: 'id' | 'en' = 'id') => new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : 'id-ID', {
   day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta',
 }).format(new Date(`${date}T12:00:00+07:00`));
 

@@ -4,7 +4,7 @@ import type { GraphNode, GraphEdge } from './graphPreview.ts';
 export type SavedNode = GraphNode & { type: 'pipeline'; position: { x: number; y: number } };
 export type SavedEdge = GraphEdge & { id: string };
 export type PipelineDocument = { nodes: SavedNode[]; edges: SavedEdge[]; graph: ReturnType<typeof compileGraph>['body'] | null };
-const dataKeys = new Set('label datasetId fixedColumns fixedRows columns renames rules filterExpression outputName utilityConfig calculations textRules textColumns textOutput textDelimiter textRemove textKeepExtra splitNames formulas filterOp filterColumn filterValue'.split(' '));
+const dataKeys = new Set('label datasetId fixedColumns fixedRows columns renames rules filterExpression outputName utilityConfig calculations textRules textColumns textOutput textDelimiter textRemove textKeepExtra splitNames formulas filterOp filterColumn filterValue fileSource destination'.split(' '));
 const native = new Set('filter select combine replace split string format calculate date formula query constant duplicate alter schema json limit series meta_select order mapper deduplicate expression_filter group window pivot unpivot append join split_join split_filter'.split(' '));
 
 export function pipelineDocument(nodes: (GraphNode & { position: { x: number; y: number } })[], edges: SavedEdge[], columns: Record<string, string[]> = {}): PipelineDocument {

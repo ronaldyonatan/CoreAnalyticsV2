@@ -37,6 +37,20 @@ export function containsVoicePhrase(transcript: string, phrase: string) {
   );
 }
 
+export function containsCoraWakeWord(transcript: string) {
+  const normalized = normalizeVoiceTranscript(transcript);
+  return ['hey core', 'hi core', 'hei core'].includes(normalized) ||
+    ['cora', 'kora', 'quora', 'korah', 'hey core a', 'hi core a', 'hei core a', 'hey kara', 'hi kara', 'hei kara']
+      .some(phrase => containsVoicePhrase(normalized, phrase));
+}
+
+/** Browser speech engines may offer different spellings for the same utterance. */
+export function speechTranscriptAlternatives(results: ArrayLike<ArrayLike<{transcript?: string}>>): string[] {
+  return Array.from(results ?? []).flatMap(result => Array.from(result ?? [])
+    .map(alternative => String(alternative?.transcript || '').trim())
+    .filter(Boolean));
+}
+
 export function resolveVoiceCommand(
   transcript: string,
   definitions: VoiceCommandDefinition[]
@@ -81,13 +95,13 @@ export const GLOBAL_VOICE_COMMANDS: VoiceCommandDefinition[] = [
   {
     id: 'voice_guide_open', scope: 'general', section: 'General', label: 'Buka Voice Command Guide',
     description: 'Membuka daftar perintah suara yang tersedia.',
-    aliases: ['buka perintah suara', 'tampilkan perintah suara', 'buka voice command', 'voice command guide', 'daftar perintah suara'],
+    aliases: ['buka perintah suara', 'tampilkan perintah suara', 'buka voice command', 'voice command guide', 'daftar perintah suara', 'open voice commands', 'show voice commands'],
     examples: ['Buka perintah suara'], priority: 50,
   },
   {
     id: 'voice_guide_close', scope: 'general', section: 'General', label: 'Tutup Voice Command Guide',
     description: 'Menutup daftar perintah suara.',
-    aliases: ['tutup perintah suara', 'tutup voice command', 'close voice command guide'],
+    aliases: ['tutup perintah suara', 'tutup voice command', 'close voice command guide', 'close voice commands'],
     examples: ['Tutup perintah suara'], showInGuide: false, priority: 60,
   },
   {
@@ -103,61 +117,15 @@ export const GLOBAL_VOICE_COMMANDS: VoiceCommandDefinition[] = [
     examples: ['Tutup sidebar'],
   },
   {
-    id: 'nav_executive_briefing',
-    scope: 'general',
-    section: 'Executive',
-    label: 'Analisa Kondisi JEC',
-    description: 'Membuka Executive Briefing dan menjalankan analisa Friday berdasarkan snapshot publik Q3 2026.',
-    routeKey: 'executive_briefing',
-    aliases: [
-      'kondisi jec saat ini',
-      'bagaimana kondisi jec saat ini',
-      'bagaimana kondisi jec',
-      'bagaimana kondisi jec hari ini',
-      'kondisi jec hari ini',
-      'bagaimana kabar jec hari ini',
-      'gimana kabar jec hari ini',
-      'gimana kondisi jec hari ini',
-      'seperti apa kondisi jec hari ini',
-      'tolong jelaskan kondisi jec hari ini',
-      'tolong infokan kondisi jec hari ini',
-      'tolong info kondisi jec hari ini',
-      'info jec hari ini',
-      'bagaimana kabar jec',
-      'kabar jec hari ini',
-      'bagaimana kabar keuangan jec hari ini',
-      'bisa info saya kondisi jec saat ini',
-      'info kondisi jec saat ini',
-      'hei friday bisa info saya kondisi jec saat ini',
-      'hey friday bisa info saya kondisi jec saat ini',
-      'hei friday bagaimana kabar jec hari ini',
-      'hey friday bagaimana kabar jec hari ini',
-      'friday bagaimana kabar jec hari ini',
-      'friday bagaimana kondisi jec saat ini',
-      'friday bagaimana kondisi jec',
-      'analisa kondisi jec',
-      'analisis kondisi jec',
-      'jalankan executive briefing',
-      'buka executive briefing',
-      'executive briefing',
-    ],
-    examples: [
-      'Hei Friday, bisa info saya kondisi JEC saat ini?',
-      'Friday, bagaimana kondisi JEC saat ini?',
-      'Jalankan Executive Briefing',
-    ],
-    priority: 100,
-  },
-  {
     id: 'nav_company_performance', scope: 'general', section: 'Navigation', label: 'Buka Company Performance',
     description: 'Berpindah ke dashboard Company Performance.', routeKey: 'company_performance',
-    aliases: ['akses company performance', 'buka company performance', 'tampilkan company performance', 'masuk company performance', 'company performance dashboard'],
+    aliases: ['akses company performance', 'buka company performance', 'tampilkan company performance', 'masuk company performance', 'company performance dashboard', 'open company performance', 'access company performance'],
     examples: ['Akses Company Performance'], priority: 25,
   },
   {
     id: 'nav_daily_tracking', scope: 'general', section: 'Navigation', label: 'Buka Daily Tracking',
     description: 'Berpindah ke dashboard Daily Tracking.', routeKey: 'daily_tracking',
-    aliases: ['akses daily tracking', 'buka daily tracking', 'tampilkan daily tracking', 'masuk daily tracking', 'daily tracking dashboard'],
+    aliases: ['akses daily tracking', 'buka daily tracking', 'tampilkan daily tracking', 'masuk daily tracking', 'daily tracking dashboard', 'open daily tracking', 'access daily tracking'],
     examples: ['Akses Daily Tracking'], priority: 25,
   },
   {
@@ -165,6 +133,18 @@ export const GLOBAL_VOICE_COMMANDS: VoiceCommandDefinition[] = [
     description: 'Berpindah ke dashboard IOL Usage.', routeKey: 'iol_usage',
     aliases: ['buka iol usage', 'tampilkan iol usage', 'iol usage dashboard'],
     examples: ['Buka IOL Usage'], priority: 25,
+  },
+  {
+    id: 'nav_data_studio', scope: 'general', section: 'Navigation', label: 'Buka Data Studio',
+    description: 'Membuka Data Studio.', routeKey: 'data_studio',
+    aliases: ['akses data studio', 'buka data studio', 'open data studio', 'access data studio'],
+    examples: ['Tolong akses Data Studio'], priority: 25,
+  },
+  {
+    id: 'nav_executive_briefing', scope: 'general', section: 'Navigation', label: 'Executive Briefing',
+    description: 'Membuka Executive Briefing setelah verifikasi suara.', routeKey: 'executive_briefing',
+    aliases: ['bagaimana kabar jec hari ini', 'bagaimana kondisi jec hari ini', 'how is jec doing today', 'buka arsip satu nol satu', 'open archive one zero one'],
+    examples: ['Bagaimana kabar JEC hari ini?', 'Tolong buka arsip satu nol satu'], priority: 30,
   },
 ];
 

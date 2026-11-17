@@ -12,6 +12,8 @@ import type { DrillStep, Interaction, Selection } from './dashboardInteractions'
 import type { ChartResult, SavedChart } from './visualization/chartTypes';
 import { SharedChart } from './visualization/SharedChart';
 import { UniverseCatalogHeader } from '../design-system/components/universe';
+import { useTheme } from '../theme/ThemeContext';
+import VoiceCommandToggle from '../components/VoiceCommandToggle';
 import { dashboardFingerprint } from './dashboardPersistence';
 import type { DashboardDocument, LoadedDashboard } from './dashboardPersistence';
 import './dashboard-designer.css';
@@ -30,8 +32,8 @@ const CONTENT_TYPES: { kind: ContentKind; label: string; icon: string }[] = [
   { kind: 'spacer', label: 'Ruang kosong', icon: '↕' },
 ];
 const csrf = () => decodeURIComponent(document.cookie.split('; ').find(s => s.startsWith('core_csrf='))?.substring(10) || '');
-async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`/voice-api/api/studio/charts${path}`, { method, credentials: 'include', cache: 'no-store', signal,
+async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal, base = '/voice-api/api/studio/charts'): Promise<T> {
+  const response = await fetch(`${base}${path}`, { method, credentials: 'include', cache: 'no-store', signal,
     headers: method === 'GET' ? {} : { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf() },
     body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await response.json().catch(() => ({}));
@@ -42,10 +44,10 @@ const dateColumn = (type: string) => /^(date|datetime|datetime2|smalldatetime|da
 const isFilter = (card: Card) => card.chart.config.chart_type.startsWith('filter_');
 
 type CachedChart = { key: string; revision: number; result: ChartResult };
-function ChartCard({ card, interactions, selections, steps, onSelection, onDrill, cache, revision }: {
+function ChartCard({ card, interactions, selections, steps, onSelection, onDrill, cache, revision, viewerDashboardId }: {
   card: Card; interactions: Interaction[]; selections: Selection[]; steps: DrillStep[];
   onSelection: (selection: Selection | null) => void; onDrill: (steps: DrillStep[]) => void;
-  cache: MutableRefObject<Map<string, CachedChart>>; revision: number;
+  cache: MutableRefObject<Map<string, CachedChart>>; revision: number; viewerDashboardId?: string;
 }) {
   const [result, setResult] = useState<ChartResult | null>(null);
   const [error, setError] = useState('');
@@ -67,7 +69,8 @@ function ChartCard({ card, interactions, selections, steps, onSelection, onDrill
         setResult(cached.result); setError(''); setLoading(false); return;
       }
       setResult(null); setError(''); setLoading(true);
-      await request<ChartResult>('/query', 'POST', body, controller.signal).then(data => {
+      const viewerBase = viewerDashboardId ? `/voice-api/api/studio/designer/dashboards/${encodeURIComponent(viewerDashboardId)}/charts/${encodeURIComponent(card.chart.chart_id)}` : undefined;
+      await request<ChartResult>('/query', 'POST', body, controller.signal, viewerBase).then(data => {
         if (data.is_sample) throw new Error('CHART_SAMPLE_AGGREGATION_REJECTED');
         if (!controller.signal.aborted) { cache.current.set(card.id, { key, revision, result: data }); setResult(data); }
       }).catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'CHART_QUERY_FAILED'); })
@@ -78,7 +81,7 @@ function ChartCard({ card, interactions, selections, steps, onSelection, onDrill
     return () => controller.abort();
     // The serialized signature represents all interaction inputs and avoids a request on layout changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [card.id, card.chart, card.columns, signature, cache, revision]);
+  }, [card.id, card.chart, card.columns, signature, cache, revision, viewerDashboardId]);
   const current = selections.find(s => s.sourceCardId === card.id);
   const values = [...new Set((result?.rows || []).map(row => row.dimension))];
   const selected = current && 'value' in current ? current.value : '';
@@ -100,7 +103,7 @@ function ChartCard({ card, interactions, selections, steps, onSelection, onDrill
   </div>;
 }
 
-export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange, onSave, initial }: { onDirtyChange?: (dirty: boolean) => void; onBack?: () => void; onNameChange?: (name: string) => void; onSave?: (name: string, document: DashboardDocument) => Promise<void>; initial?: LoadedDashboard }) {
+export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange, onSave, initial, readOnly = false, onRequestEdit, viewerDashboardId }: { onDirtyChange?: (dirty: boolean) => void; onBack?: () => void; onNameChange?: (name: string) => void; onSave?: (name: string, document: DashboardDocument) => Promise<void>; initial?: LoadedDashboard; readOnly?: boolean; onRequestEdit?: () => void; viewerDashboardId?: string }) {
   const editorRef = useRef<HTMLElement>(null);
   const chartCache = useRef(new Map<string, CachedChart>());
   const resizeBeforeRef = useRef<readonly LayoutItem[]>([]);
@@ -118,8 +121,12 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
   const [selectedId, setSelectedId] = useState(''); const [selections, setSelections] = useState<Selection[]>([]);
   const [steps, setSteps] = useState<Record<string,DrillStep[]>>({});
   const [search, setSearch] = useState(''); const [name, setName] = useState(initial?.name ?? 'Dashboard baru');
-  const [bg, setBg] = useState(initial?.document.style.background ?? '#081522'); const [textColor, setTextColor] = useState(initial?.document.style.textColor ?? '#e9f4ff');
-  const [edit, setEdit] = useState(true); const [error, setError] = useState(''); const [busy, setBusy] = useState('');
+  const { isLight } = useTheme();
+  const [customBg, setBg] = useState<string | null>(initial?.document.style.background ?? null);
+  const [customText, setTextColor] = useState<string | null>(initial?.document.style.textColor ?? null);
+  const bg = customBg ?? (isLight ? '#f4faff' : '#081522');
+  const textColor = customText ?? (isLight ? '#15374c' : '#e9f4ff');
+  const [edit, setEdit] = useState(!readOnly); const [error, setError] = useState(''); const [busy, setBusy] = useState('');
   const [addingFrame, setAddingFrame] = useState('');
   const [replaceNotice, setReplaceNotice] = useState('');
   const [imageLoading, setImageLoading] = useState(false);
@@ -130,7 +137,7 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
   const [baseline, setBaseline] = useState<string | null>(() => initial ? dashboardFingerprint(initial.name,initial.document) : null);
   const [saving, setSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState('');
-  const dirty = baseline !== null ? fingerprint !== baseline : pages.length > 1 || pages[0].name !== 'Halaman 1' || cards.length > 0 || frames.length > 0 || blocks.length > 0 || name !== 'Dashboard baru' || bg !== '#081522' || textColor !== '#e9f4ff';
+  const dirty = baseline !== null ? fingerprint !== baseline : pages.length > 1 || pages[0].name !== 'Halaman 1' || cards.length > 0 || frames.length > 0 || blocks.length > 0 || name !== 'Dashboard baru' || customBg !== null || customText !== null;
   const save = async () => {
     if (!onSave || saving || busy || imageLoading) return;
     if (!name.trim() || pages.some(page => !page.name.trim())) { setError('Isi nama dashboard dan setiap halaman sebelum menyimpan.'); return; }
@@ -144,7 +151,7 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
   };
   useEffect(() => { onDirtyChange?.(dirty); return () => onDirtyChange?.(false); }, [dirty, onDirtyChange]);
   useEffect(() => { const warn = (event: BeforeUnloadEvent) => { if (dirty) {event.preventDefault(); event.returnValue = ''; } }; window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn); }, [dirty]);
-  useEffect(() => { const controller = new AbortController(); request<SavedChart[]>('', 'GET', undefined, controller.signal).then(setCatalog).catch(e => { if (!controller.signal.aborted) setError(`Chart Library: ${e.message}`); }); return () => controller.abort(); }, []);
+  useEffect(() => { if (readOnly) return; const controller = new AbortController(); request<SavedChart[]>('', 'GET', undefined, controller.signal).then(setCatalog).catch(e => { if (!controller.signal.aborted) setError(`Chart Library: ${e.message}`); }); return () => controller.abort(); }, [readOnly]);
   useEffect(() => {
     const syncFullscreen = () => setFullscreen(document.fullscreenElement === editorRef.current);
     document.addEventListener('fullscreenchange', syncFullscreen);
@@ -206,7 +213,7 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
       }
       const frame = destination;
       const y = [...pageCards, ...pageFrames, ...pageBlocks].reduce((bottom, item) => Math.max(bottom, item.y + item.h), 0);
-      const card: Card = { pageId: activePage, id: frame?.id || crypto.randomUUID(), chart, columns: schema.columns, title: chart.name, background:'#102333', x:frame?.x ?? 0, y:frame?.y ?? y, w:frame?.w ?? (chart.config.chart_type.startsWith('filter_') ? 4 : 6), h:frame?.h ?? (chart.config.chart_type.startsWith('filter_') ? 3 : 6), mappings:[], drillPath:[] };
+      const card: Card = { pageId: activePage, id: frame?.id || crypto.randomUUID(), chart, columns: schema.columns, title: chart.name, background:isLight ? '#ffffff' : '#102333', x:frame?.x ?? 0, y:frame?.y ?? y, w:frame?.w ?? (chart.config.chart_type.startsWith('filter_') ? 4 : 6), h:frame?.h ?? (chart.config.chart_type.startsWith('filter_') ? 3 : 6), mappings:[], drillPath:[] };
       setCards(previous => [...previous, card]);
       if (frame) setFrames(previous => previous.filter(item => item.id !== frame.id));
       setSelectedFrame(''); setSelectedId(card.id);
@@ -323,8 +330,8 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
   const remove = (id: string) => { chartCache.current.delete(id); setCards(old => old.filter(c => c.id !== id).map(c => ({...c,mappings:c.mappings.filter(m => m.targetCardId !== id)}))); setSelections(old => old.filter(s => s.sourceCardId !== id)); setSteps(old => {const next={...old}; delete next[id]; return next;}); setSelectedId(''); };
   const filtered = catalog.filter(c => c.name.toLowerCase().includes(search.toLowerCase()));
   return <section ref={editorRef} className="dd-shell" onKeyDown={event => { if (event.key === 'Escape' && document.fullscreenElement === editorRef.current) { event.preventDefault(); event.stopPropagation(); void toggleFullscreen(); } }}>
-    <UniverseCatalogHeader title="Dashboard Designer" hint="Katalog dashboard / Editor" actions={<div className="dd-header-actions">{onBack && <button type="button" className="u-dataset-action" disabled={saving} onClick={() => void backToCatalog()}>← Daftar dashboard</button>}<button type="button" className="u-dataset-action" aria-pressed={fullscreen} onClick={() => void toggleFullscreen()}>{fullscreen ? '⤡ Keluar layar penuh' : '⛶ Layar penuh'}</button><button type="button" className="u-dataset-action" disabled={saving || !!busy} onClick={() => {chartCache.current.clear(); setGridRevision(value => value + 1);}}>↻ Muat ulang data</button><button type="button" className="u-dataset-action" disabled={saving || !!busy} onClick={() => setEdit(!edit)}>{edit ? '▶ Lihat dashboard' : '✎ Edit dashboard'}</button>{onSave && <button type="button" className="u-dataset-action is-primary" disabled={saving || !!busy || imageLoading} onClick={() => void save()}>{saving ? 'Menyimpan…' : '▣ Simpan dashboard'}</button>}</div>} />
-    <div className="dd-notice" role="status">{savedMessage && !dirty ? savedMessage : dirty ? 'Perubahan belum disimpan.' : baseline !== null ? 'Dashboard tersimpan.' : 'Dashboard baru belum disimpan.'}</div>
+    <UniverseCatalogHeader title={readOnly ? name : 'Dashboard Designer'} hint={readOnly ? 'Dashboard / Viewer' : 'Katalog dashboard / Editor'} actions={<div className="dd-header-actions">{onBack && <button type="button" className="u-dataset-action" disabled={saving} onClick={() => void backToCatalog()}>← Daftar dashboard</button>}{readOnly && <VoiceCommandToggle/>}<button type="button" className="u-dataset-action" aria-pressed={fullscreen} onClick={() => void toggleFullscreen()}>{fullscreen ? '⤡ Keluar layar penuh' : '⛶ Layar penuh'}</button><button type="button" className="u-dataset-action" disabled={saving || !!busy} onClick={() => {chartCache.current.clear(); setGridRevision(value => value + 1);}}>↻ Muat ulang data</button>{readOnly ? onRequestEdit && <button type="button" className="u-dataset-action" onClick={onRequestEdit}>✎ Edit di Data Studio</button> : <button type="button" className="u-dataset-action" disabled={saving || !!busy} onClick={() => setEdit(!edit)}>{edit ? '▶ Lihat dashboard' : '✎ Edit dashboard'}</button>}{onSave && <button type="button" className="u-dataset-action is-primary" disabled={saving || !!busy || imageLoading} onClick={() => void save()}>{saving ? 'Menyimpan…' : '▣ Simpan dashboard'}</button>}</div>} />
+    {!readOnly && <div className="dd-notice" role="status">{savedMessage && !dirty ? savedMessage : dirty ? 'Perubahan belum disimpan.' : baseline !== null ? 'Dashboard tersimpan.' : 'Dashboard baru belum disimpan.'}</div>}
     {replaceNotice && <div className="dd-notice" role="status">{replaceNotice}</div>}
     {error && <div className="dd-error" role="alert">{error}<button type="button" onClick={() => setError('')}>×</button></div>}
     {edit && gridCollisions(layout).length > 0 && <div className="dd-error" role="alert">Ada komponen yang bertumpuk pada halaman ini. <button type="button" onClick={() => {const repaired=repairGridCollisions(layout); if (!repaired) {setError('Layout terlalu panjang untuk dirapikan secara otomatis.');return;} applyLayout(repaired); setGridRevision(value => value + 1); setError('');}}>Rapikan layout</button></div>}
@@ -370,7 +377,7 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
           {block.kind === 'divider' && <div className="dd-content-divider" style={{borderColor:block.color}}/>}
           {block.kind === 'spacer' && edit && <div className="dd-content-placeholder">Ruang kosong</div>}
         </div>)}
-        {pageCards.map(card => <div key={card.id} className={`dd-card${selectedId === card.id && edit ? ' is-selected' : ''}${dragPreview?.targetId === card.id ? ` dd-drop-${dragPreview.position}` : ''}`} style={{background:card.background,color:textColor}} onDragOver={e => {if (edit && !busy && e.dataTransfer.types.includes('text/x-core-chart')) {e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect='copy';}}} onDrop={e => {const chartId=e.dataTransfer.getData('text/x-core-chart'); if (edit && chartId) {e.preventDefault(); e.stopPropagation(); void add(chartId, undefined, card.id);}}} onClick={() => {if (edit) {setSelectedId(card.id); setSelectedFrame('');}}}>{busy && addingFrame === card.id && <div className="dd-add-overlay" role="status"><span className="dd-loading-spinner" aria-hidden="true"/><span>Mengganti chart…</span></div>}<div className={`dd-card-head${edit ? ' dd-move-handle' : ''}`} title={edit ? 'Tarik bagian ini untuk memindahkan chart' : undefined}><span className={edit ? 'dd-handle' : ''} aria-hidden="true">{edit ? '⠿' : '◇'}</span><strong>{card.title}</strong>{edit && <button type="button" disabled={!!busy} onClick={e => {e.stopPropagation(); remove(card.id);}} aria-label={`Hapus ${card.title}`}>×</button>}</div><ChartCard cache={chartCache} revision={gridRevision} card={card} interactions={interactions} selections={selections} steps={steps[card.id] || []} onSelection={selection => setSelection(card.id,selection)} onDrill={path => setSteps(old => ({...old,[card.id]:path}))}/></div>)}
+        {pageCards.map(card => <div key={card.id} className={`dd-card${selectedId === card.id && edit ? ' is-selected' : ''}${dragPreview?.targetId === card.id ? ` dd-drop-${dragPreview.position}` : ''}`} style={{background:card.background,color:textColor}} onDragOver={e => {if (edit && !busy && e.dataTransfer.types.includes('text/x-core-chart')) {e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect='copy';}}} onDrop={e => {const chartId=e.dataTransfer.getData('text/x-core-chart'); if (edit && chartId) {e.preventDefault(); e.stopPropagation(); void add(chartId, undefined, card.id);}}} onClick={() => {if (edit) {setSelectedId(card.id); setSelectedFrame('');}}}>{busy && addingFrame === card.id && <div className="dd-add-overlay" role="status"><span className="dd-loading-spinner" aria-hidden="true"/><span>Mengganti chart…</span></div>}<div className={`dd-card-head${edit ? ' dd-move-handle' : ''}`} title={edit ? 'Tarik bagian ini untuk memindahkan chart' : undefined}><span className={edit ? 'dd-handle' : ''} aria-hidden="true">{edit ? '⠿' : '◇'}</span><strong>{card.title}</strong>{edit && <button type="button" disabled={!!busy} onClick={e => {e.stopPropagation(); remove(card.id);}} aria-label={`Hapus ${card.title}`}>×</button>}</div><ChartCard viewerDashboardId={viewerDashboardId} cache={chartCache} revision={gridRevision} card={card} interactions={interactions} selections={selections} steps={steps[card.id] || []} onSelection={selection => setSelection(card.id,selection)} onDrill={path => setSteps(old => ({...old,[card.id]:path}))}/></div>)}
       </Grid>}</div></main>
       {edit && <aside className="dd-sidebar dd-inspector"><h2>Pengaturan</h2>{selectedBlock ? <><h3>{CONTENT_TYPES.find(item => item.kind === selectedBlock.kind)?.label}</h3>{selectedBlock.kind === 'text' && <><label>Teks<textarea maxLength={4000} value={selectedBlock.text} onChange={e => updateBlock(selectedBlock.id,{text:e.target.value})}/></label><label>Ukuran teks<input type="number" min={10} max={96} value={selectedBlock.fontSize} onChange={e => updateBlock(selectedBlock.id,{fontSize:Math.max(10,Math.min(96,Number(e.target.value)||10))})}/></label><label>Perataan<select value={selectedBlock.align} onChange={e => updateBlock(selectedBlock.id,{align:e.target.value as ContentBlock['align']})}><option value="left">Kiri</option><option value="center">Tengah</option><option value="right">Kanan</option></select></label></>}{(selectedBlock.kind === 'text' || selectedBlock.kind === 'divider') && <label>Warna<input type="color" value={selectedBlock.color} onChange={e => updateBlock(selectedBlock.id,{color:e.target.value})}/></label>}{selectedBlock.kind === 'image' && <><label>Pilih gambar<input type="file" disabled={imageLoading} accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => {uploadImage(selectedBlock.id,e.target.files?.[0]);e.target.value='';}}/></label><small className="dd-note">PNG, JPG, WebP, atau GIF · maksimal 2 MB.</small><label>Teks alternatif<input maxLength={150} value={selectedBlock.alt} onChange={e => updateBlock(selectedBlock.id,{alt:e.target.value})}/></label>{selectedBlock.image && <button type="button" onClick={() => updateBlock(selectedBlock.id,{image:''})}>Hapus gambar</button>}</>}{selectedBlock.kind === 'spacer' && <p className="dd-note">Geser sudut untuk mengubah ukuran ruang kosong.</p>}<button className="dd-clear-selection" type="button" onClick={() => setSelectedId('')}>Pengaturan dashboard</button></> : selected ? <><label>Judul chart<input maxLength={150} value={selected.title} onChange={e => update(selected.id,c => ({...c,title:e.target.value}))}/></label><label>Warna kartu<input type="color" value={selected.background} onChange={e => update(selected.id,c => ({...c,background:e.target.value}))}/></label><div className="dd-divider"/><h3>Filter ke chart lain</h3><p className="dd-note">Pilih chart tujuan dan kolom yang menerima pilihan.</p>{selected.mappings.map((m,i) => <div className="dd-mapping" key={i}><select aria-label="Chart tujuan" value={m.targetCardId} onChange={e => update(selected.id,c => ({...c,mappings:c.mappings.map((x,n) => n === i ? {targetCardId:e.target.value,targetColumn:''} : x)}))}><option value="">Pilih chart</option>{cards.filter(c => c.id !== selected.id).map(c => <option value={c.id} key={c.id}>{c.title} · {pages.find(page => page.id === c.pageId)?.name}</option>)}</select><select aria-label="Kolom tujuan" value={m.targetColumn} onChange={e => update(selected.id,c => ({...c,mappings:c.mappings.map((x,n) => n === i ? {...x,targetColumn:e.target.value} : x)}))}><option value="">Pilih kolom</option>{cards.find(c => c.id === m.targetCardId)?.columns.filter(c => selected.chart.config.chart_type !== 'filter_date' || dateColumn(c.type)).map(c => <option value={c.name} key={c.name}>{c.name}</option>)}</select><button type="button" onClick={() => update(selected.id,c => ({...c,mappings:c.mappings.filter((_,n) => n !== i)}))}>Hapus</button></div>)}<button type="button" disabled={cards.length < 2} onClick={() => update(selected.id,c => ({...c,mappings:[...c.mappings,{targetCardId:'',targetColumn:''}]}))}>＋ Tambah pemetaan</button>
         {!isFilter(selected) && selected.chart.config.chart_type !== 'kpi' && <><div className="dd-divider"/><h3>Drill-down</h3><p className="dd-note">Urutan kolom menentukan tingkat detail.</p>{selected.drillPath.map((column,i) => <div className="dd-mapping" key={i}><select aria-label={`Tingkat drill ${i+1}`} value={column} onChange={e => {update(selected.id,c => ({...c,drillPath:c.drillPath.map((x,n) => n === i ? e.target.value : x)})); setSteps(old => ({...old,[selected.id]:[]}));}}><option value="">Pilih kolom</option>{selected.columns.filter(c => c.name === column || !selected.drillPath.includes(c.name)).map(c => <option key={c.name} value={c.name}>{c.name}</option>)}</select><button type="button" onClick={() => {update(selected.id,c => ({...c,drillPath:c.drillPath.filter((_,n) => n !== i)}));setSteps(old => ({...old,[selected.id]:[]}));}}>Hapus</button></div>)}<button type="button" disabled={selected.drillPath.length >= 8} onClick={() => update(selected.id,c => ({...c,drillPath:[...c.drillPath, c.drillPath.length ? '' : c.chart.config.dimension]}))}>＋ Tingkat drill</button></>}

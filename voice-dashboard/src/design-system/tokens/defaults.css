@@ -1,5 +1,12 @@
 /* Shared semantic defaults. Low specificity lets every registered theme override values. */
 :where(:root) {
+  --studio-surface: var(--core-bg);
+  --studio-panel: var(--core-panel);
+  --studio-text: var(--core-text);
+  --studio-muted: var(--core-text-secondary);
+  --studio-border: var(--core-border);
+  --studio-info: var(--core-primary-strong);
+  --studio-success: var(--core-success-text);
   --ui-surface: var(--core-surface);
   --ui-surface-strong: var(--core-surface-strong);
   --ui-panel: var(--core-panel);

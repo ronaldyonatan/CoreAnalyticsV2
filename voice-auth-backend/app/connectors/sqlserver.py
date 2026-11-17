@@ -311,7 +311,7 @@ def _dataset_columns(cursor, source):
     return found[0], columns, [column for column in columns if column['type'].lower() in _PREVIEW_TYPES][:30]
 
 
-def preview_sqlserver_object(target: SqlServerTarget, source: dict, page: int = 1, filters: dict | None = None, sort: dict | None = None) -> dict:
+def preview_sqlserver_object(target: SqlServerTarget, source: dict, page: int = 1, filters: dict | None = None, sort: dict | None = None, *, row_access=None) -> dict:
     """Read one bounded page from a verified table/view, never arbitrary SQL."""
     if type(page) is not int or not 1 <= page <= 42949672:
         raise ValueError('DATASET_PAGE_INVALID')
@@ -322,6 +322,10 @@ def preview_sqlserver_object(target: SqlServerTarget, source: dict, page: int = 
         cursor = connection.cursor()
         object_id, columns, supported = _dataset_columns(cursor, source)
         conditions, parameters = _filter_sql(filters, supported)
+        if row_access is not None:
+            from app.services.studio_row_access_policy import text_column_predicate
+            predicate, values = text_column_predicate(row_access, columns, 'sqlserver')
+            if predicate: conditions.append(predicate); parameters.extend(values)
         if sort is not None and (not isinstance(sort, dict) or set(sort) != {'column', 'direction'} or not isinstance(sort['column'], str) or sort['column'] not in {item['name'] for item in supported} or sort['direction'] not in ('asc', 'desc')):
             raise ValueError('DATASET_SORT_INVALID')
         if not supported:
@@ -346,15 +350,19 @@ def preview_sqlserver_object(target: SqlServerTarget, source: dict, page: int = 
         return {'columns': columns, 'preview_columns': supported, 'rows': [list(row) for row in rows[:50]], 'has_more': len(rows) > 50, 'omitted_columns': len(columns) - len(supported), 'page': page, 'stable_order': bool(key_columns)}
 
 
-def dataset_filter_values(target: SqlServerTarget, source: dict, column: str, search: str, offset: int, filters: dict) -> dict:
+def dataset_filter_values(target: SqlServerTarget, source: dict, column: str, search: str, offset: int, filters: dict, *, row_access=None) -> dict:
     if not isinstance(column, str) or not isinstance(search, str) or len(search) > 128 or type(offset) is not int or not 0 <= offset <= 100000:
         raise ValueError('DATASET_FILTER_INVALID')
     with closing(open_readonly_connection(target)) as connection:
         connection.timeout = min(target.timeout, 30)
         cursor = connection.cursor()
-        _, _, supported = _dataset_columns(cursor, source)
+        _, all_columns, supported = _dataset_columns(cursor, source)
         if column not in {item['name'] for item in supported}: raise ValueError('DATASET_FILTER_INVALID')
         conditions, params = _filter_sql(filters, supported)
+        if row_access is not None:
+            from app.services.studio_row_access_policy import text_column_predicate
+            predicate, values = text_column_predicate(row_access, all_columns, 'sqlserver')
+            if predicate: conditions.append(predicate); params.extend(values)
         identifier = _quote_identifier(column)
         expression = f'CONVERT(nvarchar(256), {identifier})'
         conditions.append(f'({identifier} IS NULL OR DATALENGTH(CONVERT(nvarchar(max), {identifier})) <= 512)')

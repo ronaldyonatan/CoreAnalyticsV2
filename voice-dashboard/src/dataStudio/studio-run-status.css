@@ -1,0 +1,9 @@
+.studio-run-status { display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin:10px 0;padding:10px 12px;border:1px solid var(--studio-border,var(--border-default,#244151));border-radius:8px;background:var(--studio-surface,transparent);color:var(--text-primary,inherit);font-size:13px; }
+.studio-run-status small { font-size:12px; }
+.studio-run-status button { font:inherit;color:inherit;background:transparent;border:1px solid var(--studio-border,#244151);border-radius:6px;padding:4px 8px;cursor:pointer; }
+.studio-run-badge { display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;white-space:nowrap;padding:4px 8px;border-radius:20px;border:1px solid currentColor; }
+.studio-run-badge.is-queued { color:var(--color-warning,#c79424); }
+.studio-run-badge.is-running { color:var(--studio-accent,#00a8ca); }
+.studio-run-badge.is-succeeded { color:var(--color-success,#22996d); }
+.studio-run-badge.is-failed,.studio-run-stale { color:var(--color-danger,#d66363); }
+

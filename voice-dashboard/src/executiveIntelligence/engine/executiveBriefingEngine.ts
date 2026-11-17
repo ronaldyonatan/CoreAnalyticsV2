@@ -8,6 +8,7 @@ import { cancelFridaySpeech, speakFriday } from "./speech";
 export interface RunBriefingOptions {
   audio?: boolean;
   gapAfterSceneMs?: number;
+  language?: 'id' | 'en';
 }
 
 const sleep = (ms: number) =>
@@ -74,6 +75,7 @@ export class ExecutiveBriefingEngine {
 
             const segment = segments[segmentIndex];
             await speakFriday(segment.text, {
+              lang: options.language === 'en' ? 'en-US' : 'id-ID',
               cancelExisting: segmentIndex === 0,
               onStart: () => {
                 if (token !== this.runToken) return;

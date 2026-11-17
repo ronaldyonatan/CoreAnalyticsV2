@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import useSpotlightNarration from './useSpotlightNarration';
 import useSpotlightLanguage, {
   SPOTLIGHT_LANGUAGE_OPTIONS,
@@ -7,16 +8,9 @@ import useSpotlightLanguage, {
 } from './spotlightLanguage';
 
 export type PostLoginTourStepId =
-  | 'welcome'
-  | 'navigation'
-  | 'dashboard-switch'
-  | 'healthcare'
-  | 'maximize'
-  | 'voice-activation'
-  | 'voice-command'
-  | 'theme'
-  | 'account'
-  | 'finish';
+  | 'welcome' | 'dashboards' | 'studio' | 'account' | 'users' | 'groups'
+  | 'voice-command' | 'theme' | 'guide' | 'studio-connections' | 'studio-datasets'
+  | 'studio-pipelines' | 'studio-charts' | 'studio-designer' | 'studio-scheduler' | 'studio-welcome' | 'studio-finish' | 'finish';
 
 interface PostLoginTourStep {
   id: PostLoginTourStepId;
@@ -28,33 +22,48 @@ interface PostLoginTourStep {
   routeKey?: string;
 }
 
-
-const POST_COPY = {
+const POST_COPY: Record<SpotlightLanguage, Record<PostLoginTourStepId, {title:string; description:string; tip?:string}>> = {
   id: {
-    welcome: { eyebrow:'COREANALYTICS · PANDUAN DASHBOARD', title:'Selamat datang di CoreAnalytics', description:'Sekarang Anda berada di workspace utama. Tour singkat ini memperkenalkan navigasi dashboard, Healthcare Selector, maximize dan restore panel, aktivasi voice command, Voice Commands, theme, serta My Account.', tip:'Spotlight setelah login disimpan per user. User lain tetap mendapatkan tour pertamanya sendiri.' },
-    navigation: { eyebrow:'01 · NAVIGASI', title:'Navigasi Dashboard', description:'Gunakan navigation rail untuk berpindah antar dashboard yang memang diberikan kepada account Anda. Menu yang tidak memiliki permission tidak akan ditampilkan.', tip:'Navigation dapat di-pin, di-collapse, atau dibuka sebagai drawer pada layar yang lebih kecil.' },
-    dashboard: { eyebrow:'02 · PINDAH DASHBOARD', title:(label:string)=>`Buka ${label}`, description:'Klik nama dashboard di navigation rail untuk berpindah halaman. Tour juga dapat memindahkan halaman secara otomatis agar kontrol yang dijelaskan selalu terlihat.', tip:'Hanya dashboard yang diizinkan oleh group access user yang akan muncul di sini.' },
-    healthcare: { eyebrow:'03 · HEALTHCARE SELECTOR', title:'Pilih Healthcare Node', description:'Gunakan Healthcare Selector untuk menentukan unit atau healthcare node yang ingin dianalisis. Data dashboard akan mengikuti healthcare yang dipilih.', tip:'Jika selector menyediakan All Healthcare Nodes, gunakan pilihan itu untuk melihat agregasi seluruh node.' },
-    maximize: { eyebrow:'04 · FOKUS PANEL', title:'Maximize dan Restore Dashboard', description:'Gunakan tombol di pojok panel untuk memperbesar satu dashboard. Setelah panel maximized, tombol yang sama berubah menjadi Restore Layout untuk kembali ke tampilan multi-panel.', tip:'Area spotlight tetap interaktif. Anda boleh mencoba Maximize lalu Restore sekarang.' },
-    voiceActivation: { eyebrow:'05 · VOICE ACTIVATION', title:'Aktifkan Voice Command', description:'Gunakan tombol VOICE ON / VOICE OFF di bagian bawah navigation rail untuk mengaktifkan atau mematikan listening. Voice command hanya akan merespons ucapan saat status VOICE ON aktif. Jika browser meminta izin microphone, izinkan akses agar pengenalan suara dapat berjalan.', tip:'Status hijau berarti voice listening aktif. Status merah berarti voice command dimatikan; seluruh dashboard tetap dapat digunakan secara manual.' },
-    voiceCommand: { eyebrow:'06 · VOICE COMMAND CENTER', title:'Kenali menu Voice Commands', description:'Buka Management Center lalu pilih Voice Commands untuk melihat daftar perintah suara yang tersedia. Daftar ini mengikuti permission dashboard user, dapat dicari berdasarkan nama, fungsi, alias, atau contoh ucapan. Anda juga dapat membuka panduan ini langsung dengan mengucapkan “Buka perintah suara”.', tip:'Gunakan perintah yang spesifik seperti “Buka Quarterly Revenue”, “Buka Demography”, atau “Pilih Healthcare Kedoya”. Perintah yang terlalu umum seperti “revenue” atau “bar” sengaja tidak dijalankan agar tidak salah menafsirkan.' },
-    theme: { eyebrow:'07 · TAMPILAN', title:'Ganti Theme CoreAnalytics', description:'Buka Appearance untuk mengganti visual CoreAnalytics antara Cosmic Black, Aurora, dan Solaris. Dashboard, management, background, dan spotlight mengikuti theme aktif.', tip:'Theme dapat diganti kapan saja tanpa mengubah data atau hak akses user.' },
-    account: { eyebrow:'08 · SELF SERVICE', title:'My Account', description:'My Account menyediakan self-service untuk Change Password dan Voice Identity. User dapat mengelola credential sendiri tanpa harus masuk ke User Management.', tip:'Change Password meminta current password. Voice enrollment juga melakukan verifikasi identitas sebelum menerima sample suara.' },
-    finish: { eyebrow:'COREANALYTICS · SIAP', title:'Panduan dashboard selesai', description:'Anda sudah mengenal kontrol utama CoreAnalytics. Guided Tour dapat dijalankan ulang kapan saja dari Management Center lalu pilih Guided Tour.', tip:'Fitur yang ditampilkan oleh tour selalu menyesuaikan permission account yang sedang login.' },
+    welcome: {title:'Selamat datang di Lobby',description:'Lobby adalah titik awal untuk membuka dashboard, mengelola akun, dan mengakses fasilitas yang tersedia untuk Anda.'},
+    dashboards: {title:'Dashboards',description:'Buka daftar dashboard aplikasi dan dashboard yang tersedia untuk akun Anda. Pilih dashboard untuk melihatnya.',tip:'Dashboard hasil Designer dapat diedit melalui Data Studio sesuai izin akses Anda.'},
+    studio: {title:'Data Studio',description:'Masuk ke Data Studio untuk menghubungkan sumber data, mengolah data, dan membuat visualisasi serta dashboard.'},
+    account: {title:'Akun Saya',description:'Kelola password dan identitas suara Anda di sini.'},
+    users: {title:'Pengguna',description:'Kelola akun pengguna sesuai izin administrasi yang diberikan kepada Anda.'},
+    groups: {title:'Grup & akses',description:'Kelola grup dan akses aplikasi sesuai izin administrasi Anda.'},
+    'voice-command': {title:'Perintah suara',description:'Lihat daftar perintah suara dan contoh ucapan yang tersedia untuk akun Anda.',tip:'Kata panggil untuk login suara adalah “Hey Cora” atau “Hey Kora”.'},
+    theme: {title:'Tampilan',description:'Gunakan menu Tampilan untuk memilih tema. Pilihan ini tidak mengubah data atau hak akses Anda.'},
+    guide: {title:'Panduan',description:'Buka panduan Data Universe untuk membaca penjelasan lebih lanjut. Gunakan Tur aplikasi untuk mengulang Spotlight kapan saja.'},
+    'studio-welcome': {title:'Selamat datang di Data Studio',description:'Kenali ruang kerja untuk menghubungkan, mengolah, dan memvisualisasikan data Anda.'},
+    'studio-connections': {title:'Connections',description:'Daftarkan dan kelola koneksi ke sumber data.'},
+    'studio-datasets': {title:'Datasets',description:'Buat dataset dari sumber yang tersedia, lihat data, dan kelola akses sesuai izin Anda.'},
+    'studio-pipelines': {title:'ETL & Pipelines',description:'Susun alur pengolahan data dan pantau hasil pipeline.'},
+    'studio-charts': {title:'Chart Library',description:'Buat dan kelola chart serta filter yang dapat digunakan pada dashboard.'},
+    'studio-designer': {title:'Dashboard Designer',description:'Tata chart, filter, dan konten dalam dashboard, lalu simpan dan kelola aksesnya.'},
+    'studio-scheduler': {title:'Scheduler',description:'Kelola jadwal serta pantau riwayat proses dataset dan pipeline.'},
+    'studio-finish': {title:'Data Studio siap digunakan',description:'Pilih modul untuk mulai bekerja. Gunakan tombol Tur di Data Studio untuk mengulang panduan ini.'},
+    finish: {title:'Siap menjelajah',description:'Anda sudah mengenal ruang utama CoreAnalytics. Gunakan Tur aplikasi di Lobby untuk membuka panduan ini kembali.',tip:'Menu yang ditampilkan mengikuti hak akses akun Anda.'},
   },
   en: {
-    welcome: { eyebrow:'COREANALYTICS · DASHBOARD GUIDE', title:'Welcome to CoreAnalytics', description:'You are now in the main workspace. This short tour introduces dashboard navigation, the Healthcare Selector, panel maximize and restore, voice activation, Voice Commands, themes, and My Account.', tip:'The post-login spotlight is stored per user, so another user will still receive their own first-time tour.' },
-    navigation: { eyebrow:'01 · NAVIGATION', title:'Dashboard Navigation', description:'Use the navigation rail to move between dashboards that are assigned to your account. Menus without permission are not displayed.', tip:'The navigation can be pinned, collapsed, or opened as a drawer on smaller screens.' },
-    dashboard: { eyebrow:'02 · DASHBOARD SWITCHING', title:(label:string)=>`Open ${label}`, description:'Click a dashboard name in the navigation rail to switch pages. The tour can also move pages automatically so the control being explained is always visible.', tip:'Only dashboards allowed by your group access are shown here.' },
-    healthcare: { eyebrow:'03 · HEALTHCARE SELECTOR', title:'Choose a Healthcare Node', description:'Use the Healthcare Selector to choose the unit or healthcare node you want to analyze. Dashboard data follows the selected healthcare.', tip:'If All Healthcare Nodes is available, use it to view an aggregate of all nodes.' },
-    maximize: { eyebrow:'04 · PANEL FOCUS', title:'Maximize and Restore a Dashboard', description:'Use the button in the panel corner to maximize one dashboard. When the panel is maximized, the same button becomes Restore Layout so you can return to the multi-panel view.', tip:'The highlighted area remains interactive, so you can try Maximize and Restore now.' },
-    voiceActivation: { eyebrow:'05 · VOICE ACTIVATION', title:'Activate Voice Commands', description:'Use the VOICE ON / VOICE OFF button at the bottom of the navigation rail to enable or disable listening. Voice commands respond to speech only while VOICE ON is active. If your browser asks for microphone permission, allow access so speech recognition can work.', tip:'Green means voice listening is active. Red means voice commands are muted; every dashboard control remains available manually.' },
-    voiceCommand: { eyebrow:'06 · VOICE COMMAND CENTER', title:'Explore the Voice Commands menu', description:'Open Management Center and choose Voice Commands to see the available voice instructions. The list follows the dashboards your account is allowed to use, and you can search by command name, purpose, alias, or spoken example. You can also open this guide by saying “Buka perintah suara”.', tip:'Use specific phrases such as “Buka Quarterly Revenue”, “Buka Demography”, or “Pilih Healthcare Kedoya”. Broad words such as “revenue” or “bar” are intentionally ignored to prevent accidental commands.' },
-    theme: { eyebrow:'07 · APPEARANCE', title:'Change the CoreAnalytics Theme', description:'Open Appearance to switch CoreAnalytics between Cosmic Black, Aurora, and Solaris. The dashboard, management screens, background, and spotlight follow the active theme.', tip:'You can change the theme at any time without changing data or user permissions.' },
-    account: { eyebrow:'08 · SELF SERVICE', title:'My Account', description:'My Account provides self-service for Change Password and Voice Identity. Users can manage their own credentials without opening User Management.', tip:'Change Password requires the current password. Voice enrollment also verifies identity before accepting voice samples.' },
-    finish: { eyebrow:'COREANALYTICS · READY', title:'Dashboard guide complete', description:'You now know the main CoreAnalytics controls. You can replay the Guided Tour at any time from Management Center, then Guided Tour.', tip:'The features shown by the tour always adapt to the permissions of the signed-in account.' },
+    welcome: {title:'Welcome to the Lobby',description:'The Lobby is your starting point for dashboards, your account, and the features available to you.'},
+    dashboards: {title:'Dashboards',description:'Open the list of application dashboards and dashboards available to your account. Select one to view it.',tip:'Designer dashboards can be edited in Data Studio according to your access.'},
+    studio: {title:'Data Studio',description:'Enter Data Studio to connect sources, process data, and create visualizations and dashboards.'},
+    account: {title:'My Account',description:'Manage your password and voice identity here.'},
+    users: {title:'Users',description:'Manage user accounts according to your administrative permissions.'},
+    groups: {title:'Groups & access',description:'Manage groups and application access according to your administrative permissions.'},
+    'voice-command': {title:'Voice commands',description:'See the voice commands and spoken examples available to your account.',tip:'For voice login, say “Hey Cora” or “Hey Kora”.'},
+    theme: {title:'Appearance',description:'Use Appearance to choose a theme. This does not change data or permissions.'},
+    guide: {title:'Guide',description:'Open the Data Universe guide to learn more. Use the application tour to replay Spotlight at any time.'},
+    'studio-welcome': {title:'Welcome to Data Studio',description:'Explore the workspace for connecting, processing, and visualizing your data.'},
+    'studio-connections': {title:'Connections',description:'Register and manage connections to data sources.'},
+    'studio-datasets': {title:'Datasets',description:'Create datasets from available sources, view data, and manage access according to your permissions.'},
+    'studio-pipelines': {title:'ETL & Pipelines',description:'Build data processing workflows and monitor pipeline outputs.'},
+    'studio-charts': {title:'Chart Library',description:'Create and manage charts and filters for dashboards.'},
+    'studio-designer': {title:'Dashboard Designer',description:'Arrange charts, filters, and content in a dashboard, then save it and manage its access.'},
+    'studio-scheduler': {title:'Scheduler',description:'Manage schedules and review dataset and pipeline run history.'},
+    'studio-finish': {title:'Data Studio is ready',description:'Choose a module to get started. Use the Tour button in Data Studio to replay this guide.'},
+    finish: {title:'Ready to explore',description:'You have seen the main CoreAnalytics spaces. Use the application tour in the Lobby to replay this guide.',tip:'The menus shown follow your account permissions.'},
   },
-} satisfies Record<SpotlightLanguage, any>;
+};
 
 interface SpotlightRect {
   top: number;
@@ -67,6 +76,8 @@ interface SpotlightRect {
 
 interface PostLoginSpotlightTourProps {
   enabled?: boolean;
+  autoStart?: boolean;
+  mode?: 'lobby' | 'studio';
   userId: string;
   authorizedRoutes: string[];
   replaySignal?: number;
@@ -95,75 +106,13 @@ function firstVisible(selectors: string): HTMLElement | null {
 }
 
 function resolveTarget(step: PostLoginTourStep): HTMLElement | null {
-  // Voice Command Center must highlight the actual menu item, never the gear.
-  // Resolve it before the generic target lookup so an earlier settings button
-  // in DOM order can never steal the spotlight.
-  if (step.id === 'voice-command') {
-    const explicit = firstVisible(
-      '[data-tour="voice-command-menu"], [data-tour="voice-commands"]'
-    );
-
-    if (explicit) return explicit;
-
-    const controls = Array.from(
-      document.querySelectorAll<HTMLElement>('button, [role="button"], a')
-    ).filter(isVisible);
-
-    const voiceCommandEntry = controls.find((element) => {
-      const text = String(element.textContent || '')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .toLowerCase();
-
-      const title = String(element.getAttribute('title') || '')
-        .trim()
-        .toLowerCase();
-
-      const label = String(element.getAttribute('aria-label') || '')
-        .trim()
-        .toLowerCase();
-
-      return (
-        text === 'voice commands' ||
-        text.startsWith('voice commands ') ||
-        title === 'voice commands' ||
-        label === 'voice commands'
-      );
-    });
-
-    // Do NOT fall back to Management Center / gear.
-    // The tour will measure again after onPrepareStep opens the menu.
-    return voiceCommandEntry ?? null;
-  }
-
-  if (step.target) {
-    const direct = firstVisible(step.target);
-    if (direct) return direct;
-  }
-
-  if (step.id === 'healthcare') {
-    const controls = Array.from(
-      document.querySelectorAll<HTMLElement>('button, [role="button"], select')
-    ).filter(isVisible);
-
-    return controls.find((element) => {
-      const text = String(element.textContent || '').toLowerCase();
-      const title = String(element.getAttribute('title') || '').toLowerCase();
-      const label = String(element.getAttribute('aria-label') || '').toLowerCase();
-      return (
-        text.includes('healthcare') ||
-        text.includes('all node') ||
-        title.includes('healthcare') ||
-        label.includes('healthcare')
-      );
-    }) ?? null;
-  }
-
-  return null;
+  return step.target ? firstVisible(step.target) : null;
 }
 
 export default function PostLoginSpotlightTour({
   enabled = true,
+  autoStart = true,
+  mode = 'lobby',
   userId,
   authorizedRoutes,
   replaySignal = 0,
@@ -182,65 +131,25 @@ export default function PostLoginSpotlightTour({
 
   const steps = useMemo<PostLoginTourStep[]>(() => {
     const copy = POST_COPY[language];
-    const result: PostLoginTourStep[] = [
-      { id:'welcome', ...copy.welcome },
-    ];
-
-    if (authorizedRoutes.length > 0) {
-      result.push({
-        id:'navigation', ...copy.navigation,
-        target:'[data-tour="navigation-sidebar"]',
-      });
+    const make = (id: PostLoginTourStepId, target?: string): PostLoginTourStep => ({
+      id, eyebrow: 'COREANALYTICS · SPOTLIGHT', ...copy[id], target,
+    });
+    if (mode === 'studio') {
+      const studioSteps = [make('studio-welcome')];
+      for (const id of ['connections','datasets','pipelines','charts','designer','scheduler'] as const) {
+        studioSteps.push(make(`studio-${id}`, `[data-tour="studio-${id}"]`));
+      }
+      return [...studioSteps, make('studio-finish')];
     }
-
-    const switchRoute = ['daily_tracking','company_performance','iol_usage'].find((route) => routeSet.has(route));
-    if (switchRoute) {
-      const routeLabel = switchRoute === 'daily_tracking' ? 'Daily Tracking' : switchRoute === 'company_performance' ? 'Company Performance' : 'IOL Usage';
-      result.push({
-        id:'dashboard-switch',
-        eyebrow:copy.dashboard.eyebrow,
-        title:copy.dashboard.title(routeLabel),
-        description:copy.dashboard.description,
-        tip:copy.dashboard.tip,
-        target:`[data-tour="nav-dashboard-${switchRoute}"]`,
-        routeKey:switchRoute,
-      });
-    }
-
-    const healthcareRoute = routeSet.has('company_performance') ? 'company_performance' : routeSet.has('daily_tracking') ? 'daily_tracking' : undefined;
-    if (healthcareRoute) {
-      result.push({
-        id:'healthcare', ...copy.healthcare,
-        target:'[data-tour="healthcare-selector"], .company-healthcare-filter-wrap, .daily-healthcare-filter-wrap',
-        routeKey:healthcareRoute,
-      });
-    }
-
-    if (routeSet.has('company_performance')) {
-      result.push({
-        id:'maximize', ...copy.maximize,
-        target:'[data-tour="dashboard-maximize"], button[title="Maximize Panel"], button[title="Restore Layout"]',
-        routeKey:'company_performance',
-      });
-    }
-
-    result.push(
-      {
-        id:'voice-activation',
-        ...copy.voiceActivation,
-        target:'[data-tour="voice-activation-toggle"]',
-      },
-      {
-        id:'voice-command',
-        ...copy.voiceCommand,
-        target:'[data-tour="voice-command-menu"], [data-tour="voice-commands"]',
-      },
-      { id:'theme', ...copy.theme, target:'[data-tour="theme-switcher"]' },
-      { id:'account', ...copy.account, target:'[data-tour="my-account"]' },
-      { id:'finish', ...copy.finish },
-    );
+    const result = [make('welcome'), make('dashboards', '[data-tour="lobby-dashboards"]')];
+    if (routeSet.has('data_studio')) result.push(make('studio', '[data-tour="lobby-studio"]'));
+    result.push(make('account', '[data-tour="lobby-account"]'));
+    if (routeSet.has('user_management')) result.push(make('users', '[data-tour="lobby-users"]'));
+    if (routeSet.has('group_management')) result.push(make('groups', '[data-tour="lobby-groups"]'));
+    result.push(make('voice-command', '[data-tour="lobby-voice"]'), make('theme', '[data-tour="lobby-theme"]'), make('guide', '[data-tour="lobby-guide"]'));
+    result.push(make('finish'));
     return result;
-  }, [authorizedRoutes.length, language, routeSet]);
+  }, [language, mode, routeSet]);
 
   const safeStepIndex = Math.min(stepIndex, Math.max(steps.length - 1, 0));
   const step = steps[safeStepIndex];
@@ -250,7 +159,7 @@ export default function PostLoginSpotlightTour({
     audioSupported,
     toggleAudio,
   } = useSpotlightNarration({
-    active: Boolean(active && step),
+    active: Boolean(enabled && active && step),
     stepKey: step?.id || '',
     title: step?.title || '',
     description: step?.description || '',
@@ -259,8 +168,8 @@ export default function PostLoginSpotlightTour({
   });
 
   const storageKey = useMemo(
-    () => `core_postlogin_onboarding_v1_${String(userId || '').trim() || 'anonymous'}`,
-    [userId]
+    () => `core_${mode === 'studio' ? 'studio' : 'postlogin'}_onboarding_v1_${String(userId || '').trim() || 'anonymous'}`,
+    [mode, userId]
   );
 
   const measureTarget = useCallback(() => {
@@ -304,7 +213,15 @@ export default function PostLoginSpotlightTour({
   }, [active, step?.target]);
 
   useEffect(() => {
-    if (!enabled || !userId || steps.length === 0) return;
+    if (!enabled) {
+      setActive(false);
+      setStepIndex(0);
+      setTargetRect(null);
+    }
+  }, [enabled]);
+
+  useEffect(() => {
+    if (!enabled || !autoStart || !userId || steps.length === 0 || active) return;
 
     let completed = false;
     try {
@@ -321,7 +238,7 @@ export default function PostLoginSpotlightTour({
     }, 850);
 
     return () => window.clearTimeout(timer);
-  }, [enabled, steps.length, storageKey, userId]);
+  }, [enabled, autoStart, active, steps.length, storageKey, userId]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -475,12 +392,12 @@ export default function PostLoginSpotlightTour({
 
   if (!enabled || !active || !step) return null;
 
-  return (
+  return createPortal(
     <div
       className="core-tour-root"
       role="dialog"
       aria-modal="true"
-      aria-label="CoreAnalytics Dashboard Guide"
+      aria-label="CoreAnalytics Spotlight Tour"
     >
       {targetRect ? (
         <>
@@ -614,6 +531,7 @@ export default function PostLoginSpotlightTour({
           </div>
         </div>
       </section>
-    </div>
+    </div>,
+    document.body
   );
 }

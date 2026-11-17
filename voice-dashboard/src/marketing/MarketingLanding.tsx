@@ -271,7 +271,7 @@ export default function MarketingLanding({ onLogin }: { onLogin: () => void }) {
           <div className="ca-landing-container ca-landing-split">
             <div>
               <SectionHeading eyebrow="CONVERSATIONAL EXPERIENCE" title="Don't just view data." accent="Talk to it." description="Voice-driven navigation and executive storytelling make presentations and exploration more intuitive." />
-              <div className="ca-landing-quote">“Hey Friday, show me our performance overview.”<small>Illustrative command. Supported phrases depend on the active dashboard and configured language.</small></div>
+              <div className="ca-landing-quote">“Hey Cora, show me our performance overview.”<small>Illustrative command. Supported phrases depend on the active dashboard and configured language.</small></div>
               <div className="ca-landing-inline-tags"><span>Voice navigation</span><span>Executive briefing</span><span>Guided storytelling</span></div>
             </div>
             <div className="ca-landing-voice-panel">

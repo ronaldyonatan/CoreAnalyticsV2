@@ -37,14 +37,18 @@ def _body(*, editing=False):
     if set(body) - allowed:
         raise ValueError('UNKNOWN_FIELDS')
     kind = body.get('connector_type', 'sqlserver')
-    if kind not in ('sqlserver', 'postgresql'):
+    if kind not in ('sqlserver', 'postgresql', 'typesense'):
         raise ValueError('CONNECTOR_UNSUPPORTED')
+    if kind == 'typesense':
+        body['database_name'] = 'typesense'; body['login_username'] = 'api-key'
+        if body.get('trust_server_certificate',False):
+            raise ValueError('TYPESENSE_TRUST_CERT_UNSUPPORTED')
     for key, limit in (('connection_name',150),('server_host',255),('database_name',128),('login_username',255)):
         if not isinstance(body.get(key), str) or not body[key].strip() or len(body[key]) > limit:
             raise ValueError('INVALID_' + key.upper())
     if (not editing or body.get('password')) and (not isinstance(body.get('password'), str) or not body['password'] or len(body['password']) > 1024):
         raise ValueError('INVALID_PASSWORD')
-    for key, default, low, high in (('server_port',5432 if kind == 'postgresql' else 1433,1,65535),('connection_timeout_seconds',10,1,60)):
+    for key, default, low, high in (('server_port',443 if kind == 'typesense' else 5432 if kind == 'postgresql' else 1433,1,65535),('connection_timeout_seconds',10,1,60)):
         val = body.get(key, default)
         if type(val) is not int or not low <= val <= high:
             raise ValueError('INVALID_' + key.upper())
@@ -72,6 +76,8 @@ def connector_capabilities():
         _principal()
         resolve('postgresql')
         return jsonify(success=True, data=capabilities())
+    except store.ConnectionMetadataError as exc:
+        return jsonify(success=False, code=str(exc)), exc.status
     except AccessError as exc:
         return jsonify(success=False, code=str(exc)), exc.status
     except PermissionError as exc:
@@ -82,6 +88,8 @@ def connector_capabilities():
 def list_connections():
     try:
         return jsonify(success=True, data=store.list_connections(_principal()))
+    except store.ConnectionMetadataError as exc:
+        return jsonify(success=False, code=str(exc)), exc.status
     except AccessError as exc:
         return jsonify(success=False, code=str(exc)), exc.status
     except PermissionError as exc:
@@ -98,6 +106,8 @@ def create_connection():
         body = _body()
         resolve(body['connector_type']).validate_target(_target(body))
         return jsonify(success=True, data=store.create_connection(user_id, body)), 201
+    except store.ConnectionMetadataError as exc:
+        return jsonify(success=False, code=str(exc)), exc.status
     except AccessError as exc:
         return jsonify(success=False, code=str(exc)), exc.status
     except PermissionError as exc:
@@ -117,6 +127,8 @@ def set_active(connection_id):
         if not isinstance(body, dict) or set(body) != {'is_active'} or type(body['is_active']) is not bool:
             raise ValueError('INVALID_STATUS')
         return jsonify(success=True, data=store.set_connection_active(user_id, str(connection_id), body['is_active']))
+    except store.ConnectionMetadataError as exc:
+        return jsonify(success=False, code=str(exc)), exc.status
     except AccessError as exc:
         return jsonify(success=False, code=str(exc)), exc.status
     except PermissionError as exc:
@@ -135,6 +147,8 @@ def test_connection():
         body = _body()
         # Test and Save use the same central network/port/TLS policy.
         return jsonify(resolve(body['connector_type']).test_connection(_target(body)))
+    except store.ConnectionMetadataError as exc:
+        return jsonify(success=False, code=str(exc)), exc.status
     except AccessError as exc:
         return jsonify(success=False, code=str(exc)), exc.status
     except PermissionError as exc:
@@ -161,6 +175,8 @@ def edit_connection(connection_id):
         if not body.get('password'):
             body.pop('password', None)
         return jsonify(success=True, data=store.update_connection(user_id, str(connection_id), body))
+    except store.ConnectionMetadataError as exc:
+        return jsonify(success=False, code=str(exc)), exc.status
     except AccessError as exc:
         return jsonify(success=False, code=str(exc)), exc.status
     except PermissionError as exc:

@@ -107,6 +107,34 @@ class DatasetApiTests(unittest.TestCase):
             self.assertEqual(response.json['code'], 'DATASET_CONNECTION_METADATA_UNAVAILABLE')
             discover.assert_not_called()
 
+    def test_typesense_source_is_not_dispatched_to_sqlserver(self):
+        from app.connectors.typesense_adapter import TypesenseTarget
+        target = TypesenseTarget({'host': '172.16.20.49', 'port': 8108}, 'test-key')
+        with patch.object(api, '_principal', return_value='user'), patch.object(api, '_target', return_value=target), patch('app.connectors.typesense_source._client') as client:
+            client.return_value.collections.return_value = []
+            response = self.client.get('/api/studio/datasets/sources/' + CONNECTION)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json['data']['items'], [])
+
+    def test_typesense_stored_rejected_before_metadata_create(self):
+        from app.connectors.typesense_adapter import TypesenseTarget
+        self.body['access_mode'] = 'STORED'
+        with patch.object(api, '_principal', return_value='user'), patch.object(api, '_mutating'), patch('app.services.studio_object_access.require_access'), patch.object(api, '_target', return_value=TypesenseTarget({}, 'test-key')), patch.object(api.core_api, '_post_mode') as rpc:
+            response = self.client.post('/api/studio/datasets', json=self.body)
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.json['code'], 'TYPESENSE_DIRECT_ONLY')
+            rpc.assert_not_called()
+
+    def test_typesense_direct_uses_existing_dataset_metadata_contract(self):
+        from app.connectors.typesense_adapter import TypesenseTarget
+        self.body.update(source_schema='typesense', source_name='tracking', source_type='BASE TABLE')
+        with patch.object(api, '_principal', return_value='user'), patch.object(api, '_mutating'), patch('app.services.studio_object_access.require_access'), patch.object(api, '_target', return_value=TypesenseTarget({}, 'test-key')), patch('app.connectors.typesense_source._client') as client, patch.object(api.core_api, '_post_mode', return_value={'data': [{'success': True, 'code': 'DATASET_CREATED'}]}) as rpc:
+            client.return_value.schema.return_value = {'fields': []}
+            response = self.client.post('/api/studio/datasets', json=self.body)
+            self.assertEqual(response.status_code, 201)
+            self.assertEqual(rpc.call_args.args[0], 'CoreStudioDatasetCreate')
+            self.assertEqual(rpc.call_args.args[1]['SourceSchema'], 'typesense')
+
     def test_direct_save_checks_source_and_creates_definition(self):
         with patch('app.services.studio_object_access.require_access', return_value='OWNER'), patch.object(api, '_principal', return_value='user'), patch.object(api, '_mutating'), patch.object(api, '_target', return_value='source'), patch.object(api, 'sqlserver_object_exists', return_value=True), patch.object(api.core_api, '_post_mode', return_value={'data': [{'success': True, 'code': 'DATASET_CREATED'}]}) as call:
             response = self.client.post('/api/studio/datasets', json=self.body)
@@ -229,6 +257,23 @@ class DatasetApiTests(unittest.TestCase):
         self.assertNotIn('OR 1=1', args[0])
         self.assertEqual(args[1], "x%' OR 1=1--")
         self.assertEqual(args[-2:], (50, 51))
+
+    def test_preview_row_policy_cannot_be_expanded_by_user_filter(self):
+        from app.services.studio_row_access_policy import parse_resolved_policy
+        connection = MagicMock()
+        cursor = connection.cursor.return_value
+        cursor.fetchone.return_value = (123,)
+        cursor.fetchmany.side_effect = [[('Name', 'nvarchar')], [('Name',)], []]
+        policy=parse_resolved_policy({'protected':True,'column':'Name','values':['Menteng','Kedoya']})
+        with patch.object(sqlserver, 'open_readonly_connection', return_value=connection):
+            sqlserver.preview_sqlserver_object(MagicMock(timeout=10), SOURCE, 1,
+                {'Name':{'mode':'include','values':['Cibubur']}}, row_access=policy)
+        args=cursor.execute.call_args.args
+        self.assertIn(' AND EXISTS (SELECT 1 FROM OPENJSON(?)', args[0])
+        self.assertIn('DATALENGTH', args[0])
+        self.assertEqual(args[1], 'Cibubur')
+        self.assertIn('Menteng', args[2])
+        self.assertNotIn('Menteng', args[0])
 
     def test_preview_rejects_unknown_filter_column(self):
         connection = MagicMock()

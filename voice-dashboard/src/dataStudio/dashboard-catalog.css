@@ -1,4 +1,7 @@
 /* Dashboard catalogue reuses the Datasets catalogue; only its mark and action spacing differ. */
 .dashboard-catalog .dashboard-catalog-mark{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--studio-info,#39b9ec);background:color-mix(in srgb,currentColor 10%,transparent);border:1px solid color-mix(in srgb,currentColor 20%,transparent)}
 .dashboard-catalog .dashboard-catalog-delete{margin-top:16px}
+.studio-window-content .dashboard-catalog .datasets-catalog-list > li.dashboard-row-shell.dashboard-row-shell{grid-template-columns:minmax(0,1fr) auto;gap:5px}
+.studio-window-content .dashboard-catalog .dashboard-row-shell > .studio-ownership-dataset{width:auto;min-width:38px;padding:0 8px}
+.dashboard-catalog .dashboard-shared-badge{font-size:10px;color:var(--core-text-secondary);white-space:nowrap}
 .dd-header-actions{display:flex;gap:8px;flex-wrap:wrap}

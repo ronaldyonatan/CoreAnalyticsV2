@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { KeyboardEvent } from 'react';
+import { StudioManagementContext } from './StudioManagementContext';
 import Connections from './Connections';
 import Datasets from './Datasets';
 import ChartLibrary from './ChartLibrary';
@@ -11,7 +12,12 @@ import Scheduler from './Scheduler';
 import type {ScheduleTarget} from './Scheduler';
 import { LoginAtmosphere } from '../LoginPortal';
 import { ComponentStyles } from '../design-system/ComponentStyles';
-import DataStudioOverview from './DataStudioOverview';
+import ThemeSwitcher from '../components/ThemeSwitcher';
+import LanguageSwitcher from '../components/LanguageSwitcher';
+import VoiceCommandToggle from '../components/VoiceCommandToggle';
+import useSpotlightLanguage from '../onboarding/spotlightLanguage';
+import DataStudioOverview, { INDONESIAN_MODULES } from './DataStudioOverview';
+import PostLoginSpotlightTour from '../onboarding/PostLoginSpotlightTour';
 import { STUDIO_MODULES } from './modules';
 import StudioIcon from './StudioIcon';
 import type { StudioModule, StudioModuleId } from './modules';
@@ -24,14 +30,19 @@ function ComingSoon({ module }: { module: StudioModule }) {
   return <div className="studio-placeholder"><span className="studio-placeholder-icon"><StudioIcon module={module} /></span><span className="studio-placeholder-badge">COMING SOON</span><h1>{module.label}</h1><p>{module.description}. This module is planned for a future Data Studio release.</p></div>;
 }
 
-export default function DataStudioWorkspace() {
-  const [selected, setSelected] = useState<StudioModuleId>('overview');
+export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUsers, initialDashboardId, tourUserId, authorizedRoutes = [] }: { onExit?: () => void; onManageGroups?: () => void; onManageUsers?: () => void; initialDashboardId?: string; tourUserId?: string; authorizedRoutes?: string[] } = {}) {
+  const { language } = useSpotlightLanguage();
+  const en = language === 'en';
+  const [selected, setSelected] = useState<StudioModuleId>(initialDashboardId ? 'designer' : 'overview');
+  const [openingDashboard, setOpeningDashboard] = useState(initialDashboardId);
   const [connectionsOpened, setConnectionsOpened] = useState(false);
   const [designerDirty, setDesignerDirty] = useState(false);
+  const [datasetDirty, setDatasetDirty] = useState(false);
   const [explorerDataset, setExplorerDataset] = useState('');
   const [explorerParquet,setExplorerParquet]=useState(false);
   const [schedulerFocus,setSchedulerFocus]=useState<ScheduleTarget|null>(null);
   const [fullPage, setFullPage] = useState(true);
+  const [tourReplaySignal, setTourReplaySignal] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -78,7 +89,9 @@ export default function DataStudioWorkspace() {
   }, [selected]);
   const current = STUDIO_MODULES.find(module => module.id === selected)!;
   const selectModule = (id: StudioModuleId, origin?: HTMLElement) => {
+    if (selected === 'datasets' && id !== 'datasets' && datasetDirty && !window.confirm('Draft akses data belum disimpan. Tutup dan buang perubahan?')) return;
     if (id === 'overview' && selected === 'designer' && designerDirty && !window.confirm('Dashboard belum disimpan. Tutup editor dan buang perubahan?')) return;
+    if (id === 'overview' && selected === 'designer') setOpeningDashboard(undefined);
     if (id === 'overview' && selected !== 'overview') {
       if (closingRef.current) return;
       const dialog = dialogRef.current;
@@ -131,20 +144,25 @@ export default function DataStudioWorkspace() {
   };
   const workspace = <section className={`studio-workspace${fullPage ? ' is-full-page' : ''}`} aria-label="Data Studio workspace">
     <header className="studio-workspace-header" inert={selected !== 'overview' || undefined}>
-      <a className="studio-header-button studio-guide-link" href={`${import.meta.env.BASE_URL}data-universe-guide.html`} target="_blank" rel="noopener noreferrer" aria-label="Buka panduan Data Universe di tab baru" title="Panduan Data Universe"><span className="studio-guide-icon" aria-hidden="true">?</span><span>Panduan</span></a>
-      <button type="button" className="studio-header-button" aria-label={fullPage ? 'Kembali ke aplikasi' : 'Layar penuh'} onClick={() => setFullPage(value => !value)}><span aria-hidden="true">{fullPage ? '↙' : '↗'}</span><span>{fullPage ? 'Kembali ke aplikasi' : 'Layar penuh'}</span></button>
+      <LanguageSwitcher/>
+      <VoiceCommandToggle/>
+      <div className="studio-theme-switcher"><ThemeSwitcher compact align="right" label={en?'Appearance':'Tampilan'} menuZIndex={12050}/></div>
+      <a className="studio-header-button studio-guide-link" href={`${import.meta.env.BASE_URL}data-universe-guide.html`} target="_blank" rel="noopener noreferrer" aria-label={en?'Open Data Universe guide in a new tab':'Buka panduan Data Universe di tab baru'} title={en?'Data Universe guide':'Panduan Data Universe'}><span className="studio-guide-icon" aria-hidden="true">?</span><span>{en?'Guide':'Panduan'}</span></a>
+      {tourUserId && <button type="button" className="studio-header-button" onClick={() => setTourReplaySignal(value => value + 1)}>▷ {en?'Tour':'Tur'}</button>}
+      <button type="button" className="studio-header-button" aria-label={fullPage ? (en?'Back to application':'Kembali ke aplikasi') : (en?'Full screen':'Layar penuh')} onClick={() => {if (fullPage && onExit) { if (selected === 'datasets' && datasetDirty && !window.confirm('Draft akses data belum disimpan. Keluar dan buang perubahan?')) return; onExit(); } else setFullPage(value => !value);}}><span aria-hidden="true">{fullPage ? '↙' : '↗'}</span><span>{fullPage && onExit ? (en?'Back to Lobby':'Kembali ke Lobby') : fullPage ? (en?'Back to application':'Kembali ke aplikasi') : (en?'Full screen':'Layar penuh')}</span></button>
     </header>
+    {tourUserId && <PostLoginSpotlightTour mode="studio" enabled={selected === 'overview'} userId={tourUserId} authorizedRoutes={authorizedRoutes} replaySignal={tourReplaySignal} />}
     <main className="studio-content" aria-label="Data Studio command center" data-paused={selected !== 'overview' || undefined} inert={selected !== 'overview' || undefined}>
-      <ComponentStyles name="login-gateway" /><LoginAtmosphere paused={selected !== 'overview'} /><DataStudioOverview onSelect={selectModule} paused={selected !== 'overview'} />
+      <ComponentStyles name="login-gateway" /><LoginAtmosphere paused={selected !== 'overview'} motionRate={0.75} /><DataStudioOverview onSelect={selectModule} paused={selected !== 'overview'} />
     </main>
     <div className="studio-window-overlay" hidden={selected === 'overview'}>
       <div className="studio-window" data-aurora-deck="v5" role="dialog" aria-modal="true" aria-labelledby="studio-window-title" ref={dialogRef} onKeyDown={handleDialogKeyDown}>
-        <header className="studio-window-header"><div className="studio-window-heading"><span className="studio-window-glyph" aria-hidden="true"><StudioIcon module={current} /></span><h2 id="studio-window-title">{current.label}</h2></div><button ref={closeRef} type="button" className="studio-window-close" aria-label="Tutup dan kembali ke Command Center" onClick={() => selectModule('overview')}><span aria-hidden="true">×</span></button></header>
+        <header className="studio-window-header"><div className="studio-window-heading"><span className="studio-window-glyph" aria-hidden="true"><StudioIcon module={current} /></span><h2 id="studio-window-title">{en ? current.label : INDONESIAN_MODULES[current.id]?.label ?? current.label}</h2></div><button ref={closeRef} type="button" className="studio-window-close" aria-label={en?'Close and return to Command Center':'Tutup dan kembali ke Pusat Kendali'} onClick={() => selectModule('overview')}><span aria-hidden="true">×</span></button></header>
         <div className="studio-window-content">
           {connectionsOpened && <div className="studio-connections" hidden={selected !== 'connections'}><Connections active={selected === 'connections'} /></div>}
           {selected === 'charts' && <ChartLibrary />}
-          {selected === 'designer' && <DashboardCatalog onDirtyChange={setDesignerDirty} />}
-          {selected === 'datasets' && <Datasets onExplore={(datasetId,parquet=false) => { setExplorerDataset(datasetId);setExplorerParquet(parquet); originRectRef.current = null; setSelected('explorer'); }} onSchedulerDetails={target=>{setSchedulerFocus(target);originRectRef.current=null;setSelected('scheduler');}} />}
+          {selected === 'designer' && <DashboardCatalog onDirtyChange={setDesignerDirty} initialDashboardId={openingDashboard} />}
+          {selected === 'datasets' && <Datasets onDirtyChange={setDatasetDirty} onExplore={(datasetId,parquet=false) => { setExplorerDataset(datasetId);setExplorerParquet(parquet); originRectRef.current = null; setSelected('explorer'); }} onSchedulerDetails={target=>{setSchedulerFocus(target);originRectRef.current=null;setSelected('scheduler');}} />}
           {selected === 'explorer' && <DataExplorer initialDatasetId={explorerDataset} initialParquet={explorerParquet} onBackToDatasets={() => { originRectRef.current = null; setExplorerDataset(''); setExplorerParquet(false); setSelected('datasets'); }} />}
           {selected === 'pipelines' && <ETLWorkspace onSchedulerDetails={target=>{setSchedulerFocus(target);originRectRef.current=null;setSelected('scheduler');}} onExplore={id=>{setExplorerDataset(id);setExplorerParquet(true);originRectRef.current=null;setSelected('explorer');}} onExploreSource={(id,isParquet)=>{setExplorerDataset(id);setExplorerParquet(isParquet);originRectRef.current=null;setSelected('explorer');}} />}
           {selected === 'scheduler' && <Scheduler focusTarget={schedulerFocus} onPreviewDataset={(id,parquet)=>{setExplorerDataset(id);setExplorerParquet(parquet);originRectRef.current=null;setSelected('explorer');}} />}
@@ -154,5 +172,9 @@ export default function DataStudioWorkspace() {
       </div>
     </div>
   </section>;
-  return <><div className="studio-portal-host" ref={containerRef} />{createPortal(workspace, portalTarget)}</>;
+  const leaveForManagement = (action: () => void) => () => {
+    if ((datasetDirty || designerDirty) && !window.confirm('Perubahan belum disimpan. Buka pengelolaan dan buang perubahan?')) return;
+    action();
+  };
+  return <StudioManagementContext.Provider value={{ onGroups: onManageGroups ? leaveForManagement(onManageGroups) : undefined, onUsers: onManageUsers ? leaveForManagement(onManageUsers) : undefined }}><div className="studio-portal-host" ref={containerRef} />{createPortal(workspace, portalTarget)}</StudioManagementContext.Provider>;
 }

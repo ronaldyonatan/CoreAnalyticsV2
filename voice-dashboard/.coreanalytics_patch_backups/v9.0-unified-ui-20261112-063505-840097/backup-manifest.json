@@ -1,0 +1,105 @@
+{
+  "version": "v9.0-unified-ui",
+  "files": {
+    "src/dataStudio/AIServicesEditor.tsx": {
+      "before": "164ec1e06d03f9023093b7013b77dfc246d8ffc262ee8ebfa9dfe6253d41c372",
+      "after": "d81fb22d3f37d4c2abed5ae94641c4ce28e16e5c555051ebc5c04eb0795dfe49"
+    },
+    "src/dataStudio/AdvancedDraft.tsx": {
+      "before": "d5d0e49ae24466aee4e446604e71c7eae07118b0b1f05918b46af1e6b9c1c018",
+      "after": "fc403351ebef5d08b19cd4edee0eacc55612c1e48e44a336525991fefa08334f"
+    },
+    "src/dataStudio/AutoMLEditor.tsx": {
+      "before": "35967ffd3ba12ff02869b6e701e0333a258493ffbb5a206fbb6b1259d4fc7b1b",
+      "after": "92641316638e373b4eed05e0caf1ea9d342dc59cc0d859d9f4c49903d3d7a2a3"
+    },
+    "src/dataStudio/ChartLibrary.tsx": {
+      "before": "31dc99a7116145f922701eee818608a2da237386b7738c2b7d534e48ea806de8",
+      "after": "9b9b2c7fdd771ea716810f45dd76224c31ce5739abf7ace8c63a0b9956ee8632"
+    },
+    "src/dataStudio/ColumnFilter.tsx": {
+      "before": "529b5846e6ff19961aea807d4dc495fca3f7b728d67066e49e3dc4e439729d4d",
+      "after": "5e4970e2bd973f9daf66f1ff81db76d2aa77234be75b84aac574fe90abe1c72d"
+    },
+    "src/dataStudio/CompactCatalogFilters.tsx": {
+      "before": "878f4da7ca0b02787081c1f7cad35004a6e0b212d48b41a57a3e1ddf2664feaa",
+      "after": "25bfd4b3c2fb2b189e14b96672247fd529a25debe30d29c65759dae4cdebd5a1"
+    },
+    "src/dataStudio/Connections.tsx": {
+      "before": "3b9178bd5bf967c9dd2735d92290e595f73113c6b4901ee500aba5ffd2e51e11",
+      "after": "13ba00f27bb58bb1a5ce32b8996a639bf73b91764f16c669540f5906dce577b7"
+    },
+    "src/dataStudio/DataExplorer.tsx": {
+      "before": "378d9261131a87b244c230e25553e2749fa4fd044a0cd6bfc99d710af464f20f",
+      "after": "14a564999f40e9eb0599bf700b308ecc09aa0dd2b0e1c5aef081c3ef3ad0300d"
+    },
+    "src/dataStudio/DataScienceEditor.tsx": {
+      "before": "7c3004fe7d0d75b1c42cf0fd6530567b8e7d07311e08a8f73d76fc58f62b964c",
+      "after": "3cc7aab34fffa5e84f404851d6e027612f0579a15c790644b06488c4f146ef25"
+    },
+    "src/dataStudio/DateNumberEditor.tsx": {
+      "before": "246d1dd7488cbb26fcd78d06dedac4594c82cbbf83bdfef7c37236f3104c8827",
+      "after": "b5c0988e250dfbd445fd19095c62ae6546ee30f2cebc1e5ce31efc91dfa5a054"
+    },
+    "src/dataStudio/ETLWorkspace.tsx": {
+      "before": "2b2b6dddeee27d89143652d7a01c5cf463c913e2648088eece312688333a30bb",
+      "after": "88f7409cd50cf4f04611f62e4d85a20d2ee877e50d6754b2c40d8df334048912"
+    },
+    "src/dataStudio/JobMonitor.tsx": {
+      "before": "9fc9e1cd17e5258679498a3466205368bc8ac595d12a9e98a29f23fd8eba6fb6",
+      "after": "981eeae243b23800f43020ced9ad8a5465e68e06db35fc34b312a45dcca6eb71"
+    },
+    "src/dataStudio/PerformanceEditor.tsx": {
+      "before": "fb0821adeea548c7f23ddf031daead046c5f07e7414f2a3069a04c1f09ae9570",
+      "after": "5d2a6b2b530b6828dc04ebb32bb38405d159cbe3aca516f98d40db47eec6fed5"
+    },
+    "src/dataStudio/PipelineLineage.tsx": {
+      "before": "c72bdb0fa91728ca36f1d71b0412bc43c6af5e9b514ab90fa1810109ff945411",
+      "after": "56cdacd43c42ec956ae4301de8425597b878e94bffd96c388b1f79600da06f3e"
+    },
+    "src/dataStudio/Pipelines.tsx": {
+      "before": "09dc94733ed8db96a56ea75c3cdf909f4cc601baa78c30c7840072ca3b26af5e",
+      "after": "a749ac3323171c25902f45374271c27b6f301d52dc534aea2047ebcc813838a0"
+    },
+    "src/dataStudio/RelationalEditor.tsx": {
+      "before": "592dbf6130a160061f4240b5c63d4dd63d1a5ab8ef8abceec145c9f154fc307c",
+      "after": "eb11e8303f2297b4fc8ce53519e00c5564a7ddfec139650b7ebaecd252fc37b1"
+    },
+    "src/dataStudio/Scheduler.tsx": {
+      "before": "6415f7eb52ffe88269bb5cb981915972bd986de8edfdf50aa30ebf3450620c53",
+      "after": "1297ec8f9fa3cce8271e8f90b56940a80bf036f879138cce11301f447657d13c"
+    },
+    "src/dataStudio/SchedulerClockMenu.tsx": {
+      "before": "3a73050cf57220d23dd0677d9924777f8be05303e61493b059021697862a55e5",
+      "after": "e600de4f8b25ee11dac0d63c64f8d425fb6212fe15003fb17077cd889ca29af6"
+    },
+    "src/dataStudio/SchedulerJobMonitor.tsx": {
+      "before": "c9b1dc78f4b048adcaf77b456a83d4095c49d4f26ed303a5ba7812fc39c9a095",
+      "after": "ab92402222dd33680d09e111b0325d6a027fd511aa0f7c7fb02785c9b3188006"
+    },
+    "src/dataStudio/ScriptingEditor.tsx": {
+      "before": "5132eb3311bf3eb02b5ec568e722001347b32645d5d8fde6a29c9bfdfc273efa",
+      "after": "3d15a08c0047150ae3252a34ebe3cfb61fee5733e07ac60b57325509c8c550c1"
+    },
+    "src/dataStudio/TextTransformEditor.tsx": {
+      "before": "d2b736bcaf83842dcbc730f3e1b6fa3609104d8dba58e70270bdc6ce9bf23991",
+      "after": "443f76a798574841e5a94deadec66f9f07611fb49fce9e9a2ba4ed1122748a6e"
+    },
+    "src/dataStudio/UtilityDraft.tsx": {
+      "before": "977e8e9057b82e081516adca27d66785cc9909de98b3571d409694c8ce03c336",
+      "after": "7b34f8a55eca61a8d57cc729d8d76527d73e941df9f8556bce1eac79b9dd6e8a"
+    },
+    "src/design-system/components/universe/UniversePrimitives.tsx": {
+      "before": "6a9fadbed667e46719f7d3c7d9f25906d80bd4299b10c47223df72c0536694b3",
+      "after": "0709222ff39bf35d47ab408344c627bac3121da800eed6c0663c3b4102e4755a"
+    },
+    "src/design-system/components/universe/index.ts": {
+      "before": "7b61a7de164a1e9ba12a1c5df6222e148103be185e61bce885cca3d5ccc112bb",
+      "after": "68a457e935d0d17fbe0c4c1ecbce9eff4f5f8f7818658c39ec6a3bdb5690628d"
+    },
+    "src/design-system/components/universe/universe.css": {
+      "before": "229f2407836c56d3c210a125542d57c0c2a36cb49587d434843581bf1b920da1",
+      "after": "0e21e7f11b16d817864c0e6d7620e8c575d5b9a884a08f96dec0a9d2d0bae13e"
+    }
+  }
+}

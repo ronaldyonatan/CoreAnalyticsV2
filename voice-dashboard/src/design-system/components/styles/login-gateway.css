@@ -1210,7 +1210,7 @@
           margin-left: -215px;
           margin-top: -88px;
           transform: rotate(-18deg);
-          animation: auroraSatelliteOrbitA 8.5s linear infinite;
+          animation: auroraSatelliteOrbitA 12.1429s linear infinite;
         }
 
         .aurora-satellite-orbit--b {
@@ -1219,7 +1219,7 @@
           margin-left: -172px;
           margin-top: -156px;
           transform: rotate(42deg);
-          animation: auroraSatelliteOrbitB 12.5s linear infinite reverse;
+          animation: auroraSatelliteOrbitB 17.8571s linear infinite reverse;
         }
 
         .aurora-satellite-orbit--c {
@@ -1228,7 +1228,7 @@
           margin-left: -250px;
           margin-top: -110px;
           transform: rotate(12deg);
-          animation: auroraSatelliteOrbitC 16s linear infinite;
+          animation: auroraSatelliteOrbitC 22.8571s linear infinite;
         }
 
         .aurora-satellite {
@@ -1482,27 +1482,27 @@
         }
 
         .aurora-orb--charging .aurora-satellite-orbit--a {
-          animation-duration: 5.2s;
+          animation-duration: 7.4286s;
         }
 
         .aurora-orb--charging .aurora-satellite-orbit--b {
-          animation-duration: 7.1s;
+          animation-duration: 10.1429s;
         }
 
         .aurora-orb--charging .aurora-satellite-orbit--c {
-          animation-duration: 9.0s;
+          animation-duration: 12.8571s;
         }
 
         .aurora-orb--portal .aurora-satellite-orbit--a {
-          animation-duration: 2.8s;
+          animation-duration: 4s;
         }
 
         .aurora-orb--portal .aurora-satellite-orbit--b {
-          animation-duration: 3.8s;
+          animation-duration: 5.4286s;
         }
 
         .aurora-orb--portal .aurora-satellite-orbit--c {
-          animation-duration: 5.0s;
+          animation-duration: 7.1429s;
         }
 
         .aurora-orb--portal .aurora-satellite {
@@ -2788,3 +2788,119 @@
             opacity: 1 !important;
           }
         }
+
+/* Solaris organic plasma core: shared by Login and the Studio idle core. */
+.login-solaris-core .login-solaris-core-orbit,
+.solaris-helios-crown .solaris-crown-bands,
+.solaris-helios-crown .solaris-crown-pressure { display:none; }
+.solaris-helios-crown .solaris-crown-rays { opacity:.16; }
+.login-solaris-core .login-solaris-core-rayfield {
+  inset:-12%;opacity:.38;
+  background:radial-gradient(ellipse at 30% 38%,var(--solaris-cyan) 0,transparent 42%),radial-gradient(ellipse at 72% 65%,var(--solaris-azure) 0,transparent 44%);
+  filter:blur(28px);animation:solarisPlasmaHalo 12s ease-in-out infinite alternate;
+}
+.login-solaris-core .login-solaris-core-aura { opacity:.65;animation-duration:8s; }
+.login-solaris-core .login-solaris-core-shell {
+  width:51%;animation:solarisPlasmaBreath var(--solaris-core-breath,8s) ease-in-out infinite;
+}
+.login-solaris-core .login-solaris-core-limb {
+  inset:-10%;mask:none;-webkit-mask:none;opacity:.7;
+  background:radial-gradient(ellipse at 24% 38%,var(--solaris-cyan) 0,transparent 54%),radial-gradient(ellipse at 72% 62%,var(--solaris-azure) 0,transparent 52%),radial-gradient(ellipse at 55% 18%,var(--solaris-sky) 0,transparent 48%);
+  border-radius:43% 57% 52% 48% / 52% 41% 59% 48%;
+  filter:blur(8px);animation:solarisPlasmaEdge 9s ease-in-out infinite alternate;
+}
+.login-solaris-core .login-solaris-core-limb::before,
+.login-solaris-core .login-solaris-core-limb::after {
+  content:"";position:absolute;inset:-4%;border:0;border-radius:38% 62% 47% 53% / 57% 39% 61% 43%;
+  background:radial-gradient(ellipse at 25% 24%,var(--solaris-ice),transparent 32%),radial-gradient(ellipse at 77% 68%,var(--solaris-cyan),transparent 38%);
+  opacity:.6;animation:solarisPlasmaEdge 11s -4s ease-in-out infinite alternate;
+}
+.login-solaris-core .login-solaris-core-limb::after { inset:2%;animation-duration:14s;animation-delay:-8s;transform:rotate(110deg); }
+.login-solaris-core .login-solaris-core-surface {
+  border:0;border-radius:50%;
+  background:radial-gradient(ellipse at 33% 32%,var(--solaris-ice) 0,transparent 52%),radial-gradient(ellipse at 62% 70%,var(--solaris-cyan) 0,transparent 60%),linear-gradient(150deg,var(--solaris-sky),var(--solaris-azure));
+  box-shadow:inset 8px 8px 24px color-mix(in srgb,var(--solaris-ice) 65%,transparent),inset -8px -10px 26px color-mix(in srgb,var(--solaris-blue) 28%,transparent),0 0 24px color-mix(in srgb,var(--solaris-cyan) 25%,transparent);
+  animation:none;
+}
+.login-solaris-core .login-solaris-core-surface::after {
+  inset:-25%;border-radius:45%;opacity:.6;filter:blur(10px);mix-blend-mode:soft-light;
+  background:radial-gradient(ellipse at 28% 40%,var(--solaris-ice) 0 8%,transparent 34%),radial-gradient(ellipse at 68% 55%,var(--solaris-blue) 0 5%,transparent 35%),radial-gradient(ellipse at 48% 80%,var(--solaris-ice) 0,transparent 34%);
+  animation:solarisPlasmaFlow 17s -6s ease-in-out infinite alternate;
+}
+.login-solaris-core .login-solaris-core-granulation {
+  inset:-25%;opacity:.7;filter:blur(.5px);mix-blend-mode:overlay;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cdefs%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.025 .045' numOctaves='3' seed='11' result='n'/%3E%3CfeDisplacementMap in='SourceGraphic' in2='n' scale='32' xChannelSelector='R' yChannelSelector='G'/%3E%3C/filter%3E%3C/defs%3E%3Cg filter='url(%23p)' fill='none' stroke='%23eaf8ff' stroke-opacity='.65' stroke-width='1.7'%3E%3Cpath d='M-20 96C38 2 82 138 133 60S218 48 280-4M-20 108C52 12 65 164 147 82S218 70 280 12M-20 127C66 30 42 183 162 104S210 99 280 38M-20 174C63 244 95 98 171 177S228 214 280 141M-20 190C65 264 108 109 172 191S229 237 280 159'/%3E%3C/g%3E%3C/svg%3E") center / cover;
+  animation:solarisPlasmaFlow 13s ease-in-out infinite alternate-reverse;
+}
+.login-solaris-core .login-solaris-core-stream {
+  border:0;height:35%;opacity:.35;filter:blur(5px);mix-blend-mode:soft-light;
+  background:radial-gradient(ellipse,var(--solaris-ice),transparent 66%);
+}
+.login-solaris-core .login-solaris-core-hotspot { display:none; }
+.login-solaris-core .login-solaris-core-inner {
+  left:14%;top:15%;width:70%;border:0;border-radius:50%;filter:blur(12px);opacity:.55;box-shadow:none;
+  background:radial-gradient(ellipse at 45% 40%,var(--solaris-ice),transparent 65%);
+  animation:solarisPlasmaFlow 10s -3s ease-in-out infinite alternate;
+}
+.login-phase-listening .login-solaris-core,
+.login-phase-authenticating .login-solaris-core { --solaris-core-breath:3.6s; }
+@keyframes solarisPlasmaBreath { 0%,100% { transform:translateY(0) scale(.98); } 45% { transform:translateY(-3px) scale(1.035); } 70% { transform:translateY(-1px) scale(1.015); } }
+@keyframes solarisPlasmaHalo { from { transform:scale(.94) rotate(-8deg);opacity:.28; } to { transform:scale(1.08) rotate(12deg);opacity:.42; } }
+@keyframes solarisPlasmaEdge { 0% { border-radius:43% 57% 52% 48% / 52% 41% 59% 48%;transform:rotate(-9deg) scale(.98); } 48% { border-radius:55% 45% 44% 56% / 46% 59% 41% 54%;transform:rotate(6deg) scale(1.035); } 100% { border-radius:47% 53% 58% 42% / 58% 45% 55% 42%;transform:rotate(18deg) scale(1.01); } }
+@keyframes solarisPlasmaFlow { from { transform:translate(-4%,2%) rotate(-18deg) scale(1); } to { transform:translate(5%,-4%) rotate(24deg) scale(1.12); } }
+@media (prefers-reduced-motion:reduce) {
+  .login-solaris-core *, .login-solaris-core *::before, .login-solaris-core *::after { animation:none!important; }
+}
+
+/* Shared voice states; only orb visuals consume these colors. */
+[data-orb-state="idle"], [data-orb-state="armed"] {
+  --orb-state-filter:grayscale(1) sepia(1) saturate(3.6) hue-rotate(155deg);
+  --orb-ice:#eaf8ff;--orb-sky:#bfeaff;--orb-primary:#00bfe8;--orb-azure:#318cff;--orb-deep:#1b63d9;
+}
+[data-orb-state="listening"] {
+  --orb-state-filter:grayscale(1) sepia(1) saturate(4.5) hue-rotate(340deg);
+  --orb-ice:#fff7e9;--orb-sky:#ffe0b4;--orb-primary:#ff983d;--orb-azure:#f57625;--orb-deep:#b9531f;
+}
+[data-orb-state="success"] {
+  --orb-state-filter:grayscale(1) sepia(1) saturate(3.6) hue-rotate(85deg);
+  --orb-ice:#effff6;--orb-sky:#b9f5d9;--orb-primary:#24cd93;--orb-azure:#20aa77;--orb-deep:#08734f;
+}
+[data-orb-state] .login-static-core {
+  --core-primary:var(--orb-primary);--core-primary-strong:var(--orb-deep);
+  --core-border:color-mix(in srgb,var(--orb-primary) 25%,transparent);
+  --core-border-strong:color-mix(in srgb,var(--orb-primary) 50%,transparent);
+}
+.jec-brand-orb[data-orb-state] {
+  --orb-shell-surface:radial-gradient(circle at 33% 24%,var(--orb-ice),transparent 20%),radial-gradient(circle at 48% 45%,var(--orb-sky),var(--orb-primary) 65%,var(--orb-deep));
+}
+.jec-brand-orb[data-orb-state] .jec-brand-orb__shell { border-color:var(--orb-primary); }
+.jec-brand-orb[data-orb-state] .jec-brand-orb__halo { background:radial-gradient(circle,color-mix(in srgb,var(--orb-primary) 30%,transparent),transparent 65%); }
+.jec-brand-orb[data-orb-state] .jec-brand-orb__core { background:radial-gradient(circle,var(--orb-ice),var(--orb-primary) 65%,transparent); }
+.jec-brand-orb[data-orb-state] .jec-brand-orb__state-ring { border-color:var(--orb-primary); }
+[data-orb-state] .login-solaris-core {
+  --solaris-ice:var(--orb-ice);--solaris-sky:var(--orb-sky);--solaris-cyan:var(--orb-primary);--solaris-azure:var(--orb-azure);--solaris-blue:var(--orb-deep);
+  filter:drop-shadow(0 12px 30px color-mix(in srgb,var(--orb-primary) 20%,transparent));
+}
+[data-orb-state] .login-solaris-core-aura { background:radial-gradient(circle,color-mix(in srgb,var(--orb-sky) 70%,transparent),color-mix(in srgb,var(--orb-primary) 20%,transparent) 40%,transparent 69%); }
+[data-orb-state] .login-solaris-core-spaceAmbientIntensity { color:var(--orb-deep); }
+[data-orb-state="listening"] .solaris-helios-crown,
+[data-orb-state="success"] .solaris-helios-crown { filter:var(--orb-state-filter); }
+
+/* Arm the microphone in the original blue before the wake phrase is accepted. */
+[data-orb-state="armed"] .login-solaris-core { --solaris-core-breath:4.8s; }
+[data-orb-state="armed"] .login-solaris-core-aura { opacity:1; }
+[data-orb-state="listening"] .login-solaris-core { --solaris-core-breath:3.2s; }
+[data-orb-state="listening"] .login-solaris-core-granulation { animation-duration:7s; }
+[data-orb-state="success"] .login-solaris-core { --solaris-core-breath:6s; }
+[data-orb-state="success"] .login-solaris-core-aura { opacity:1; }
+.jec-brand-orb[data-orb-state="armed"] .jec-brand-orb__halo { opacity:.95; }
+.jec-brand-orb[data-orb-state="armed"] .jec-brand-orb__orbit--outer { animation-duration:9s; }
+.jec-brand-orb[data-orb-state="armed"] .jec-brand-orb__wave { animation-duration:3.5s; }
+.jec-brand-orb[data-orb-state="listening"] .jec-brand-orb__wave { animation-duration:2.4s; }
+.jec-brand-orb[data-orb-state="success"] .jec-brand-orb__state-ring { animation:orbCommandComplete 1.1s ease-out both; }
+[data-orb-state="armed"] .login-static-core::before,
+[data-orb-state="success"] .login-static-core::before { border-width:2px; }
+@keyframes orbCommandComplete { from { opacity:.9;scale:.96; } to { opacity:.3;scale:1.14; } }
+@media (prefers-reduced-motion:reduce) {
+  .jec-brand-orb[data-orb-state="success"] .jec-brand-orb__state-ring { animation:none; }
+}

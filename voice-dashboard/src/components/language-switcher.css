@@ -1,0 +1,9 @@
+.core-language-switcher{display:inline-flex;align-items:center;gap:4px;color:var(--core-text-secondary,#9fb5c7);font:700 10px ui-monospace,monospace}
+.core-language-switcher select{max-width:95px;min-height:32px;padding:4px 5px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.core-language-switcher select:hover{color:var(--core-primary-strong,#59e8f5);background:color-mix(in srgb,var(--core-primary,#59e8f5) 9%,transparent)}
+.core-language-switcher select:focus-visible{outline:2px solid var(--core-primary-strong,#59e8f5);outline-offset:2px}
+.core-language-switcher option{background:var(--core-surface-strong,#061322);color:var(--core-text,#e9f6ff)}
+/* Login utilities share the same quiet, borderless treatment as language. */
+html[data-theme] body .login-top-hud :is(.login-theme-chooser,.login-secure-node){border-color:transparent!important;background:transparent!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html[data-theme] body .login-top-hud .login-theme-chooser .ds-theme-trigger{border-color:transparent!important;background:transparent!important;box-shadow:none!important}
+html[data-theme] body .login-top-hud .login-theme-chooser .ds-theme-trigger:hover{background:color-mix(in srgb,var(--core-primary,#59e8f5) 9%,transparent)!important}

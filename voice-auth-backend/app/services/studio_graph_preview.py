@@ -29,6 +29,15 @@ def validate_graph_request(body):
             columns, rows = item['columns'], item['rows']
             if not isinstance(columns, list) or not 1 <= len(columns) <= 30 or any(not isinstance(name, str) or not name.strip() or len(name) > 128 for name in columns) or len({name.lower() for name in columns}) != len(columns): fail()
             if not isinstance(rows, list) or len(rows) > 50 or any(not isinstance(row, list) or len(row) != len(columns) or any(value is not None and (not isinstance(value, str) or len(value) > 256) for value in row) for row in rows): fail()
+        elif item.get('kind') == 'file':
+            exact(item, 'id kind file_source_id schema')
+            try: uuid.UUID(item['file_source_id'])
+            except (ValueError,TypeError,AttributeError): fail()
+            if not isinstance(item['schema'],list) or not 1<=len(item['schema'])<=200: fail()
+            for column in item['schema']:
+                exact(column, 'name type')
+                if not isinstance(column['name'],str) or not 1<=len(column['name'])<=128 or column['type'] not in ('string','integer','double','boolean','date'): fail()
+            if len({c['name'].casefold() for c in item['schema']})!=len(item['schema']): fail()
         elif item.get('kind') == 'dataset':
             exact(item, 'id kind dataset_id')
             if not isinstance(item['dataset_id'], str): fail()
@@ -49,7 +58,13 @@ def validate_graph_request(body):
         known.add(node['id'])
     roots = []
     for output in outputs:
-        exact(output, 'id name input'); register(output['id'])
+        if isinstance(output,dict) and 'destination' in output:
+            exact(output, 'id name input destination')
+            from app.services.studio_integrations import validate_destination
+            validate_destination(output['destination'])
+            if len(outputs)!=1: raise ValueError('DESTINATION_SINGLE_OUTPUT_REQUIRED')
+        else: exact(output, 'id name input')
+        register(output['id'])
         if not isinstance(output['name'], str) or not output['name'].strip() or len(output['name']) > 150: fail()
         roots.append(reference(output['input']))
     used = set()

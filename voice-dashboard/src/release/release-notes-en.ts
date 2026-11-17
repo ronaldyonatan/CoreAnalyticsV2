@@ -1,0 +1,138 @@
+import type { ReleaseNote } from './release-notes';
+
+type Translation = Omit<ReleaseNote, 'version' | 'date'>;
+
+export const ENGLISH_RELEASES: Record<string, Translation> = {
+  '1.1.0': {
+    title: 'From data to dashboards in one workspace',
+    summary: 'A new Lobby, data and access management, chart creation, and Dashboard Designer bring the CoreAnalytics analytics journey together.',
+    sections: [
+      { title: 'New features', items: [
+        'The Lobby is the landing page after login, providing access to dashboards, Data Studio, accounts, guidance, and administration according to user permissions.',
+        'Dashboard Designer lets users arrange charts from the Chart Library with drag-and-drop layouts, resizing, content, multiple pages, and save and reopen support.',
+        'The Chart Library includes dropdown and date filters for dashboards, plus search and collapsible chart categories.',
+        'Datasets can be created from tables or views. A DEV trial for SQL Server also provides a SQL editor with syntax highlighting, column suggestions, and result previews.',
+        'Designer dashboards can be shared using ownership and sharing controls like those for datasets and pipelines.',
+      ] },
+      { title: 'Improvements', items: [
+        'Ownership and sharing controls cover more Data Studio objects; owners manage access while source data permissions remain enforced.',
+        'The scheduler and worker have a signed BEAM route for metadata and job operations in DEV.',
+        'Catalogs and menu panels have a more consistent appearance, with animated transitions between the Lobby and Data Studio.',
+        'The voice assistant is named CORA; Lobby and Data Studio Spotlight tours are separate, and Executive Briefing narration follows the English or Indonesian language setting.',
+        'The language selector is available at login, in the Lobby, and in Data Studio; translation of other interface elements and voice commands is still in progress.',
+        'Theme animation and Aurora rendering have been adjusted for a more comfortable experience.',
+      ] },
+      { title: 'Usage notes', items: [
+        'Dashboard sharing requires separate access to its charts and source datasets for content to load.',
+        'SQL integration, dashboard sharing, the BEAM worker, and viewer workflows still need thorough testing in the target environment before production use.',
+        'SQL Query Dataset in DEV runs with the Connection account’s permissions; use an appropriately restricted source account.',
+      ] },
+    ],
+    evidence: { label: 'Changes since 1.0.4', references: ['baseline-before-ownership', 'cac0fae', 'ee69811', 'Local changes through 15 November 2026'], description: 'Compiled from Git history and local changes. The date is when the notes were prepared, not proof that an image was built or published.' },
+  },
+  '1.0.4': {
+    title: 'One experience, eight visual identities',
+    summary: 'More consistent themes, distinct orbital identities, and release information accessible from the Login Portal.',
+    sections: [
+      { title: 'New features', items: [
+        'Lunar Eclipse introduces an eclipse orb with an ice-cyan corona, orbiting particles, and an indigo-violet atmosphere matching the CoreAnalytics logo.',
+        'Eight themes are available: Cosmic Black, Aurora, Solaris, Obsidian, Quartz, Horizon, Skywave, and Lunar Eclipse.',
+        'The version number in the Login Portal header opens release notes and previous versions.',
+      ] },
+      { title: 'Improvements', items: [
+        'The centralized Theme System keeps colors, surfaces, and controls consistent across pages.',
+        'The Skywave orb has surface depth, cyan-violet plasma, stars, and a softer glow.',
+        'Lunar Eclipse animations were slowed by approximately 25%: corona 12 seconds, particles 24 seconds, and atmosphere 22 seconds.',
+        'Horizon and Skywave display names were simplified while preserving saved theme selections.',
+        'The theme chooser adapts to available space, supports scrolling, arrow keys, Home/End, and Escape.',
+      ] },
+      { title: 'Fixes', items: [
+        'Improved Skywave Profit & Loss title, account name, and prior-year YTD readability, including fullscreen.',
+        'The theme list is no longer clipped on short screens or phones.',
+        'Lunar Eclipse animation remains active with macOS Reduced Motion enabled, as configured for this theme.',
+        'The app version was aligned with image tag v1.0.4; mismatches are checked before builds.',
+      ] },
+    ],
+    evidence: { label: 'Application release notes', references: ['1308b46', 'Local V1.0.4 changes'], description: 'Compiled from the Theme System refactor in Git and subsequent Login Portal changes. This is not evidence of the image upload time.' },
+  },
+  '1.0.3': {
+    title: 'Executive Briefing & JEC visual identity',
+    summary: 'Dashboard snapshot as the image configuration moved from v1.0.1 to v1.0.3, introducing Executive Briefing and developing the JEC look.',
+    sections: [
+      { title: 'New features', items: [
+        'Executive Briefing added overview, executive summary, revenue, profitability, balance sheet, and service scenes.',
+        'Friday narration and voice-triggered briefings include automatic playback when the briefing page is ready.',
+        'JEC Horizon and JEC Skywave introduced static and immersive themes with clinical blue tones.',
+        'A JEC-specific Friday orb was added to the Login Portal with listening, speaking, authenticating, verified, and charging states.',
+      ] },
+      { title: 'Improvements', items: [
+        'Mobile voice login gained a focused authentication view.',
+        'Friday can open a follow-up command window after biometric login.',
+        'Daily Tracking and JEC chart fullscreen views use a dark stage for readability.',
+        'Revenue, material, and doctor fee summary tables received presentation and styling updates.',
+      ] },
+      { title: 'Fixes', items: [
+        'The Demography card maximize button remains visible and separate from the Patient Mix label.',
+        'Healthcare dropdowns, Company Performance view switching, and responsive elements were adjusted.',
+        'The briefing auto-run trigger is retained until the page is ready, including during React remount checks.',
+      ] },
+    ],
+    evidence: { label: 'Dashboard v1.0.3 image configuration archive', references: ['d9cee70', 'Range 0cc508a → d9cee70'], description: 'The dashboard v1.0.3 tag appears in docker-compose.prod.yml at commit d9cee70 on 3 November 2026. Details compare source changes against the v1.0.1 snapshot. Docker build or push times are not recorded.' },
+  },
+  '1.0.2': {
+    title: 'Executive Briefing & mobile experience refinements',
+    summary: 'Improvements to Executive Briefing presentation, navigation, Friday narration, and mobile voice login.',
+    sections: [
+      { title: 'Features and experience', items: [
+        'Mobile Voice Login uses an orb-focused view during listening, authentication, and verification.',
+        'The login form is temporarily hidden during voice authentication and restored when authentication fails.',
+        'Executive Briefing offers a more comfortable mobile presentation with accessible navigation.',
+      ] },
+      { title: 'Improvements', items: [
+        'Executive Briefing V5.2 improves the mobile Balance Sheet and keeps navigation visible.',
+        'Executive Briefing highlights follow the content described by Friday narration.',
+        'Executive Briefing V5.6 uses a more natural scroll for long content.',
+        'Auto-scroll and highlights help align audio narration with displayed information.',
+        'Labels and information readability were improved for presentations.',
+      ] },
+      { title: 'Fixes', items: [
+        'Fixed content clipping and nested scrolling in Executive Briefing.',
+        'Fixed Balance Sheet layout and navigation on mobile screens.',
+        'Improved the return to the login form after unsuccessful voice authentication.',
+        'Reduced the risk of briefing content being obscured or inaccessible on small screens.',
+      ] },
+      { title: 'Deployment', items: [
+        'Dashboard image v1.0.2 appears in deployment history with image ID 0455cd8a7254.',
+        'Dashboard v1.0.2 was recorded running with voice-auth backend v1.0.1.',
+        'Container distribution preparation included linux/amd64 images and a container registry.',
+      ] },
+    ],
+    evidence: { label: 'Reconstructed v1.0.2 development history', references: ['CoreAnalyticsV2 discussions, 29–30 October 2026', 'Executive Briefing V5.2', 'Executive Briefing V5.6', 'Dashboard image 0455cd8a7254'], description: 'Compiled from CoreAnalyticsV2 development conversations on 29–30 October 2026. The date reflects development activity. The scope has not been verified against a dedicated v1.0.2 source snapshot or Git comparison.' },
+  },
+  '1.0.1': {
+    title: 'Access, dashboard & voice navigation foundations',
+    summary: 'The first snapshot recording production dashboard image v1.0.1, covering user access and dashboard development before the first phase was finalized.',
+    sections: [
+      { title: 'Features in this version', items: [
+        'The Login Portal supports voice and password authentication with the Friday experience.',
+        'Management modules provide user, group, permission, and voice profile administration.',
+        'My Account offers password changes and voice profile management after identity verification.',
+        'Onboarding guidance with narration is available for the Login Portal and post-login experience.',
+        'Company Performance, Daily Tracking, and IOL Usage dashboards include charts and fullscreen options.',
+        'Cosmic Black, Aurora, Solaris, Obsidian, and Quartz themes were available in this snapshot.',
+      ] },
+      { title: 'Improvements', items: [
+        'The voice command guide covers global navigation, Company Performance, and Daily Tracking.',
+        'Voice commands can select or reset healthcare using branch, business unit, site, and node names.',
+        'Period, YTD, and chart fullscreen controls were refined for daily and per-channel analysis.',
+        'Mobile layouts, financial tables, and comparison controls were updated during early development.',
+      ] },
+      { title: 'Fixes', items: [
+        'Healthcare voice matching accounts for aliases and avoids ambiguous selections.',
+        'Voice and manual healthcare selection use the same dashboard application state.',
+        'Command resolution prioritizes the active dashboard context to avoid triggering global navigation and dashboard actions simultaneously.',
+      ] },
+    ],
+    evidence: { label: 'Dashboard v1.0.1 image configuration archive', references: ['0cc508a', '55c37f9', 'd624ce7', 'c45ce81', 'b7fa02b'], description: 'The production dashboard v1.0.1 configuration first appears at commit 0cc508a on 30 October 2026. This summarizes that snapshot and preceding source changes, not the exact first publication date of each feature.' },
+  },
+};

@@ -172,7 +172,7 @@ def enrich_catalog(user, rows):
     return result
 
 
-def _private_page(run_id, page):
+def _private_page(run_id, page, *, row_access=None):
     url = os.getenv('STUDIO_PARQUET_READER_URL', '').rstrip('/')
     parsed = urlsplit(url)
     if (parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or
@@ -194,8 +194,10 @@ def _private_page(run_id, page):
         with requests.Session() as session:
             session.trust_env = False
             session.verify = os.getenv('STUDIO_PARQUET_READER_CA_FILE') or True
+            request_body={'run_id': run_id, 'node_id': 'output', 'page': page}
+            if row_access is not None: request_body['row_access'] = row_access
             with session.post(url + '/internal/output-page',
-                              json={'run_id': run_id, 'node_id': 'output', 'page': page},
+                              json=request_body,
                               headers={'X-Studio-Reader-Token': token},
                               timeout=(3, 20), allow_redirects=False, stream=True) as response:
                 raw = bytearray()
@@ -215,13 +217,23 @@ def _private_page(run_id, page):
         raise StoredPreviewError('PARQUET_READER_UNAVAILABLE', 503) from None
 
 
-def stored_page(user, dataset, page):
+def stored_page(user, dataset, page, *, row_access=None):
     if type(page) is not int or not 1 <= page <= MAX_PAGE:
         raise StoredPreviewError('DATASET_PAGE_INVALID', 400)
     snapshot = _snapshot(user, dataset['dataset_id'])
-    raw = _private_page(snapshot['run_id'], page)
     expected_count = _count(snapshot.get('row_count'))
     expected_schema = snapshot.get('schema_json')
+    protected = row_access is not None and row_access.protected
+    if protected:
+        from app.services.studio_row_access_policy import reader_policy
+        try:
+            fields = json.loads(expected_schema)['fields']
+            policy = reader_policy(row_access, [field['name'] for field in fields])
+        except (ValueError, TypeError, KeyError):
+            raise StoredPreviewError('ROW_ACCESS_SCHEMA_UNAVAILABLE', 503) from None
+        raw = _private_page(snapshot['run_id'], page, row_access=policy)
+    else:
+        raw = _private_page(snapshot['run_id'], page)
     if expected_schema is not None:
         try:
             if raw.get('schema') != json.loads(expected_schema):
@@ -233,7 +245,7 @@ def stored_page(user, dataset, page):
     fields = raw.get('schema', {}).get('fields') if isinstance(raw.get('schema'), dict) else None
     rows = raw.get('rows')
     if (type(raw.get('total_rows')) is not int or raw['total_rows'] < 0 or
-        (expected_count is not None and raw['total_rows'] != expected_count) or
+        (expected_count is not None and (raw['total_rows'] > expected_count if protected else raw['total_rows'] != expected_count)) or
         raw.get('page') != page or raw.get('page_size') != PAGE_SIZE or
         not isinstance(fields, list) or not isinstance(rows, list) or
         len(rows) != min(PAGE_SIZE, max(0, raw['total_rows'] - (page - 1) * PAGE_SIZE)) or

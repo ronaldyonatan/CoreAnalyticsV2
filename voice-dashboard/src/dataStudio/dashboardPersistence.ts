@@ -22,13 +22,14 @@ export async function dashboardApi<T>(path:string,method='GET',body?:unknown):Pr
   if(!response.ok||result.success===false) throw new Error(result.code||`HTTP_${response.status}`);
   return result.data as T;
 }
-export async function hydrateDashboard(name:string,document:DashboardDocument):Promise<LoadedDashboard>{
+export async function hydrateDashboard(name:string,document:DashboardDocument,viewerDashboardId?:string):Promise<LoadedDashboard>{
   if(document.version!==2 || !Array.isArray(document.cards) || !Array.isArray(document.pages) || !Array.isArray(document.frames) || !Array.isArray(document.blocks)) throw new Error('DASHBOARD_FORMAT_UNSUPPORTED');
   const ids=[...new Set(document.cards.map(card=>card.chart_id))];
   const pairs=await Promise.all(ids.map(async id=>{
-    const chart=await dashboardApi<SavedChart>(`/charts/${encodeURIComponent(id)}`);
+    const viewerBase=viewerDashboardId ? `/designer/dashboards/${encodeURIComponent(viewerDashboardId)}/charts/${encodeURIComponent(id)}` : '';
+    const chart=await dashboardApi<SavedChart>(viewerBase || `/charts/${encodeURIComponent(id)}`);
     const config:ChartConfig=chart.config;
-    const schema=await dashboardApi<{columns:{name:string;type:string}[]}>(`/charts/datasets/${encodeURIComponent(config.dataset_id)}/columns?kind=${encodeURIComponent(config.dataset_kind)}`);
+    const schema=await dashboardApi<{columns:{name:string;type:string}[]}>(viewerBase ? `${viewerBase}/columns?kind=${encodeURIComponent(config.dataset_kind)}` : `/charts/datasets/${encodeURIComponent(config.dataset_id)}/columns?kind=${encodeURIComponent(config.dataset_kind)}`);
     return [id,{chart,columns:schema.columns}] as const;
   }));
   return {name,document,charts:Object.fromEntries(pairs)};

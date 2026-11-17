@@ -24,7 +24,7 @@ PUBLIC_FAILURE_CODES=frozenset((
     'CONNECTION_UNAVAILABLE','CONNECTION_KEY_VERSION_UNSUPPORTED','DATASET_CONNECTION_METADATA_UNAVAILABLE',
     'BATCH_UNSUPPORTED_COMPONENT','BATCH_INVALID_PLAN','BATCH_INVALID_GRAPH','BATCH_INVALID_SOURCE','BATCH_SOURCE_NOT_FOUND',
     'BATCH_INVALID_SQL_SOURCE','BATCH_STORAGE_NOT_CONFIGURED','BATCH_STORAGE_PATH_INVALID','BATCH_OUTPUT_ALREADY_EXISTS',
-    'BATCH_EXECUTION_FAILED','BATCH_DRIVER_START_FAILED',
+    'BATCH_EXECUTION_FAILED','BATCH_DRIVER_START_FAILED','BATCH_DESTINATION_DUPLICATE_ID',
     'PIPELINE_OUTPUT_INVALID','PIPELINE_METADATA_UNAVAILABLE','PIPELINE_STATUS_INVALID','PIPELINE_UUID_TRANSPORT_REQUIRED',
 ))
 PHASE_FAILURE_CODES={'VALIDATE':'BATCH_GRAPH_VALIDATION_FAILED','AUTHORIZE':'BATCH_ACCESS_CHECK_FAILED',
@@ -39,6 +39,9 @@ def failure_code(exc,phase):
 
 def driver_environment(environment):
     allowed={'PATH','HOME','JAVA_HOME','LANG','LC_ALL','DYLD_LIBRARY_PATH','SPARK_HOME','SPARK_CONF_DIR','_SPARK_AUTH_SECRET','STUDIO_BATCH_STORAGE_ROOT','STUDIO_SQLSERVER_JDBC_JAR','STUDIO_POSTGRESQL_JDBC_JAR','STUDIO_POSTGRESQL_ALLOWED_PORTS','STUDIO_SQL_ALLOW_PRIVATE','STUDIO_SQL_ALLOWED_NETWORKS','STUDIO_SQL_ALLOWED_PORTS','STUDIO_DATASET_QUERY_SQLSERVER_ENABLED','STUDIO_DATASET_QUERY_CONNECTION_ID','STUDIO_DATASET_QUERY_EXECUTION_LOGIN','STUDIO_SQLSERVER_QUERY_GUARD_JAR','STUDIO_SQL_SCRIPT_DATASET_DEV_ENABLED','STUDIO_SQL_SCRIPT_PREVIEW_DEV_CONNECTION_ID','STUDIO_SQL_SCRIPT_QUERY_TIMEOUT','STUDIO_SQL_SCRIPT_MAX_ROWS'}
+    allowed.update({'STUDIO_FILE_SOURCE_ROOT','STUDIO_TYPESENSE_ALLOWED_NETWORKS','STUDIO_TYPESENSE_HTTP_ALLOWED_ENDPOINTS'})
+    allowed.update({'STUDIO_POSTGRESQL_SCRIPT_DEV_CONNECTION_ID','STUDIO_POSTGRESQL_SCRIPT_DATASET_DEV_ENABLED'})
+    allowed.add('STUDIO_SQL_SCRIPT_ALL_CONNECTIONS_ENABLED')
     return {k:v for k,v in environment.items() if k in allowed or k.startswith('STUDIO_SPARK_')}
 
 
@@ -72,6 +75,20 @@ def committed_outputs(root,run_id,graph):
     if manifest.get('version')!=1 or manifest.get('run_id')!=run_id or not isinstance(manifest.get('outputs'),list) or len(manifest['outputs'])!=len(expected):raise ValueError('BATCH_MANIFEST_INVALID')
     found=set();outputs=[]
     for index,item in enumerate(manifest['outputs']):
+        definition=next((output for output in graph['outputs'] if output['id']==item.get('id')),None)
+        if definition and 'destination' in definition:
+            destination=definition['destination'];metrics=item.get('metrics')
+            if (item.get('kind')!='typesense' or item.get('name')!=definition['name']
+                or item.get('connection_id')!=destination['connection_id'] or item.get('id') in found
+                or not isinstance(metrics,dict) or not isinstance(item.get('schema'),dict)):
+                raise ValueError('BATCH_MANIFEST_INVALID')
+            expected_collection=destination['collection']+('_'+run_id.replace('-','') if destination['mode']=='full_refresh' else '')
+            if item.get('collection')!=expected_collection:raise ValueError('BATCH_MANIFEST_INVALID')
+            if type(metrics.get('records_uncertain',0))is not int or metrics.get('records_uncertain',0)<0:raise ValueError('BATCH_MANIFEST_INVALID')
+            for key in ('records_read','records_transformed','records_written','records_rejected','retries'):
+                if type(metrics.get(key))is not int or metrics[key]<0:raise ValueError('BATCH_MANIFEST_INVALID')
+            if metrics['records_written']+metrics['records_rejected']+metrics.get('records_uncertain',0)!=metrics['records_transformed']:raise ValueError('BATCH_MANIFEST_INVALID')
+            found.add(item['id']);outputs.append(item);continue
         if item.get('id') not in expected or item['id'] in found or item.get('name')!=expected[item['id']] or item.get('path')!='output-'+str(index) or type(item.get('row_count'))is not int or item['row_count']<0 or not isinstance(item.get('schema'),dict) or item['schema'].get('type')!='struct':raise ValueError('BATCH_MANIFEST_INVALID')
         data=directory/item['path']
         if not data.is_dir() or data.is_symlink() or not data.resolve().is_relative_to(root):raise ValueError('BATCH_MANIFEST_INVALID')
@@ -101,6 +118,9 @@ def bind(owner,run_id,graph,heartbeat=None):
         result=_target(user,connection,dataset_id=dataset['dataset_id'])
         if heartbeat:heartbeat()
         return result
+    if os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED','').strip().lower() == 'true':
+        from app.services.studio_row_access_metadata import resolve_row_access
+        return bind_run(owner,run_id,graph,definitions,target,row_access_resolver=resolve_row_access)
     return bind_run(owner,run_id,graph,definitions,target)
 
 
@@ -141,7 +161,7 @@ class Dispatcher:
             phase='RECOVER'
             outputs=committed_outputs(self.root,run_id,graph)
             if outputs is not None:
-                self.store.complete(self.worker_id,run_id,'SUCCEEDED',outputs);return True
+                self.store.complete(self.worker_id,run_id,'FAILED' if any((o.get('metrics',{}).get('records_rejected',0) or o.get('metrics',{}).get('records_uncertain',0) or o.get('metrics',{}).get('finalize_failed',False)) for o in outputs) else 'SUCCEEDED',outputs,error_code='BATCH_DESTINATION_REJECTED' if any((o.get('metrics',{}).get('records_rejected',0) or o.get('metrics',{}).get('records_uncertain',0) or o.get('metrics',{}).get('finalize_failed',False)) for o in outputs) else None);return True
             # An expired driver might still be running. Never rerun the same immutable run ID.
             if job.get('is_recovery'):raise ValueError('BATCH_RECOVERY_REQUIRED')
             phase='BIND_SOURCE'
@@ -153,6 +173,9 @@ class Dispatcher:
                 self.store.complete(self.worker_id,run_id,'CANCELLED');return True
             phase='EXECUTE'
             command,child_env=driver_launch(os.environ) if self.command is None else (self.command,driver_environment(os.environ))
+            if any(source.get('kind')=='file' for source in request.get('sources',[])):
+                from app.services.studio_file_sources import root as file_root
+                child_env['STUDIO_FILE_SOURCE_ROOT']=str(file_root())
             process=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=child_env,start_new_session=True,cwd='/tmp')
             # Drain both streams without retaining logs or credentials, or risking pipe deadlock.
             output=bytearray();overflow=threading.Event()
@@ -197,7 +220,8 @@ class Dispatcher:
             phase='REGISTER_OUTPUT'
             outputs=committed_outputs(self.root,run_id,graph)
             if outputs is None:raise ValueError('BATCH_MANIFEST_MISSING')
-            self.store.complete(self.worker_id,run_id,'SUCCEEDED',outputs)
+            rejected=any((output.get('metrics',{}).get('records_rejected',0) or output.get('metrics',{}).get('records_uncertain',0) or output.get('metrics',{}).get('finalize_failed',False)) for output in outputs)
+            self.store.complete(self.worker_id,run_id,'FAILED' if rejected else 'SUCCEEDED',outputs,error_code='BATCH_DESTINATION_REJECTED' if rejected else None)
         except Exception as exc:
             if process is not None:terminate(process)
             if isinstance(exc,PipelineError) and str(exc)=='PIPELINE_LEASE_LOST':lease=False

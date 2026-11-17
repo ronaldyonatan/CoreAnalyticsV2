@@ -2,6 +2,8 @@ import AppReleaseNotes from './components/AppReleaseNotes';
 import { ComponentStyles } from './design-system/ComponentStyles';
 import React, {
   useCallback,
+  createContext,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -23,13 +25,18 @@ import {
 
 import * as THREE from 'three';
 
+import { orbState, orbLoginPhase } from './theme/orbState';
+import type { OrbState } from './theme/orbState';
 import { useTheme } from './theme/ThemeContext';
 import LoginSpotlightTour, { type LoginTourStepId } from './onboarding/LoginSpotlightTour';
 import ThemeSwitcher from './components/ThemeSwitcher';
+import LanguageSwitcher from './components/LanguageSwitcher';
+import useSpotlightLanguage, { getAppLanguage } from './onboarding/spotlightLanguage';
+import { localizeLoginStatus } from './onboarding/loginStatus';
 import {
-  GLOBAL_VOICE_COMMANDS,
+  containsCoraWakeWord,
+  speechTranscriptAlternatives,
   normalizeVoiceTranscript,
-  resolveVoiceCommand,
 } from './voiceCommand/voiceCommandRegistry';
 
 // Core Analytics brand assets (project-root /img folder)
@@ -44,7 +51,8 @@ interface LoginPortalProps {
   onLoginSuccess?: (
     selectedHealthcareId?: string,
     authenticatedUser?: AuthenticatedUser,
-    requestedRoute?: string
+    requestedRoute?: string,
+    voiceCommand?: { transcript: string; audio: Blob }
   ) => void;
 }
 
@@ -56,6 +64,9 @@ type PortalPhase =
   | 'charging'
   | 'portal'
   | 'flash';
+
+// Login keeps its original timing; the shared Lobby/Data Studio renderer opts in.
+const StudioMotionRate = createContext(1);
 
 interface CoreProps {
   phase: PortalPhase;
@@ -325,6 +336,7 @@ function CyberTunnelBackground({
   phase: PortalPhase;
 }) {
   const login = useTheme().theme.login;
+  const motionRate = useContext(StudioMotionRate);
   const pointsRef = useRef<THREE.Points>(null!);
 
   /*
@@ -369,7 +381,7 @@ function CyberTunnelBackground({
         ? 0.12
         : 0.10;
 
-    pointsRef.current.rotation.z -= delta * speed;
+    pointsRef.current.rotation.z -= delta * speed * motionRate;
   });
 
   return (
@@ -425,6 +437,7 @@ function OrbitalSatellite({
   color: string;
   phase: PortalPhase;
 }) {
+  const motionRate = useContext(StudioMotionRate);
   const ref =
     useRef<THREE.Group>(
       null!
@@ -450,6 +463,7 @@ function OrbitalSatellite({
       const t =
         state.clock
           .elapsedTime *
+          motionRate *
           speed *
           multiplier +
         offset;
@@ -578,6 +592,7 @@ function NeuralCore({
   isListening,
   isSpeaking,
 }: CoreProps) {
+  const motionRate = useContext(StudioMotionRate);
   const shell = useRef<THREE.Mesh>(null!);
   const ring1 = useRef<THREE.Mesh>(null!);
   const ring2 = useRef<THREE.Mesh>(null!);
@@ -599,7 +614,8 @@ function NeuralCore({
     ? COLORS.amber
     : COLORS.cyan;
 
-  useFrame((state, delta) => {
+  useFrame((state, rawDelta) => {
+    const delta = rawDelta * motionRate;
     const multiplier =
       phase === 'portal' ? 4.5 :
       phase === 'charging' ? 2.8 :
@@ -627,7 +643,7 @@ function NeuralCore({
 
     if (reactorRing.current) {
       reactorRing.current.rotation.z -= delta * 0.55 * multiplier;
-      const breathe = 1 + Math.sin(state.clock.elapsedTime * 2.2) * 0.035;
+      const breathe = 1 + Math.sin(state.clock.elapsedTime * motionRate * 2.2) * 0.035;
       reactorRing.current.scale.setScalar(breathe);
     }
 
@@ -641,7 +657,7 @@ function NeuralCore({
       mat.opacity =
         phase === 'portal' ? 0.72 :
         phase === 'charging' ? 0.48 :
-        0.10 + Math.sin(state.clock.elapsedTime * 1.6) * 0.025;
+        0.10 + Math.sin(state.clock.elapsedTime * motionRate * 1.6) * 0.025;
     }
   });
 
@@ -975,6 +991,7 @@ function AuroraNexusParticles({
   color: string;
   active: boolean;
 }) {
+  const motionRate = useContext(StudioMotionRate);
   const pointsRef = useRef<THREE.Points>(null!);
 
   const positions = useMemo(() => {
@@ -994,10 +1011,11 @@ function AuroraNexusParticles({
     return data;
   }, []);
 
-  useFrame((state, delta) => {
+  useFrame((state, rawDelta) => {
+    const delta = rawDelta * motionRate;
     if (!pointsRef.current) return;
 
-    const t = state.clock.elapsedTime;
+    const t = state.clock.elapsedTime * motionRate;
     pointsRef.current.rotation.y += delta * (active ? 0.12 : 0.055);
     pointsRef.current.rotation.z = Math.sin(t * 0.24) * 0.08;
 
@@ -1030,6 +1048,7 @@ function AuroraNexusCore({
   isListening,
   isSpeaking,
 }: CoreProps) {
+  const motionRate = useContext(StudioMotionRate);
   const groupRef = useRef<THREE.Group>(null!);
   const knotARef = useRef<THREE.Mesh>(null!);
   const knotBRef = useRef<THREE.Mesh>(null!);
@@ -1059,8 +1078,9 @@ function AuroraNexusCore({
   const cyan = '#78eaff';
   const violet = '#ad8cff';
 
-  useFrame((state, delta) => {
-    const t = state.clock.elapsedTime;
+  useFrame((state, rawDelta) => {
+    const delta = rawDelta * motionRate;
+    const t = state.clock.elapsedTime * motionRate;
 
     const speed =
       phase === 'portal'
@@ -1298,6 +1318,7 @@ function CoreMotionGroup({
   isSpeaking,
 }: CoreProps) {
   const login = useTheme().theme.login;
+  const motionRate = useContext(StudioMotionRate);
   const groupRef = useRef<THREE.Group>(null!);
   const { viewport } = useThree();
 
@@ -1356,7 +1377,7 @@ function CoreMotionGroup({
         speed={
           phase === 'charging' || phase === 'portal'
             ? 0
-            : 1.2
+            : 1.2 * motionRate
         }
         floatIntensity={
           phase === 'charging' || phase === 'portal'
@@ -1435,8 +1456,10 @@ function CoreScene({
 
 function AuroraSkyCanvas({
   phase,
+  motionRate = 1,
 }: {
   phase: PortalPhase;
+  motionRate?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -1454,6 +1477,7 @@ function AuroraSkyCanvas({
     let width = 0;
     let height = 0;
     let dpr = 1;
+    let lastFrame = -Infinity;
 
     const stars = Array.from(
       { length: 150 },
@@ -1492,7 +1516,7 @@ function AuroraSkyCanvas({
         Math.min(
           window.devicePixelRatio ||
             1,
-          1.5
+          1.25
         );
 
       canvas.width =
@@ -1845,8 +1869,13 @@ function AuroraSkyCanvas({
     const draw = (
       now: number
     ) => {
+      if (now - lastFrame < 1000 / 24) {
+        raf = requestAnimationFrame(draw);
+        return;
+      }
+      lastFrame = now;
       const time =
-        now * 0.001;
+        now * 0.001 * motionRate;
 
       ctx.setTransform(
         dpr,
@@ -2063,7 +2092,7 @@ function AuroraSkyCanvas({
 
       resizeObserver.disconnect();
     };
-  }, [phase]);
+  }, [phase, motionRate]);
 
   return (
     <canvas
@@ -2084,8 +2113,10 @@ function AuroraSkyCanvas({
 
 function SolarisSkyCanvas({
   phase,
+  motionRate = 1,
 }: {
   phase: PortalPhase;
+  motionRate?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -2351,7 +2382,7 @@ function SolarisSkyCanvas({
     };
 
     const draw = (now: number) => {
-      const time = now * 0.001;
+      const time = now * 0.001 * motionRate;
       const activity =
         phase === 'portal'
           ? 1.42
@@ -2423,7 +2454,7 @@ function SolarisSkyCanvas({
       cancelAnimationFrame(raf);
       resizeObserver.disconnect();
     };
-  }, [phase]);
+  }, [phase, motionRate]);
 
   return (
     <canvas
@@ -2793,7 +2824,7 @@ function SolarisHeliosCrownSvg({ phase }: { phase: PortalPhase }) {
    Portal/charging still hands off to the original Three.js scene.
 ========================================================= */
 
-function AuroraOrbSurfaceCanvas() {
+function AuroraOrbSurfaceCanvas({ motionRate = 1 }: { motionRate?: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -2807,6 +2838,7 @@ function AuroraOrbSurfaceCanvas() {
     let width = 0;
     let height = 0;
     let dpr = 1;
+    let lastFrame = -Infinity;
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
@@ -2877,7 +2909,12 @@ function AuroraOrbSurfaceCanvas() {
     };
 
     const draw = (now: number) => {
-      const t = now * 0.001;
+      if (now - lastFrame < 1000 / 24) {
+        raf = requestAnimationFrame(draw);
+        return;
+      }
+      lastFrame = now;
+      const t = now * 0.001 * motionRate;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
@@ -2983,7 +3020,7 @@ function AuroraOrbSurfaceCanvas() {
       cancelAnimationFrame(raf);
       observer.disconnect();
     };
-  }, []);
+  }, [motionRate]);
 
   return (
     <canvas
@@ -2999,11 +3036,13 @@ function AuroraOrbVisual({
   isListening,
   isSpeaking,
   paused = false,
+  motionRate = 1,
 }: {
   phase: PortalPhase;
   isListening: boolean;
   isSpeaking: boolean;
   paused?: boolean;
+  motionRate?: number;
 }) {
   const isVerified =
     phase === 'verified';
@@ -3071,7 +3110,7 @@ function AuroraOrbVisual({
         <div className="aurora-orb-current" />
         <div className="aurora-orb-inner" />
 
-        {!paused && <AuroraOrbSurfaceCanvas />}
+        {!paused && <AuroraOrbSurfaceCanvas motionRate={motionRate} />}
 
         <div className="aurora-orb-shimmer" />
         <div className="aurora-orb-specular" />
@@ -3099,7 +3138,7 @@ function AuroraOrbVisual({
 
 /* =========================================================
    JEC BRAND ORB
-   Dedicated Friday visual for JEC Horizon / JEC Skywave.
+   Dedicated Cora visual for JEC Horizon / JEC Skywave.
    Horizon remains static through the theme's reduced-motion rules;
    Skywave receives slow brand-blue motion from the Design System brand-surfaces module.
 ========================================================= */
@@ -3113,6 +3152,7 @@ function JecBrandOrb({
   isListening: boolean;
   isSpeaking: boolean;
 }) {
+  const { themeId } = useTheme();
   const stateClass =
     phase === 'verified'
       ? 'jec-brand-orb--verified'
@@ -3127,7 +3167,7 @@ function JecBrandOrb({
       : 'jec-brand-orb--idle';
 
   return (
-    <div className={`jec-brand-orb ${stateClass}`} aria-hidden="true">
+    <div className={`jec-brand-orb ${stateClass}`} data-orb-state={themeId === 'lunar-eclipse' ? undefined : orbState(phase, isListening)} aria-hidden="true">
       <div className="jec-brand-orb__halo" />
 
       <div className="jec-brand-orb__orbit jec-brand-orb__orbit--outer">
@@ -3147,7 +3187,7 @@ function JecBrandOrb({
 
         <div className="jec-brand-orb__copy">
           <span>JEC</span>
-          <strong>FRIDAY CORE</strong>
+          <strong>CORA CORE</strong>
         </div>
       </div>
 
@@ -3159,14 +3199,49 @@ function JecBrandOrb({
   );
 }
 
+/** Slow only the shared Studio/Lobby CSS and SVG animation, leaving login timing intact. */
+function useStudioAnimationRate(paused: boolean, motionRate: number) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || motionRate === 1) return;
+    const originalDurations = new Map<Element, string>();
+    const sync = () => {
+      root.getAnimations?.({ subtree: true }).forEach(animation => {
+        if (animation.playbackRate !== motionRate) animation.updatePlaybackRate(motionRate);
+      });
+      root.querySelectorAll('animate, animateMotion, animateTransform').forEach(element => {
+        if (originalDurations.has(element)) return;
+        const duration = element.getAttribute('dur');
+        const match = duration?.match(/^\s*(\d+(?:\.\d+)?)(ms|s)\s*$/);
+        if (!duration || !match) return;
+        originalDurations.set(element, duration);
+        element.setAttribute('dur', `${Number(match[1]) / motionRate}${match[2]}`);
+      });
+    };
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { childList: true, subtree: true });
+    root.addEventListener('animationstart', sync);
+    const frame = requestAnimationFrame(sync);
+    sync();
+    return () => {
+      cancelAnimationFrame(frame); observer.disconnect(); root.removeEventListener('animationstart', sync);
+      root.getAnimations?.({ subtree: true }).forEach(animation => animation.updatePlaybackRate(1));
+      originalDurations.forEach((duration, element) => element.setAttribute('dur', duration));
+    };
+  }, [paused, motionRate]);
+  return rootRef;
+}
+
 /** The idle login atmosphere and core are shared with the Data Studio command center. */
-export function LoginAtmosphere({ paused = false }: { paused?: boolean }) {
+export function LoginAtmosphere({ paused = false, motionRate = 1 }: { paused?: boolean; motionRate?: number }) {
   const login = useTheme().theme.login;
-  return <div className={`studio-login-atmosphere ${login.rootClassName}`} aria-hidden="true">
-    {login.solarAtmosphere && <div className="login-solaris-sky absolute inset-0 z-0 pointer-events-none"><div className="login-solaris-haze" /><div className="login-solaris-sun-disc" />{!paused && <SolarisSkyCanvas phase="idle" />}<div className="login-solaris-orbit login-solaris-orbit--a" /><div className="login-solaris-orbit login-solaris-orbit--b" /><div className="login-solaris-horizon" /></div>}
+  const motionRef = useStudioAnimationRate(paused, motionRate);
+  return <div ref={motionRef} className={`studio-login-atmosphere ${login.rootClassName}`} aria-hidden="true">
+    {login.solarAtmosphere && <div className="login-solaris-sky absolute inset-0 z-0 pointer-events-none"><div className="login-solaris-haze" /><div className="login-solaris-sun-disc" />{!paused && <SolarisSkyCanvas phase="idle" motionRate={motionRate} />}<div className="login-solaris-orbit login-solaris-orbit--a" /><div className="login-solaris-orbit login-solaris-orbit--b" /><div className="login-solaris-horizon" /></div>}
     {login.fieldAtmosphere && <div className={`login-jec-sky absolute inset-0 z-0 pointer-events-none ${login.fieldMotionClassName}`}><div className="login-jec-sky__deep" /><div className="login-jec-sky__mesh" /><div className="login-jec-sky__wave login-jec-sky__wave--a" /><div className="login-jec-sky__wave login-jec-sky__wave--b" /><div className="login-jec-sky__wave login-jec-sky__wave--c" /><div className="login-jec-sky__dots" /></div>}
-    {login.curtainAtmosphere && <div className="login-aurora-sky absolute inset-0 z-0 pointer-events-none">{!paused && <AuroraSkyCanvas phase="idle" />}<div className="login-aurora-mountain login-aurora-mountain--far" /><div className="login-aurora-mountain login-aurora-mountain--near" /><div className="login-aurora-reflection absolute inset-x-0 bottom-0 h-[20%]" /></div>}
-    {login.spaceBackdrop && !paused && <div className="absolute inset-0 z-0 pointer-events-none"><Canvas style={{ pointerEvents: 'none' }} camera={{ position: [0, 1.3, 11], fov: 52 }} dpr={[1, 1.4]} gl={{ antialias: true }}><SpaceScene phase="idle" /></Canvas></div>}
+    {login.curtainAtmosphere && <div className="login-aurora-sky absolute inset-0 z-0 pointer-events-none">{!paused && <AuroraSkyCanvas phase="idle" motionRate={motionRate} />}<div className="login-aurora-mountain login-aurora-mountain--far" /><div className="login-aurora-mountain login-aurora-mountain--near" /><div className="login-aurora-reflection absolute inset-x-0 bottom-0 h-[20%]" /></div>}
+    {login.spaceBackdrop && !paused && <div className="absolute inset-0 z-0 pointer-events-none"><Canvas style={{ pointerEvents: 'none' }} camera={{ position: [0, 1.3, 11], fov: 52 }} dpr={[1, 1.4]} gl={{ antialias: true }}><StudioMotionRate.Provider value={motionRate}><SpaceScene phase="idle" /></StudioMotionRate.Provider></Canvas></div>}
     {login.staticSky && <div className={`login-static-sky ${login.staticSkyClassName}`} />}
     {login.nebula && <div className="absolute inset-0 z-[1] pointer-events-none bg-[radial-gradient(ellipse_at_78%_28%,rgba(0,140,255,.13)_0%,rgba(30,70,180,.045)_24%,transparent_48%),radial-gradient(ellipse_at_24%_72%,rgba(0,110,255,.070)_0%,transparent_38%),radial-gradient(ellipse_at_52%_48%,rgba(18,55,120,.055)_0%,transparent_42%)]" />}
     {login.plasmaRibbons && <SolarisHorizontalRibbonsSvg phase="idle" />}
@@ -3174,14 +3249,17 @@ export function LoginAtmosphere({ paused = false }: { paused?: boolean }) {
   </div>;
 }
 
-export function LoginIdleCore({ paused = false }: { paused?: boolean }) {
+export function LoginIdleCore({ paused = false, motionRate = 1, state = 'idle' }: { paused?: boolean; motionRate?: number; state?: OrbState }) {
+  const phase = orbLoginPhase(state);
+  const listening = state === 'armed';
   const login = useTheme().theme.login;
-  return <div className="studio-login-core" aria-hidden="true">
+  const motionRef = useStudioAnimationRate(paused, motionRate);
+  return <div ref={motionRef} className="studio-login-core" data-orb-state={state} aria-hidden="true">
     {login.stellarCore && <div className="login-solaris-core"><div className="login-solaris-core-rayfield" /><div className="login-solaris-core-aura" /><div className="login-solaris-core-orbit login-solaris-core-orbit--a" /><div className="login-solaris-core-orbit login-solaris-core-orbit--b" /><div className="login-solaris-core-orbit login-solaris-core-orbit--c" /><div className="login-solaris-core-shell"><div className="login-solaris-core-limb" /><div className="login-solaris-core-surface"><div className="login-solaris-core-granulation" /><div className="login-solaris-core-stream login-solaris-core-stream--a" /><div className="login-solaris-core-stream login-solaris-core-stream--b" /><div className="login-solaris-core-stream login-solaris-core-stream--c" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--a" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--b" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--c" /><div className="login-solaris-core-inner" /></div></div><div className="login-solaris-core-spaceAmbientIntensity">SOLARIS CORE</div></div>}
-    {login.nexusOrb && <AuroraOrbVisual phase="idle" isListening={false} isSpeaking={false} paused={paused} />}
-    {login.brandOrb && <JecBrandOrb phase="idle" isListening={false} isSpeaking={false} />}
+    {login.nexusOrb && <AuroraOrbVisual phase={phase} isListening={listening} isSpeaking={false} paused={paused} motionRate={motionRate} />}
+    {login.brandOrb && <JecBrandOrb phase={phase} isListening={listening} isSpeaking={false} />}
     {login.staticCore && <div className="login-static-core"><div className="login-static-core__diamond" /><div className="login-static-core__caption">{login.staticCoreLabel}</div></div>}
-    {login.neuralCore && !paused && <Canvas style={{ pointerEvents: 'none' }} camera={{ position: [0, 0, 6], fov: 42 }} dpr={[1, 1.5]} gl={{ antialias: true, alpha: true }}><CoreScene phase="idle" isListening={false} isSpeaking={false} /></Canvas>}
+    {login.neuralCore && !paused && <Canvas style={{ pointerEvents: 'none' }} camera={{ position: [0, 0, 6], fov: 42 }} dpr={[1, 1.5]} gl={{ antialias: true, alpha: true }}><StudioMotionRate.Provider value={motionRate}><CoreScene phase={phase} isListening={listening} isSpeaking={false} /></StudioMotionRate.Provider></Canvas>}
   </div>;
 }
 
@@ -3193,6 +3271,7 @@ export default function LoginPortal({
   onLoginSuccess,
 }: LoginPortalProps) {
   const login = useTheme().theme.login;
+  const { language } = useSpotlightLanguage();
 
   const authenticatedSessionRef = useRef<AuthenticatedUser | null>(null);
   const rememberAuthenticatedUser = useCallback((
@@ -3312,14 +3391,6 @@ export default function LoginPortal({
   const pendingPostLoginRouteRef =
     useRef<string | null>(null);
 
-  // After a successful biometric login Friday can briefly listen for a second
-  // command before opening the normal dashboard.
-  const postAuthRecognitionRef =
-    useRef<any>(null);
-
-  const postAuthCommandTimerRef =
-    useRef<ReturnType<typeof setTimeout> | null>(null);
-
   const isProcessingRef =
     useRef(false);
 
@@ -3378,18 +3449,10 @@ export default function LoginPortal({
           )
       );
 
-      if (postAuthCommandTimerRef.current) {
-        clearTimeout(postAuthCommandTimerRef.current);
-        postAuthCommandTimerRef.current = null;
-      }
-
       try {
         recognitionRef.current?.abort?.();
       } catch (e) {}
 
-      try {
-        postAuthRecognitionRef.current?.abort?.();
-      } catch (e) {}
     };
   }, []);
 
@@ -3415,7 +3478,7 @@ export default function LoginPortal({
   }, [resendSeconds]);
 
   /* =======================================================
-     TTS - FRIDAY SERVER + BROWSER FALLBACK
+     TTS - CORA SERVER + BROWSER FALLBACK
   ======================================================= */
 
   const speakWithBrowser = useCallback(
@@ -3430,16 +3493,15 @@ export default function LoginPortal({
         window.speechSynthesis.cancel();
 
         const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'id-ID';
+        utterance.lang = getAppLanguage() === 'id' ? 'id-ID' : 'en-US';
         utterance.rate = 0.92;
         utterance.pitch = 0.92;
         utterance.volume = 1;
 
         const voices = window.speechSynthesis.getVoices();
         const preferred =
-          voices.find((v) => /^id/i.test(v.lang) && /female|woman|damayanti|siti|gadis|indonesia|google bahasa indonesia/i.test(v.name)) ||
-          voices.find((v) => /^id/i.test(v.lang)) ||
-          voices.find((v) => /^ms/i.test(v.lang));
+          voices.find((v) => v.lang.toLowerCase() === utterance.lang.toLowerCase() && /female|woman|damayanti|siti|gadis|jenny/i.test(v.name)) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith(utterance.lang.slice(0, 2).toLowerCase()));
 
         if (preferred) utterance.voice = preferred;
 
@@ -3495,13 +3557,13 @@ export default function LoginPortal({
         const response = await fetch(`${VOICE_API_BASE}/tts`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({ text, language: getAppLanguage() }),
         });
 
-        if (!response.ok) throw new Error('Friday TTS unavailable');
+        if (!response.ok) throw new Error('Cora TTS unavailable');
 
         const blob = await response.blob();
-        if (!blob.size) throw new Error('Friday TTS returned empty audio');
+        if (!blob.size) throw new Error('Cora TTS returned empty audio');
 
         serverAudioUrl = URL.createObjectURL(blob);
         const audio = new Audio(serverAudioUrl);
@@ -3523,50 +3585,8 @@ export default function LoginPortal({
     [speakWithBrowser]
   );
 
-  const resolveRequestedPostLoginRoute =
-    useCallback((transcript: string): string | null => {
-      const normalized = normalizeVoiceTranscript(transcript);
-      if (!normalized) return null;
-
-      const command = resolveVoiceCommand(
-        normalized,
-        GLOBAL_VOICE_COMMANDS
-      );
-
-      if (command?.id === 'nav_executive_briefing') {
-        return 'executive_briefing';
-      }
-
-      // Login speech recognition often writes "JEC" differently or splits
-      // the sentence after the wake phrase. Keep this intent deliberately
-      // tolerant, but still require JEC + an information/condition question.
-      const compact = normalized.replace(/\s+/g, '');
-      const mentionsJec =
-        normalized.includes('jec') ||
-        normalized.includes('j e c') ||
-        compact.includes('jec');
-
-      const asksAboutCondition = [
-        'bagaimana',
-        'kabar',
-        'kondisi',
-        'keadaan',
-        'performa',
-        'performance',
-        'keuangan',
-        'info',
-        'informasi',
-        'analisa',
-        'analisis',
-        'briefing',
-        'hari ini',
-        'saat ini',
-      ].some((phrase) => normalized.includes(phrase));
-
-      return mentionsJec && asksAboutCondition
-        ? 'executive_briefing'
-        : null;
-    }, []);
+  // Special archives are opened only after login through CORA's wake flow.
+  const resolveRequestedPostLoginRoute = useCallback((_transcript: string): string | null => null, []);
 
   const authenticatedSessionCanAccess =
     useCallback((routeKey: string): boolean => {
@@ -3584,7 +3604,7 @@ export default function LoginPortal({
   const getGreeting =
     useCallback(
       (name: string) => {
-        return `Hai ${name}, apa yang bisa saya bantu?`;
+        return getAppLanguage() === 'id' ? `Hai ${name}, apa yang bisa saya bantu?` : `Hello ${name}, how can I help you?`;
       },
       []
     );
@@ -3597,7 +3617,8 @@ export default function LoginPortal({
     useCallback(
       (
         userName: string,
-        requestedRoute?: string | null
+        requestedRoute?: string | null,
+        voiceCommand?: { transcript: string; audio: Blob }
       ) => {
         if (
           transitionStartedRef.current
@@ -3688,7 +3709,8 @@ export default function LoginPortal({
               onLoginSuccess?.(
                 '',
                 authenticatedSessionRef.current ?? undefined,
-                requestedRoute || undefined
+                requestedRoute || undefined,
+                voiceCommand
               );
             },
             2700
@@ -3704,114 +3726,6 @@ export default function LoginPortal({
       [onLoginSuccess]
     );
 
-  const startPostAuthCommandListener =
-    useCallback(
-      (userName: string) => {
-        const SpeechRecognition =
-          (window as any).SpeechRecognition ||
-          (window as any).webkitSpeechRecognition;
-
-        if (!SpeechRecognition) {
-          beginPortalTransition(userName);
-          return;
-        }
-
-        let finished = false;
-        const rec = new SpeechRecognition();
-        postAuthRecognitionRef.current = rec;
-
-        rec.lang = 'id-ID';
-        // One utterance = one final command. Chrome can keep a continuous
-        // recognition session alive indefinitely after the microphone opens,
-        // which leaves the login portal stuck on LISTENING.
-        rec.interimResults = false;
-        rec.continuous = false;
-
-        const finish = (
-          requestedRoute?: string | null,
-          fallbackMessage?: string
-        ) => {
-          if (finished) return;
-          finished = true;
-
-          if (postAuthCommandTimerRef.current) {
-            clearTimeout(postAuthCommandTimerRef.current);
-            postAuthCommandTimerRef.current = null;
-          }
-
-          try { rec.abort(); } catch (e) {}
-          setIsListening(false);
-
-          if (
-            requestedRoute &&
-            authenticatedSessionCanAccess(requestedRoute)
-          ) {
-            pendingPostLoginRouteRef.current = requestedRoute;
-            setStatusMessage(
-              requestedRoute === 'executive_briefing'
-                ? 'Baik. Saya buka Executive Briefing JEC.'
-                : 'Baik. Saya buka dashboard yang diminta.'
-            );
-            beginPortalTransition(userName, requestedRoute);
-            return;
-          }
-
-          pendingPostLoginRouteRef.current = null;
-          setStatusMessage(
-            fallbackMessage ||
-              'Tidak ada perintah lanjutan. Membuka dashboard utama.'
-          );
-          beginPortalTransition(userName);
-        };
-
-        rec.onresult = (event: any) => {
-          const transcript = Array.from(event.results || [])
-            .map((result: any) => String(result?.[0]?.transcript || ''))
-            .join(' ');
-
-          const requestedRoute =
-            resolveRequestedPostLoginRoute(transcript);
-
-          if (requestedRoute) {
-            finish(requestedRoute);
-          }
-        };
-
-        rec.onerror = () => {
-          finish(null, 'Pengenalan suara berhenti. Membuka dashboard utama.');
-        };
-
-        rec.onend = () => {
-          if (!finished) finish();
-        };
-
-        setVoiceSessionActive(true);
-        setIsListening(true);
-        setPhase('verified');
-        setStatusMessage(
-          'Saya mendengarkan. Contoh: "Bagaimana kabar JEC hari ini?"'
-        );
-
-        SciFiAudio.playBeep(920, 'sine', 0.08, 0.03);
-
-        postAuthCommandTimerRef.current = setTimeout(
-          () => finish(),
-          7000
-        );
-
-        try {
-          rec.start();
-        } catch (e) {
-          finish();
-        }
-      },
-      [
-        authenticatedSessionCanAccess,
-        beginPortalTransition,
-        resolveRequestedPostLoginRoute,
-      ]
-    );
-
   /* =======================================================
      SUCCESS SEQUENCE
   ======================================================= */
@@ -3821,7 +3735,8 @@ export default function LoginPortal({
       (
         userName: string,
         waitForGreeting = true,
-        allowPostAuthVoiceCommand = false
+        allowPostAuthVoiceCommand = false,
+        voiceCommand?: { transcript: string; audio: Blob }
       ) => {
         setAuthenticatedUser(
           userName
@@ -3842,8 +3757,8 @@ export default function LoginPortal({
 
         /*
           Voice biometric login can keep one intent from the wake phrase,
-          e.g. "Hey Friday, bagaimana kabar JEC hari ini?". If no intent was
-          spoken yet, Friday opens a short follow-up listening window.
+          e.g. "Hey Cora, bagaimana kabar JEC hari ini?". If no intent was
+          spoken yet, open the lobby after biometric verification.
         */
         if (allowPostAuthVoiceCommand) {
           const pendingRoute = pendingPostLoginRouteRef.current;
@@ -3852,10 +3767,9 @@ export default function LoginPortal({
             pendingRoute &&
             authenticatedSessionCanAccess(pendingRoute)
           ) {
-            const routeGreeting =
-              pendingRoute === 'executive_briefing'
-                ? `Hai ${userName}. Saya tampilkan kondisi JEC hari ini.`
-                : `Hai ${userName}. Saya buka dashboard yang Anda minta.`;
+            const routeGreeting = getAppLanguage() === 'id'
+              ? (pendingRoute === 'executive_briefing' ? `Hai ${userName}. Saya tampilkan kondisi JEC hari ini.` : `Hai ${userName}. Saya buka dashboard yang Anda minta.`)
+              : (pendingRoute === 'executive_briefing' ? `Hello ${userName}. I will show today's JEC briefing.` : `Hello ${userName}. I will open the requested dashboard.`);
 
             setStatusMessage(routeGreeting);
 
@@ -3868,14 +3782,7 @@ export default function LoginPortal({
 
           pendingPostLoginRouteRef.current = null;
 
-          const commandPrompt =
-            `Hai ${userName}, apa yang bisa saya bantu?`;
-
-          setStatusMessage(commandPrompt);
-
-          speakText(commandPrompt, () => {
-            startPostAuthCommandListener(userName);
-          });
+          beginPortalTransition(userName, null, voiceCommand);
 
           return;
         }
@@ -3925,7 +3832,6 @@ export default function LoginPortal({
         beginPortalTransition,
         getGreeting,
         speakText,
-        startPostAuthCommandListener,
       ]
     );
 
@@ -4014,6 +3920,26 @@ export default function LoginPortal({
           const audioChunks:
             BlobPart[] = [];
 
+          // Transcribe the same post-wake utterance used for voice login.
+          // Never navigate on this text until biometric login succeeds.
+          let commandTranscript = '';
+          const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+          const commandRecognition = SpeechRecognition ? new SpeechRecognition() : null;
+          let finishRecognition: (() => void) | undefined;
+          const recognitionEnded = new Promise<void>(resolve => { finishRecognition = resolve; });
+          if (commandRecognition) {
+            commandRecognition.lang = getAppLanguage() === 'id' ? 'id-ID' : 'en-US';
+            commandRecognition.continuous = true;
+            commandRecognition.interimResults = false;
+            commandRecognition.onresult = (event: any) => {
+              commandTranscript = Array.from(event.results || [])
+                .map((result: any) => String(result?.[0]?.transcript || '')).join(' ').trim();
+            };
+            commandRecognition.onerror = () => finishRecognition?.();
+            commandRecognition.onend = () => finishRecognition?.();
+            try { commandRecognition.start(); } catch { finishRecognition?.(); }
+          } else finishRecognition?.();
+
           mediaRecorder.ondataavailable =
             (event) => {
               if (
@@ -4028,6 +3954,7 @@ export default function LoginPortal({
 
           mediaRecorder.onerror =
             () => {
+              try { commandRecognition?.abort(); } catch {}
               stream
                 .getTracks()
                 .forEach(
@@ -4055,6 +3982,8 @@ export default function LoginPortal({
 
           mediaRecorder.onstop =
             async () => {
+              try { commandRecognition?.stop(); } catch {}
+              await Promise.race([recognitionEnded, new Promise<void>(resolve => setTimeout(resolve, 800))]);
               stream
                 .getTracks()
                 .forEach(
@@ -4178,7 +4107,8 @@ export default function LoginPortal({
                       identity.username ||
                       'User',
                     true,
-                    true
+                    true,
+                    commandTranscript ? { transcript: commandTranscript, audio: audioBlob } : undefined
                   );
 
                   return;
@@ -4203,7 +4133,7 @@ export default function LoginPortal({
                   SciFiAudio.failure();
 
                   speakText(
-                    'Identitas suara belum dapat dipastikan. Silakan coba lagi.'
+                    getAppLanguage() === 'id' ? 'Identitas suara belum dapat dipastikan. Silakan coba lagi.' : 'Your voice identity could not be confirmed. Please try again.'
                   );
 
                   return;
@@ -4221,7 +4151,7 @@ export default function LoginPortal({
                   SciFiAudio.failure();
 
                   speakText(
-                    'Kualitas suara kurang baik. Silakan coba lagi.'
+                    getAppLanguage() === 'id' ? 'Kualitas suara kurang baik. Silakan coba lagi.' : 'The audio quality was insufficient. Please try again.'
                   );
 
                   return;
@@ -4232,13 +4162,13 @@ export default function LoginPortal({
                   'UNKNOWN'
                 ) {
                   setStatusMessage(
-                    'Suara belum dikenali.'
+                    getAppLanguage() === 'id' ? 'Suara belum dikenali.' : 'Your voice was not recognized.'
                   );
 
                   SciFiAudio.failure();
 
                   speakText(
-                    'Suara belum dikenali.'
+                    getAppLanguage() === 'id' ? 'Suara belum dikenali.' : 'Your voice was not recognized.'
                   );
 
                   return;
@@ -4370,12 +4300,15 @@ export default function LoginPortal({
 
       const rec = new SpeechRecognition();
       recognitionRef.current = rec;
+      // The wake phrase has the same pronunciation in both UI languages.
+      // Use the verified recognizer for it; post-login commands use the selected language.
       rec.lang = 'id-ID';
       // Stabil di Chrome: tunggu satu kalimat final lalu tutup recognition.
       // Ini tetap menerima kalimat penuh seperti
-      // "Hey Friday bagaimana kondisi JEC hari ini".
+      // "Hey Cora bagaimana kondisi JEC hari ini".
       rec.interimResults = false;
       rec.continuous = false;
+      rec.maxAlternatives = 5;
 
       let finished = false;
       let receivedResult = false;
@@ -4385,6 +4318,18 @@ export default function LoginPortal({
         if (!watchdogTimer) return;
         clearTimeout(watchdogTimer);
         watchdogTimer = null;
+      };
+
+      const armWatchdog = () => {
+        clearWatchdog();
+        watchdogTimer = setTimeout(() => {
+          if (finished) return;
+          finished = true;
+          try { rec.abort(); } catch (e) {}
+          setIsListening(false);
+          setPhase('idle');
+          setStatusMessage(getAppLanguage() === 'id' ? 'Waktu mendengarkan selesai. Silakan coba lagi.' : 'Listening timed out. Please try again.');
+        }, 8000);
       };
 
       const finishToBiometric = (requestedRoute?: string | null) => {
@@ -4398,7 +4343,7 @@ export default function LoginPortal({
 
         try { rec.abort(); } catch (e) {}
         setIsListening(false);
-        setStatusMessage('Friday aktif. Memulai verifikasi suara...');
+        setStatusMessage(getAppLanguage() === 'id' ? 'Cora aktif. Memulai verifikasi suara...' : 'Cora is active. Starting voice verification...');
         SciFiAudio.playBeep(1080, 'sine', 0.10, 0.035);
         triggerVoiceBiometricAuthentication();
       };
@@ -4407,7 +4352,7 @@ export default function LoginPortal({
       setIsListening(true);
       setPhase('listening');
       setStatusMessage(
-        'Saya mendengarkan. Ucapkan "Hey Friday" atau langsung tanyakan kondisi JEC.'
+        getAppLanguage() === 'id' ? 'Saya mendengarkan. Ucapkan "Hey Cora".' : 'Listening. Say "Hey Cora".'
       );
       SciFiAudio.playBeep(880, 'sine', 0.08, 0.035);
 
@@ -4415,11 +4360,11 @@ export default function LoginPortal({
         receivedResult = true;
         clearWatchdog();
 
-        const transcript = Array.from(event.results || [])
-          .map((result: any) => String(result?.[0]?.transcript || ''))
-          .join(' ');
+        const alternatives = speechTranscriptAlternatives(event.results || []);
+        const transcript = alternatives.find(containsCoraWakeWord) || alternatives[0] || '';
         const normalized = normalizeVoiceTranscript(transcript);
-        const requestedRoute = resolveRequestedPostLoginRoute(normalized);
+        const requestedRoute = resolveRequestedPostLoginRoute(normalized) ||
+          alternatives.map(resolveRequestedPostLoginRoute).find(Boolean);
 
         console.info('[CoreAnalytics Login Voice] perintah:', normalized);
 
@@ -4431,9 +4376,7 @@ export default function LoginPortal({
         }
 
         const hasWakePhrase =
-          normalized.includes('friday') ||
-          normalized.includes('hey friday') ||
-          normalized.includes('hei friday') ||
+          containsCoraWakeWord(normalized) ||
           normalized.includes('login');
 
         if (hasWakePhrase) {
@@ -4444,7 +4387,7 @@ export default function LoginPortal({
         finished = true;
         setIsListening(false);
         setPhase('idle');
-        setStatusMessage('Saya belum mendengar kata panggil Friday. Silakan coba lagi.');
+        setStatusMessage(getAppLanguage() === 'id' ? 'Saya belum mendengar kata panggil Cora. Silakan coba lagi.' : 'I did not hear Cora. Please try again.');
       };
 
       rec.onerror = (event: any) => {
@@ -4455,8 +4398,8 @@ export default function LoginPortal({
         setPhase('idle');
         setStatusMessage(
           event?.error === 'no-speech'
-            ? 'Tidak ada suara yang terdeteksi. Silakan coba lagi.'
-            : 'Pengenalan suara berhenti. Silakan coba lagi.'
+            ? (getAppLanguage() === 'id' ? 'Tidak ada suara yang terdeteksi. Silakan coba lagi.' : 'No speech detected. Please try again.')
+            : (getAppLanguage() === 'id' ? 'Pengenalan suara berhenti. Silakan coba lagi.' : 'Voice recognition stopped. Please try again.')
         );
       };
 
@@ -4466,18 +4409,11 @@ export default function LoginPortal({
         finished = true;
         setIsListening(false);
         setPhase('idle');
-        setStatusMessage('Tidak ada perintah suara yang terdeteksi. Silakan coba lagi.');
+        setStatusMessage(getAppLanguage() === 'id' ? 'Tidak ada perintah suara yang terdeteksi. Silakan coba lagi.' : 'No voice command was detected. Please try again.');
       };
 
       // Safety net: tidak boleh ada state LISTENING tanpa batas.
-      watchdogTimer = setTimeout(() => {
-        if (finished) return;
-        try { rec.abort(); } catch (e) {}
-        finished = true;
-        setIsListening(false);
-        setPhase('idle');
-        setStatusMessage('Waktu mendengarkan selesai. Silakan coba lagi.');
-      }, 8000);
+      armWatchdog();
 
       try {
         rec.start();
@@ -4504,9 +4440,7 @@ export default function LoginPortal({
       }
 
       const hasWakePhrase =
-        normalized.includes('friday') ||
-        normalized.includes('hey friday') ||
-        normalized.includes('hei friday') ||
+        containsCoraWakeWord(normalized) ||
         normalized.includes('login');
 
       if (
@@ -4941,7 +4875,11 @@ export default function LoginPortal({
     voiceSessionActive &&
     (isListening || isAuthenticating || isVerified);
 
-  const coreStatus =
+  const coreStatus = language === 'en' ? (
+    phase === 'portal' ? 'OPENING PORTAL' : phase === 'charging' ? 'PREPARING PORTAL' :
+    isVerified ? 'IDENTITY VERIFIED' : isAuthenticating ? 'BIOMETRIC ANALYSIS' :
+    isListening ? 'LISTENING' : isSpeaking ? 'CORA ACTIVE' : 'PORTAL READY'
+  ) :
     phase === 'portal'
       ? 'MEMBUKA PORTAL'
       : phase ===
@@ -4954,7 +4892,7 @@ export default function LoginPortal({
       : isListening
       ? 'MENDENGARKAN SUARA'
       : isSpeaking
-      ? 'FRIDAY AKTIF'
+      ? 'CORA AKTIF'
       : 'PORTAL SIAP';
 
   /* =======================================================
@@ -4963,6 +4901,7 @@ export default function LoginPortal({
 
   return (
     <div
+      data-orb-state={orbState(phase, isListening)}
       className={`login-portal-root login-phase-${phase} ${mobileVoiceFocus ? 'login-mobile-voice-focus' : ''} fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden font-mono text-sky-100 select-none ${
         login.rootClassName
       }`}
@@ -5177,6 +5116,7 @@ export default function LoginPortal({
         </div>
 
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
+          <LanguageSwitcher />
           <div
             data-tour="login-theme-chooser"
             className="login-theme-chooser ds-login-top-control flex items-center gap-2 rounded-lg border p-1.5 transition-all duration-300"
@@ -5307,7 +5247,7 @@ export default function LoginPortal({
                       : 'border-sky-400/30 text-sky-400'
                   }`}
                 >
-                  {isVerified ? 'VERIFIED' : isAuthenticating ? 'SCANNING' : 'READY'}
+                  {isVerified ? (language === 'id' ? 'TERVERIFIKASI' : 'VERIFIED') : isAuthenticating ? (language === 'id' ? 'MEMINDAI' : 'SCANNING') : (language === 'id' ? 'SIAP' : 'READY')}
                 </div>
               </div>
 
@@ -5322,7 +5262,7 @@ export default function LoginPortal({
                     onClick={() => {
                       if (isAuthenticating || isVerified) return;
                       setLoginMode('voice');
-                      setStatusMessage('Login suara siap digunakan.');
+                      setStatusMessage(language === 'id' ? 'Login suara siap digunakan.' : 'Voice login is ready.');
                     }}
                     disabled={isAuthenticating || isVerified}
                     className={`h-8 rounded-md text-[11px] font-black tracking-[0.16em] transition-all ${
@@ -5331,7 +5271,7 @@ export default function LoginPortal({
                         : 'border border-transparent text-slate-600 hover:text-sky-300'
                     }`}
                   >
-                    ◉ VOICE ACCESS
+                    ◉ {language === 'id' ? 'AKSES SUARA' : 'VOICE ACCESS'}
                   </button>
 
                   <button
@@ -5340,7 +5280,7 @@ export default function LoginPortal({
                       if (isAuthenticating || isVerified) return;
                       setLoginMode('manual');
                       setManualPanel('login');
-                      setStatusMessage('Login manual siap digunakan.');
+                      setStatusMessage(language === 'id' ? 'Login manual siap digunakan.' : 'Manual login is ready.');
                     }}
                     disabled={isAuthenticating || isVerified}
                     className={`h-8 rounded-md text-[11px] font-black tracking-[0.16em] transition-all ${
@@ -5349,7 +5289,7 @@ export default function LoginPortal({
                         : 'border border-transparent text-slate-600 hover:text-sky-300'
                     }`}
                   >
-                    ⌨ MANUAL ACCESS
+                    ⌨ {language === 'id' ? 'AKSES MANUAL' : 'MANUAL ACCESS'}
                   </button>
                 </div>
               </div>
@@ -5360,11 +5300,11 @@ export default function LoginPortal({
                   <div className="mt-3 px-2">
                     <div className="mb-1.5 flex items-center justify-between">
                       <span className="text-[11px] font-bold tracking-[0.18em] text-sky-500/80">
-                        IDENTITAS SUARA
+                        {language === 'id' ? 'IDENTITAS SUARA' : 'VOICE IDENTITY'}
                       </span>
 
                       <span className="text-[10px] tracking-[0.18em] text-emerald-500/65">
-                        PROFIL CORE
+                        {language === 'id' ? 'PROFIL CORE' : 'CORE PROFILE'}
                       </span>
                     </div>
 
@@ -5373,11 +5313,11 @@ export default function LoginPortal({
 
                       <div className="min-w-0 flex-1 py-2">
                         <div className="truncate text-[11px] font-black tracking-[0.14em] text-sky-200">
-                          DIREKTORI BIOMETRIK COREANALYTICS
+                          {language === 'id' ? 'DIREKTORI BIOMETRIK COREANALYTICS' : 'COREANALYTICS BIOMETRIC DIRECTORY'}
                         </div>
 
                         <div className="mt-0.5 truncate text-[10px] tracking-[0.13em] text-slate-600">
-                          PROFIL AKTIF // PENCOCOKAN SUARA
+                          {language === 'id' ? 'PROFIL AKTIF // PENCOCOKAN SUARA' : 'ACTIVE PROFILE // VOICE MATCHING'}
                         </div>
                       </div>
 
@@ -5439,19 +5379,19 @@ export default function LoginPortal({
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-[12px] font-black tracking-[0.17em] text-sky-100">
                             {isVerified
-                              ? 'AKSES TERVERIFIKASI'
+                              ? (language === 'id' ? 'AKSES TERVERIFIKASI' : 'ACCESS VERIFIED')
                               : isAuthenticating
-                              ? 'MENGANALISIS SUARA'
+                              ? (language === 'id' ? 'MENGANALISIS SUARA' : 'ANALYZING VOICE')
                               : isListening
-                              ? 'MENDENGARKAN FRIDAY'
-                              : 'AUTENTIKASI SUARA'}
+                              ? (language === 'id' ? 'MENDENGARKAN CORA' : 'CORA IS LISTENING')
+                              : (language === 'id' ? 'AUTENTIKASI SUARA' : 'VOICE AUTHENTICATION')}
                           </div>
                           <div className="mt-0.5 truncate text-[10px] tracking-[0.14em] text-slate-600">
                             {isListening
-                              ? 'UCAPKAN "HEY FRIDAY"'
+                              ? (language === 'id' ? 'UCAPKAN "HEY CORA"' : 'SAY "HEY CORA"')
                               : isAuthenticating
-                              ? 'PENCOCOKAN BIOMETRIK'
-                              : 'AKTIFKAN PORTAL AMAN'}
+                              ? (language === 'id' ? 'PENCOCOKAN BIOMETRIK' : 'BIOMETRIC MATCHING')
+                              : (language === 'id' ? 'AKTIFKAN PORTAL AMAN' : 'ACTIVATE SECURE PORTAL')}
                           </div>
                         </div>
 
@@ -5820,10 +5760,10 @@ export default function LoginPortal({
                 />
                 <div className="min-w-0 flex-1">
                   <div className="text-[10px] font-bold tracking-[0.19em] text-slate-600">
-                    FRIDAY // SYSTEM STATUS
+                    CORA // SYSTEM STATUS
                   </div>
                   <div className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-sky-100/85">
-                    {statusMessage}
+                    {localizeLoginStatus(statusMessage, language)}
                   </div>
                 </div>
               </div>
@@ -5994,7 +5934,7 @@ export default function LoginPortal({
           )}
 
           {/* JEC BRAND ORB
-              Both JEC themes use the same Friday identity.
+              Both JEC themes use the same Cora identity.
               Horizon is static; Skywave animates through theme CSS. */}
           {login.brandOrb && (
             <div

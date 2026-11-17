@@ -38,6 +38,15 @@ class BatchBindingsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'BATCH_UNSUPPORTED_COMPONENT'):batch.bind_run('user',str(uuid.uuid4()),request,{},resolver)
         resolver.assert_not_called()
 
+    def test_protected_pipeline_source_is_blocked_before_resolving_secret(self):
+        request=graph();identifier=request['sources'][0]['dataset_id']
+        metadata={identifier:{'access_mode':'DIRECT','connection_id':'connection','source_schema':'dbo','source_name':'Sales'}}
+        credentials=Mock(); policy=Mock(return_value=SimpleNamespace(protected=True))
+        with self.assertRaisesRegex(ValueError,'BATCH_ROW_ACCESS_LINEAGE_UNSUPPORTED'):
+            batch.bind_run('user',str(uuid.uuid4()),request,metadata,credentials,row_access_resolver=policy)
+        policy.assert_called_once_with('user',identifier)
+        credentials.assert_not_called()
+
     def test_bound_sources_use_policy_pinned_ip_and_do_not_modify_saved_graph(self):
         request=graph();identifier=request['sources'][0]['dataset_id'];metadata={identifier:{'access_mode':'DIRECT','connection_id':'connection','source_schema':'dbo','source_name':'Sales'}}
         target=SqlServerTarget('approved.internal',1433,'Analytics','reader','synthetic-password')

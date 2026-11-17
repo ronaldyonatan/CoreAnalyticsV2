@@ -7,6 +7,8 @@ import { useTheme } from '../theme/ThemeContext';
 interface ThemeSwitcherProps {
   compact?: boolean;
   align?: 'left' | 'right';
+  label?: string;
+  menuZIndex?: number;
 }
 
 const IMMERSIVE_THEMES = CORE_THEME_LIST
@@ -19,6 +21,8 @@ const STATIC_THEMES = CORE_THEME_LIST
 export default function ThemeSwitcher({
   compact = false,
   align = 'left',
+  label,
+  menuZIndex,
 }: ThemeSwitcherProps) {
   const { themeId, setTheme } = useTheme();
   const [open, setOpen] = useState(false);
@@ -250,7 +254,7 @@ export default function ThemeSwitcher({
         className="core-control ds-theme-trigger flex w-full items-center justify-center gap-2 rounded-md border p-1.5 text-xs font-bold"
         aria-expanded={open}
       >
-        <span className="text-sm">{activeTheme.icon}</span>
+        <span className="text-sm">{activeTheme.icon}</span>{label && <span>{label}</span>}
       </button>
 
       {open && position && createPortal(
@@ -260,7 +264,7 @@ export default function ThemeSwitcher({
           role="menu"
           aria-label="Application themes"
           onKeyDown={navigateMenu}
-          style={position}
+          style={{ ...position, zIndex: menuZIndex }}
           className="ds-theme-menu rounded-lg border"
         >
           <div className="ds-theme-menu-heading border-b px-3 py-2 text-[9px] font-black uppercase tracking-[0.18em]">

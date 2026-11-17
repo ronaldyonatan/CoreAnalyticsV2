@@ -24,7 +24,7 @@ const X_GAP = 248;
 const Y_GAP = 104;
 const START_X = 42;
 const START_Y = 85;
-const sourceNode = (label: string) => label === 'Input Dataset' || label === 'Fixed Input';
+const sourceNode = (label: string) => label === 'Input Dataset' || label === 'Input File' || label === 'Fixed Input';
 const outputNode = (label: string) => label === 'Output Dataset';
 
 function makeGraph(doc: PipelineDocument, outputs: Output[], catalog: CatalogDataset[], expanded: boolean, pipelineName: string) {
@@ -45,7 +45,7 @@ function makeGraph(doc: PipelineDocument, outputs: Output[], catalog: CatalogDat
   inputs.forEach((n,i) => {
     const datasetId = typeof n.data.datasetId === 'string' ? n.data.datasetId : undefined;
     const source = datasetId ? lookup.get(datasetId.toLowerCase()) : undefined;
-    add('source',n.id,source?.dataset_name || (n.data.label === 'Fixed Input' ? 'Fixed Input' : 'Input Dataset'),source ? `${source.access_mode} · ${source.connection_name}` : datasetId ? `Dataset ${datasetId.slice(0,8)}…` : 'Input pipeline',0,offset(inputCount,i),{datasetId});
+    add('source',n.id,source?.dataset_name || (n.data.label === 'Input File' ? n.data.fileSource?.name || 'Input File' : n.data.label === 'Fixed Input' ? 'Fixed Input' : 'Input Dataset'),source ? `${source.access_mode} · ${source.connection_name}` : datasetId ? `Dataset ${datasetId.slice(0,8)}…` : 'Input pipeline',0,offset(inputCount,i),{datasetId});
   });
   const pipelineId = '__current_pipeline__';
   const processColumn = expanded ? 1 : 1;
@@ -73,7 +73,7 @@ function makeGraph(doc: PipelineDocument, outputs: Output[], catalog: CatalogDat
   const outputCol=Math.max(2,transformCols);
   ends.forEach((n,i)=>{
     const output=outputs.find(o=>o.output_node_id===n.id);
-    add('output',n.id,String(n.data.outputName||output?.output_name||'Output Dataset'),output?`${output.row_count.toLocaleString('id-ID')} baris · Parquet`:'Output belum terdaftar',outputCol,offset(outputCount,i),{outputId:output?.output_version_id,rowCount:output?.row_count});
+    add('output',n.id,String(n.data.outputName||output?.output_name||'Output Dataset'),n.data.destination ? `Typesense · ${n.data.destination.collection}` : output?`${output.row_count.toLocaleString('id-ID')} baris · Parquet`:'Output belum terdaftar',outputCol,offset(outputCount,i),{outputId:output?.output_version_id,rowCount:output?.row_count});
   });
   // Cross-pipeline / chart dependencies are not exposed by the current metadata API.
   // An empty downstream lane is explicit, not a fabricated linked node.

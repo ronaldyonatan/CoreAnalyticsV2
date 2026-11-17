@@ -10,8 +10,8 @@ x-parquet: &parquet
 x-spark: &spark
   image: ${CORE_STUDIO_SPARK_IMAGE:-coreanalytics-studio-spark:3.5.8}
   build:
-    context: ./data-studio-worker
-    dockerfile: Dockerfile.batch
+    context: .
+    dockerfile: data-studio-worker/Dockerfile.batch
   restart: unless-stopped
   init: true
   security_opt: [no-new-privileges:true]

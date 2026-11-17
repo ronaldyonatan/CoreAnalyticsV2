@@ -17,6 +17,9 @@ def _connector_for_target(target):
     # The decrypted target carries its connector identity; do not trust dataset rows
     # to always contain connector_type (legacy SQL Server metadata may omit it).
     from app.connectors.postgresql_adapter import PostgreSQLTarget
+    from app.connectors.typesense_adapter import TypesenseTarget
+    if isinstance(target, TypesenseTarget):
+        return _connector('typesense')
     return _connector('postgresql' if isinstance(target, PostgreSQLTarget) else 'sqlserver')
 
 def list_sqlserver_objects(target, query='', offset=0, limit=50):
@@ -25,11 +28,23 @@ def list_sqlserver_objects(target, query='', offset=0, limit=50):
 def sqlserver_object_exists(target, source):
     return _connector_for_target(target).object_exists(target, source)
 
-def preview_sqlserver_object(target, source, page=1, filters=None, sort=None):
-    return _connector_for_target(target).preview(target, source, page, filters, sort)
+def preview_sqlserver_object(target, source, page=1, filters=None, sort=None, *, row_access=None):
+    connector=_connector_for_target(target)
+    if row_access is None: return connector.preview(target, source, page, filters, sort)
+    return connector.preview(target, source, page, filters, sort, row_access=row_access)
 
-def dataset_filter_values(target, source, column, search, offset, filters):
-    return _connector_for_target(target).filter_values(target, source, column, search, offset, filters)
+def dataset_filter_values(target, source, column, search, offset, filters, *, row_access=None):
+    connector=_connector_for_target(target)
+    if row_access is None: return connector.filter_values(target, source, column, search, offset, filters)
+    return connector.filter_values(target, source, column, search, offset, filters, row_access=row_access)
+
+def _row_access(user, dataset_id):
+    from app.services.studio_row_access_metadata import resolve_for_request
+    return resolve_for_request(user, str(dataset_id))
+
+def _verify_row_access(user, dataset_id, restriction):
+    from app.services.studio_row_access_metadata import verify_before_response
+    verify_before_response(user, str(dataset_id), restriction)
 
 def _dataset_connector(row):
     return _connector(str(row.get('connector_type') or row.get('connection_type') or 'sqlserver').strip().lower())
@@ -154,6 +169,7 @@ def preview_graph_spark():
         from app.services.studio_science_models import resolve_steps
         for node in body['nodes']: node['steps'] = resolve_steps(user, node['steps'])
         definitions = {}
+        row_restrictions = {}
         if any(source['kind'] == 'dataset' for source in body['sources']):
             rows = _rows(core_api._post_mode('CoreStudioDatasetList', {'UserID': user}))
             definitions = {str(row.get('dataset_id', '')).lower(): row for row in _visible_datasets(user, rows)}
@@ -163,19 +179,35 @@ def preview_graph_spark():
                 row = definitions.get(str(uuid.UUID(source['dataset_id'])))
                 if not row: return jsonify(success=False, code='DATASET_NOT_FOUND'), 404
                 if row.get('access_mode') != 'DIRECT': raise ValueError('DATASET_STORAGE_NOT_AVAILABLE')
+                row_restrictions[str(uuid.UUID(source['dataset_id']))] = _row_access(user, source['dataset_id'])
         samples, has_more = [], False
         for source in body['sources']:
             if source['kind'] == 'fixed':
                 samples.append({key: source[key] for key in ('id', 'columns', 'rows')})
+            elif source['kind'] == 'file':
+                from app.services.studio_file_sources import get as get_file, directory
+                from app.integration_runtime.files import inspect
+                metadata=get_file(user,source['file_source_id'])
+                if metadata['columns']!=source['schema']:raise ValueError('FILE_SCHEMA_CHANGED')
+                sample=inspect(directory(user,metadata['source_id'])/metadata['generation'],metadata['kind'],metadata['options'])
+                if len(sample['columns'])>30:raise ValueError('FILE_PREVIEW_COLUMN_LIMIT')
+                samples.append({'id':source['id'],'columns':[c['name'] for c in sample['columns']],
+                    'rows':[[None if value is None else str(value)[:256] for value in row] for row in sample['rows']]})
+                has_more=has_more or sample['has_more']
             else:
                 row = definitions[str(uuid.UUID(source['dataset_id']))]
                 _dataset_connector(row)
                 selected = {'schema': row['source_schema'], 'name': row['source_name'], 'type': row['source_type']}
-                sample = preview_sqlserver_object(_target(user, row['connection_id'], dataset_id=row['dataset_id']), selected, 1, {}, None)
+                target = _target(user, row['connection_id'], dataset_id=row['dataset_id'])
+                restriction = row_restrictions[str(uuid.UUID(source['dataset_id']))]
+                sample = (preview_sqlserver_object(target, selected, 1, {}, None, row_access=restriction)
+                          if restriction is not None else preview_sqlserver_object(target, selected, 1, {}, None))
                 samples.append({'id': source['id'], 'columns': [column['name'] for column in sample['preview_columns']], 'rows': sample['rows']})
                 has_more = has_more or sample['has_more']
         from app.services.studio_spark_preview import spark_graph_preview
-        result = spark_graph_preview(samples, body['nodes'], body['outputs'])
+        result = spark_graph_preview(samples, body['nodes'], [{k:v for k,v in output.items() if k!='destination'} for output in body['outputs']])
+        for identifier, restriction in row_restrictions.items():
+            _verify_row_access(user, identifier, restriction)
         result['has_more'] = result.get('has_more', False) or has_more
         for output in result.get('outputs', []): output['has_more'] = output.get('has_more', False) or has_more
         response = jsonify(success=True, data=result)
@@ -242,11 +274,15 @@ def preview_dataset_spark(dataset_id):
             return jsonify(success=False, code='DATASET_NOT_FOUND'), 404
         if row.get('access_mode') != 'DIRECT':
             raise ValueError('DATASET_STORAGE_NOT_AVAILABLE')
+        restriction = _row_access(user, dataset_id)
         from app.services.studio_spark_preview import spark_preview
         _dataset_connector(row)
         source = {'schema': row['source_schema'], 'name': row['source_name'], 'type': row['source_type']}
-        sample = preview_sqlserver_object(_target(user, row['connection_id'], dataset_id=row['dataset_id']), source, 1, body['filters'], None)
+        target = _target(user, row['connection_id'], dataset_id=row['dataset_id'])
+        sample = (preview_sqlserver_object(target, source, 1, body['filters'], None, row_access=restriction)
+                  if restriction is not None else preview_sqlserver_object(target, source, 1, body['filters'], None))
         result = spark_preview(sample, body['steps'])
+        _verify_row_access(user, dataset_id, restriction)
         result['has_more'] = sample['has_more']
         response = jsonify(success=True, data=result)
         response.headers['Cache-Control'] = 'no-store'
@@ -285,7 +321,7 @@ def _target(user_id, connection_id, *, dataset_id=None):
         raise ValueError('CONNECTION_KEY_VERSION_UNSUPPORTED')
     password = _cipher().decrypt(base64.b64decode(row['encrypted_password_base64'], validate=True)).decode('utf-8')
     kind = str(row.get('connector_type') or row.get('connection_type') or 'sqlserver').strip().lower()
-    default_port = 5432 if kind == 'postgresql' else 1433
+    default_port = 443 if kind == 'typesense' else 5432 if kind == 'postgresql' else 1433
     return _connector(kind).make_target({**row, 'server_port': int(row['server_port'] or default_port), 'password': password, 'connection_timeout_seconds': int(row['connection_timeout_seconds'] or 10)})
 
 
@@ -376,13 +412,15 @@ def query_feature_status():
 
 @studio_datasets_bp.get('/query-script-dev/status')
 def query_script_dev_status():
-    from app.services.studio_source_sql_script_dev import allowed_connection
+    from app.services.studio_source_sql_script_dev import allowed_connection, connection_dialect
     try:
         user = _principal()
         connection = allowed_connection(request.args.get('connection_id'))
         _require_object_access(user, 'CONNECTION', connection, write=True)
+        dialect = connection_dialect(user, connection)
         save_available = False
-        if os.getenv('STUDIO_SQL_SCRIPT_DATASET_DEV_ENABLED', '').strip().lower() == 'true':
+        postgres_enabled = os.getenv('STUDIO_POSTGRESQL_SCRIPT_DATASET_DEV_ENABLED', '').strip().lower() == 'true'
+        if (dialect != 'postgresql' or postgres_enabled) and os.getenv('STUDIO_SQL_SCRIPT_DATASET_DEV_ENABLED', '').strip().lower() == 'true':
             try:
                 from app.services.studio_dataset_query_metadata import script_metadata_ready
                 save_available = script_metadata_ready(user)
@@ -399,7 +437,7 @@ def query_script_dev_status():
 
 @studio_datasets_bp.post('/query-script-dev')
 def query_script_dev_create():
-    from app.services.studio_source_sql_script_dev import allowed_connection
+    from app.services.studio_source_sql_script_dev import allowed_connection, connection_dialect
     from app.services.studio_dataset_query_metadata import create_script_definition
     try:
         user = _principal()
@@ -411,6 +449,8 @@ def query_script_dev_create():
             raise ValueError('DATASET_QUERY_INPUT_INVALID')
         connection = allowed_connection(body['connection_id'])
         _require_object_access(user, 'CONNECTION', connection, write=True)
+        if connection_dialect(user, connection) == 'postgresql' and os.getenv('STUDIO_POSTGRESQL_SCRIPT_DATASET_DEV_ENABLED', '').strip().lower() != 'true':
+            raise ValueError('QUERY_SCRIPT_SOURCE_UNSUPPORTED')
         data = create_script_definition(user, connection, body['dataset_name'], body['description'], body['query'])
         response = jsonify(success=True, data=data)
         response.headers['Cache-Control'] = 'no-store'
@@ -446,9 +486,64 @@ def saved_query_definition(dataset_id):
         return jsonify(success=False, code='DATASET_QUERY_UNAVAILABLE'), 503
 
 
+@studio_datasets_bp.route('/<uuid:dataset_id>/row-access/state', methods=['POST'])
+def dataset_row_access_state(dataset_id):
+    from app.services.studio_row_access_metadata import set_policy_active
+    from app.services.studio_row_access_policy import RowAccessPolicyError
+    try:
+        user = _principal()
+        _mutating()
+        body = request.get_json(silent=True)
+        if not isinstance(body,dict) or set(body) != {'active','expected_version'}:
+            raise RowAccessPolicyError('ROW_ACCESS_POLICY_INVALID')
+        data = set_policy_active(user,str(dataset_id),body['active'],body['expected_version'])
+        response = jsonify(success=True,data=data)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+    except AccessError as exc:
+        return _access_error(exc)
+    except PermissionError as exc:
+        return _error(exc)
+    except RowAccessPolicyError as exc:
+        code=str(exc)
+        return jsonify(success=False,code=code), 503 if code in ('ROW_ACCESS_NOT_ENABLED','ROW_ACCESS_LOOKUP_UNAVAILABLE') else 400
+    except Exception:
+        return jsonify(success=False,code='ROW_ACCESS_LOOKUP_UNAVAILABLE'),503
+
+
+@studio_datasets_bp.route('/<uuid:dataset_id>/row-access/draft', methods=['GET','PUT'])
+def dataset_row_access_draft(dataset_id):
+    """Owner-only draft; saving here never activates row enforcement."""
+    from app.services.studio_row_access_metadata import get_policy_draft, save_policy_draft
+    from app.services.studio_row_access_policy import RowAccessPolicyError
+    try:
+        user = _principal()
+        if request.method == 'GET':
+            data = get_policy_draft(user,str(dataset_id))
+            data['enforcement_ready'] = os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED','').strip().lower() == 'true'
+        else:
+            _mutating()
+            body = request.get_json(silent=True)
+            if not isinstance(body,dict) or set(body)!={'column','grants','expected_version'}:
+                raise RowAccessPolicyError('ROW_ACCESS_POLICY_INVALID')
+            data = save_policy_draft(user,str(dataset_id),{'column':body['column'],'grants':body['grants']},body['expected_version'])
+        response=jsonify(success=True,data=data)
+        response.headers['Cache-Control']='no-store'
+        return response
+    except AccessError as exc:
+        return _access_error(exc)
+    except PermissionError as exc:
+        return _error(exc)
+    except RowAccessPolicyError as exc:
+        code=str(exc)
+        return jsonify(success=False,code=code), 503 if code in ('ROW_ACCESS_DRAFTS_DISABLED','ROW_ACCESS_LOOKUP_UNAVAILABLE') else 400
+    except Exception:
+        return jsonify(success=False,code='ROW_ACCESS_LOOKUP_UNAVAILABLE'),503
+
+
 @studio_datasets_bp.post('/query-script-dev/preview')
 def query_script_dev_preview():
-    from app.services.studio_source_sql_script_dev import allowed_connection, preview
+    from app.services.studio_source_sql_script_dev import allowed_connection, connection_dialect, preview
     try:
         user = _principal()
         _mutating()
@@ -457,7 +552,11 @@ def query_script_dev_preview():
             raise ValueError('DATASET_QUERY_INPUT_INVALID')
         connection = allowed_connection(body['connection_id'])
         _require_object_access(user, 'CONNECTION', connection, write=True)
-        data = preview(_target(user, connection), body['query'])
+        from app.connectors.postgresql_adapter import PostgreSQLTarget
+        target = _target(user, connection)
+        if (connection_dialect(user, connection) == 'postgresql') != isinstance(target, PostgreSQLTarget):
+            raise ValueError('QUERY_SCRIPT_SOURCE_UNSUPPORTED')
+        data = preview(target, body['query'])
         response = jsonify(success=True, data=data)
         response.headers['Cache-Control'] = 'no-store'
         return response
@@ -560,7 +659,7 @@ def sources(connection_id):
 
 @studio_datasets_bp.get('/query-script-dev/columns/<uuid:connection_id>')
 def query_script_dev_columns(connection_id):
-    """Read bounded SQL Server object metadata for DEV editor completion."""
+    """Read bounded, authorized source metadata for editor completion."""
     from contextlib import closing
     from app.connectors.sqlserver import SqlServerTarget, open_readonly_connection, _dataset_columns
     from app.services.studio_source_sql_script_dev import allowed_connection
@@ -575,13 +674,15 @@ def query_script_dev_columns(connection_id):
                 or '\x00' in schema or '\x00' in name or kind not in ('BASE TABLE', 'VIEW')):
             raise ValueError('DATASET_SOURCE_INVALID')
         target = _target(user, connection)
-        if not isinstance(target, SqlServerTarget):
+        from app.connectors.postgresql_adapter import PostgreSQLTarget, _connect, _object_metadata
+        if not isinstance(target, (SqlServerTarget, PostgreSQLTarget)):
             raise ValueError('DATASET_SOURCE_INVALID')
-        with closing(open_readonly_connection(target)) as db:
-            db.timeout = min(target.timeout, 30)
+        with closing(_connect(target) if isinstance(target, PostgreSQLTarget) else open_readonly_connection(target)) as db:
+            if isinstance(target, SqlServerTarget): db.timeout = min(target.timeout, 30)
             cursor = db.cursor()
             try:
-                _, columns, _ = _dataset_columns(cursor, {'schema':schema, 'name':name, 'type':kind})
+                source = {'schema':schema, 'name':name, 'type':kind}
+                _, columns, _ = (_object_metadata(cursor, source) if isinstance(target, PostgreSQLTarget) else _dataset_columns(cursor, source))
             finally:
                 cursor.close()
         response = jsonify(success=True, data={'columns':columns})
@@ -599,7 +700,7 @@ def query_script_dev_columns(connection_id):
 
 @studio_datasets_bp.get('/query-script-dev/column-search/<uuid:connection_id>')
 def query_script_dev_column_search(connection_id):
-    """Search visible SQL Server column names without executing user SQL."""
+    """Search visible column names without executing user SQL."""
     from contextlib import closing
     from app.connectors.sqlserver import SqlServerTarget, open_readonly_connection
     from app.services.studio_source_sql_script_dev import allowed_connection
@@ -611,14 +712,24 @@ def query_script_dev_column_search(connection_id):
         if not 1 <= len(query) <= 128 or '\x00' in query:
             raise ValueError('QUERY_METADATA_INVALID')
         target = _target(user, connection)
-        if not isinstance(target, SqlServerTarget):
+        from app.connectors.postgresql_adapter import PostgreSQLTarget, _connect
+        if not isinstance(target, (SqlServerTarget, PostgreSQLTarget)):
             raise ValueError('QUERY_METADATA_INVALID')
         escaped = query.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_').replace('[', '\\[')
-        with closing(open_readonly_connection(target)) as db:
-            db.timeout = min(target.timeout, 30)
+        with closing(_connect(target) if isinstance(target, PostgreSQLTarget) else open_readonly_connection(target)) as db:
+            if isinstance(target, SqlServerTarget): db.timeout = min(target.timeout, 30)
             cursor = db.cursor()
             try:
-                cursor.execute("SELECT TOP (50) s.name,o.name,c.name FROM sys.columns AS c "
+                if isinstance(target, PostgreSQLTarget):
+                    pg_query = query.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+                    cursor.execute("SELECT n.nspname,c.relname,a.attname FROM pg_catalog.pg_attribute a "
+                        "JOIN pg_catalog.pg_class c ON c.oid=a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace "
+                        "WHERE c.relkind IN ('r','p','v') AND a.attnum>0 AND NOT a.attisdropped "
+                        "AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_temp%%' "
+                        "AND has_schema_privilege(n.oid,'USAGE') AND has_table_privilege(c.oid,'SELECT') "
+                        "AND a.attname ILIKE %s ESCAPE '\\' ORDER BY a.attname,n.nspname,c.relname LIMIT 50", (pg_query + '%',))
+                else:
+                    cursor.execute("SELECT TOP (50) s.name,o.name,c.name FROM sys.columns AS c "
                     "JOIN sys.objects AS o ON o.object_id=c.object_id "
                     "JOIN sys.schemas AS s ON s.schema_id=o.schema_id "
                     "WHERE o.type IN ('U','V') AND o.is_ms_shipped=0 "
@@ -649,14 +760,60 @@ def list_datasets():
             raise RuntimeError('Dataset metadata unavailable')
         if len(rows) == 1 and rows[0].get('code') == 'DATASET_LIST_EMPTY' and rows[0].get('success') in (True, 1):
             rows = []
+        from app.services.studio_dataset_catalog_state import archived_ids
+        archived = archived_ids()
+        rows = [row for row in rows if str(row.get('dataset_id', '')).lower() not in archived]
         from app.services.studio_stored_preview import enrich_catalog
-        return jsonify(success=True, data=enrich_catalog(user, _visible_datasets(user, rows)))
+        data=enrich_catalog(user, _visible_datasets(user, rows))
+        if os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED','').strip().lower() == 'true':
+            checks=[]
+            for item in data:
+                restriction=_row_access(user,item['dataset_id'])
+                checks.append((item['dataset_id'],restriction))
+                if restriction.protected:
+                    item.pop('row_count',None)
+            for identifier,restriction in checks:
+                _verify_row_access(user,identifier,restriction)
+        return jsonify(success=True, data=data)
     except AccessError as exc:
         return _access_error(exc)
     except PermissionError as exc:
         return _error(exc)
     except Exception:
         return jsonify(success=False, code='DATASET_METADATA_UNAVAILABLE'), 503
+
+
+@studio_datasets_bp.get('/<uuid:dataset_id>/archive')
+def archive_dataset_capability(dataset_id):
+    try:
+        user = _principal()
+        from app.services.studio_object_access import require_access
+        require_access(user, 'DATASET', dataset_id, 'delete')
+        return jsonify(success=True, data={'allowed': True})
+    except AccessError as exc:
+        return _access_error(exc)
+    except PermissionError as exc:
+        return _error(exc)
+    except Exception:
+        return jsonify(success=False, code='DATASET_ARCHIVE_UNAVAILABLE'), 503
+
+
+@studio_datasets_bp.post('/<uuid:dataset_id>/archive')
+def archive_dataset(dataset_id):
+    try:
+        user = _principal()
+        _mutating()
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or body != {'confirmation': 'ARCHIVE'}:
+            return jsonify(success=False, code='DATASET_ARCHIVE_CONFIRMATION_REQUIRED'), 400
+        from app.services.studio_dataset_catalog_state import archive
+        return jsonify(success=True, data=archive(user, dataset_id))
+    except AccessError as exc:
+        return _access_error(exc)
+    except PermissionError as exc:
+        return _error(exc)
+    except Exception:
+        return jsonify(success=False, code='DATASET_ARCHIVE_UNAVAILABLE'), 503
 
 
 @studio_datasets_bp.route('/<uuid:dataset_id>/preview', methods=['GET', 'POST'])
@@ -668,6 +825,7 @@ def preview_dataset(dataset_id):
         _require_object_access(user, 'DATASET', dataset_id)
         if not row:
             return jsonify(success=False, code='DATASET_NOT_FOUND'), 404
+        row_access = _row_access(user, dataset_id)
         if row.get('access_mode') == 'STORED':
             if request.method != 'GET':
                 raise ValueError('STORED_PREVIEW_READ_ONLY')
@@ -677,7 +835,8 @@ def preview_dataset(dataset_id):
             if not raw_page.isascii() or not raw_page.isdecimal() or len(raw_page) > 10:
                 raise ValueError('DATASET_PAGE_INVALID')
             from app.services.studio_stored_preview import stored_page
-            result = stored_page(user, row, int(raw_page))
+            result = stored_page(user, row, int(raw_page), row_access=row_access) if row_access is not None else stored_page(user, row, int(raw_page))
+            _verify_row_access(user, dataset_id, row_access)
             response = jsonify(success=True, data=result)
             response.headers['Cache-Control'] = 'no-store'
             return response
@@ -702,7 +861,10 @@ def preview_dataset(dataset_id):
                 raise ValueError('DATASET_PAGE_INVALID') from None
         if not 1 <= page <= 42949672:
             raise ValueError('DATASET_PAGE_INVALID')
-        result = preview_sqlserver_object(_target(user, row['connection_id'], dataset_id=row['dataset_id']), source, page, filters, sort)
+        target = _target(user, row['connection_id'], dataset_id=row['dataset_id'])
+        result = (preview_sqlserver_object(target, source, page, filters, sort, row_access=row_access)
+                  if row_access is not None else preview_sqlserver_object(target, source, page, filters, sort))
+        _verify_row_access(user, dataset_id, row_access)
         response = jsonify(success=True, data=result)
         response.headers['Cache-Control'] = 'no-store'
         return response
@@ -729,11 +891,15 @@ def filter_values(dataset_id):
         _require_object_access(user, 'DATASET', dataset_id)
         if not row:
             return jsonify(success=False, code='DATASET_NOT_FOUND'), 404
+        row_access = _row_access(user, dataset_id)
         if row.get('access_mode') != 'DIRECT':
             raise ValueError('DATASET_STORAGE_NOT_AVAILABLE')
         _dataset_connector(row)
         source = {'schema': row['source_schema'], 'name': row['source_name'], 'type': row['source_type']}
-        result = dataset_filter_values(_target(user, row['connection_id'], dataset_id=row['dataset_id']), source, body['column'], body['search'], body['offset'], body['filters'])
+        target = _target(user, row['connection_id'], dataset_id=row['dataset_id'])
+        result = (dataset_filter_values(target, source, body['column'], body['search'], body['offset'], body['filters'], row_access=row_access)
+                  if row_access is not None else dataset_filter_values(target, source, body['column'], body['search'], body['offset'], body['filters']))
+        _verify_row_access(user, dataset_id, row_access)
         response = jsonify(success=True, data=result)
         response.headers['Cache-Control'] = 'no-store'
         return response
@@ -765,7 +931,11 @@ def create_dataset():
         from app.services.studio_object_access import require_access
         require_access(user, 'CONNECTION', body['connection_id'], 'edit')
         source = {'schema': body['source_schema'], 'name': body['source_name'], 'type': body['source_type']}
-        if not sqlserver_object_exists(_target(user, body['connection_id']), source):
+        target = _target(user, body['connection_id'])
+        from app.connectors.typesense_adapter import TypesenseTarget
+        if isinstance(target, TypesenseTarget) and body['access_mode'] != 'DIRECT':
+            raise ValueError('TYPESENSE_DIRECT_ONLY')
+        if not sqlserver_object_exists(target, source):
             raise ValueError('DATASET_SOURCE_INVALID')
         result = _rows(core_api._post_mode('CoreStudioStoredDatasetCreate' if body['access_mode'] == 'STORED' else 'CoreStudioDatasetCreate', {'UserID': user, 'ConnectionID': body['connection_id'], 'DatasetName': body['dataset_name'].strip(), 'Description': body['description'].strip(), 'SourceSchema': source['schema'], 'SourceName': source['name'], 'SourceType': source['type']}))
         if not result or result[0].get('code') != 'DATASET_CREATED' or result[0].get('success') not in (True, 1):
@@ -806,7 +976,20 @@ def stored_ingest_jobs():
     try:
         user = _principal()
         from app.services.studio_dataset_ingest import jobs
-        response = jsonify(success=True, data=jobs(user))
+        data = jobs(user)
+        if os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED', '').strip().lower() == 'true':
+            checks = {}
+            for item in data:
+                dataset_id = item.get('dataset_id')
+                if not dataset_id:
+                    raise ValueError('ROW_ACCESS_LOOKUP_UNAVAILABLE')
+                if dataset_id not in checks:
+                    checks[dataset_id] = _row_access(user, dataset_id)
+                if checks[dataset_id].protected:
+                    item.pop('row_count', None)
+            for dataset_id, restriction in checks.items():
+                _verify_row_access(user, dataset_id, restriction)
+        response = jsonify(success=True, data=data)
         response.headers['Cache-Control'] = 'no-store'
         return response
     except AccessError as exc:

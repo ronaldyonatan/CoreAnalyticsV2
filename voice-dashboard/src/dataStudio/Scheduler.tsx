@@ -1,11 +1,11 @@
-import OwnershipGrid from './OwnershipGrid';
 import './ownership-all-modules.css';
 import OwnershipPicker from './OwnershipPicker';
-import { UniverseToolbar, UniversePanel, UniverseFormSection, UniverseCatalogHeader, UniverseCatalogSplit, UniverseCatalogEntry, UniverseCatalogInspector, UniverseInspectorDetails } from '../design-system/components/universe';
+import { UniverseToolbar, UniversePanel, UniverseFormSection, UniverseTable } from '../design-system/components/universe';
 import { useEffect, useState } from 'react';
 import { loadDatasetCatalog } from './datasetCatalog';
 import { pipelineApi } from './pipelineMetadata';
 import './scheduler.css';
+import './studio-dense-tables.css';
 import SchedulerJobMonitor from './SchedulerJobMonitor';
 
 type Frequency = 'INTERVAL' | 'DAILY' | 'WEEKLY' | 'MONTHLY';
@@ -18,7 +18,7 @@ export type Schedule = {
   month_day: number|null; week_days_mask?:number|null; repeat_minutes?:number|null; enabled: boolean; next_run_at?: string|null; last_run_at?: string|null;
 };
 type History = {event_id:string;schedule_id:string;schedule_name:string;target_name?:string;scheduled_at:string;status:string;result:string;attempt:number;run_id?:string|null;error_code?:string|null;finished_at?:string|null};
-type Dataset = {dataset_id:string;dataset_name:string;access_mode:string};
+type Dataset = {dataset_id:string;dataset_name:string;access_mode:string;storage_status?:string};
 type Pipeline = {pipeline_id:string;pipeline_name:string;version:number};
 type Form = {
   schedule_id:string|null;schedule_name:string;target_type:Target;target_id:string;pipeline_version:number|null;
@@ -35,7 +35,6 @@ function toForm(s:Schedule):Form {
     repeat_minutes:s.repeat_minutes??null,enabled:Boolean(s.enabled)};
 }
 const days=['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'];
-const statusNames: Record<string,string>={QUEUED:'Antrean',RUNNING:'Berjalan',SUCCEEDED:'Sukses',FAILED:'Gagal',SKIPPED_BUSY:'Dilewati: masih berjalan',SKIPPED_INVALID:'Dinonaktifkan: target tidak valid',CANCELLED:'Dibatalkan'};
 function date(utc?: string|null) {
   if (!utc) return '—';
   const d=new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(utc)?utc:utc+'Z');
@@ -63,7 +62,7 @@ export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewD
   const [history,setHistory]=useState<History[]>([]);
   const [datasets,setDatasets]=useState<Dataset[]>([]);
   const [pipelines,setPipelines]=useState<Pipeline[]>([]);
-  const [allDatasets,setAllDatasets]=useState<import('./datasetCatalog').CatalogDataset[]>([]);
+  const [view,setView]=useState<'schedules'|'history'>(focusTarget?'history':'schedules');
   const [selectedKey,setSelectedKey]=useState<string|null>(focusTarget ? `${focusTarget.type}:${focusTarget.id.toLowerCase()}` : null);
   const [query,setQuery]=useState('');
   const [typeFilter,setTypeFilter]=useState<'ALL'|'STORED'|'PIPELINE'>('ALL');
@@ -77,6 +76,7 @@ export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewD
   const [notice,setNotice]=useState('');
   const [reload,setReload]=useState(0);
   useEffect(() => {
+    if(focusTarget)setView('history');
     setSelectedKey(focusTarget ? `${focusTarget.type}:${focusTarget.id.toLowerCase()}` : null);
   }, [focusTarget?.type, focusTarget?.id]);
   useEffect(()=>{
@@ -100,7 +100,7 @@ export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewD
         }
       }
       if(logs.status==='fulfilled')setHistory(logs.value);
-      if(ds.status==='fulfilled'){setDatasets(ds.value.items.filter(item=>item.access_mode==='STORED') as Dataset[]);setAllDatasets(ds.value.items);}
+      if(ds.status==='fulfilled'){setDatasets(ds.value.items.filter(item=>item.access_mode==='STORED') as Dataset[]);}
       if(ps.status==='fulfilled')setPipelines(ps.value);
     }).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
@@ -121,6 +121,7 @@ export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewD
   function start(){setForm(defaults());setShowForm(true);setNotice('');setError('');}
   function closeEditor(){if(target)onClose?.();else setShowForm(false);}
   function edit(item:Schedule){setForm(toForm(item));setRepeatUnit(item.repeat_minutes&&item.repeat_minutes%60!==0?'minutes':'hours');setShowForm(true);setNotice('');setError('');}
+  useEffect(()=>{if(!showForm)return;const close=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!busy)closeEditor();};document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close);},[showForm,busy,target,onClose]);
   async function save(){
     if(!form.schedule_name.trim()||!form.target_id)return;
     setBusy(true);setError('');setNotice('');
@@ -135,21 +136,16 @@ export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewD
     try{await schedulerApi('/'+s.schedule_id+'/toggle',{enabled:!s.enabled});setNotice(s.enabled?'Jadwal dijeda.':'Jadwal diaktifkan.');setReload(n=>n+1);}
     catch(e){setError(e instanceof Error?e.message:'SCHEDULER_UPDATE_FAILED');}finally{setBusy(false);}
   }
-  const selectedSchedule=schedules.find(item=>`${item.target_type}:${item.target_id.toLowerCase()}`===selectedKey);
   const visibleSchedules=schedules.filter(item=>{
     const text=`${item.schedule_name} ${item.target_name||''} ${item.target_id} ${displayFrequency(item)}`.toLowerCase();
     return text.includes(query.trim().toLowerCase())&&(typeFilter==='ALL'||item.target_type===typeFilter)
       &&(stateFilter==='ALL'||(stateFilter==='ACTIVE'?item.enabled:!item.enabled));
   });
-  const previewDatasets=selectedSchedule?allDatasets.filter(item=>selectedSchedule.target_type==='STORED'
-    ?item.dataset_id.toLowerCase()===selectedSchedule.target_id.toLowerCase()
-    :item.access_mode==='PARQUET'&&item.pipeline_id?.toLowerCase()===selectedSchedule.target_id.toLowerCase()):[];
   return <section className={`ca-scheduler${target?' ca-scheduler-embedded':''}`} aria-label="Unified Scheduler">
-    {!target && <UniverseCatalogHeader title="Scheduler" count={loading?'—':schedules.length} hint="Katalog jadwal otomatis"
-      actions={<><button type="button" className="universe-refresh-icon u-dataset-action" disabled={busy||loading} onClick={()=>setReload(v=>v+1)} aria-label="Muat ulang" data-tooltip="Muat ulang">↻</button><button type="button" className="u-dataset-action is-primary" disabled={busy} onClick={start}>+ Jadwal baru</button></>}/>}
+    {!target&&<div className="studio-dense-toolbar"><h2>Scheduler</h2><button type="button" aria-pressed={view==='schedules'} onClick={()=>setView('schedules')}>Jadwal</button><button type="button" aria-pressed={view==='history'} onClick={()=>setView('history')}>Riwayat eksekusi</button><span className="dense-table-count">Waktu WIB</span><button type="button" disabled={busy||loading} onClick={()=>setReload(value=>value+1)} aria-label="Muat ulang jadwal">↻</button><button type="button" disabled={busy} onClick={start}>+ Jadwal baru</button></div>}
     {error&&<p className="ca-scheduler-message" role="alert">{error}</p>}
     {notice&&<p className="ca-scheduler-message" role="status">{notice}</p>}
-    {showForm&&<UniversePanel className="ca-scheduler-form" role="group" aria-label="Pengaturan jadwal">
+    {showForm&&<div className={!target?'studio-dense-overlay':undefined} onClick={event=>{if(!target&&!busy&&event.target===event.currentTarget)closeEditor();}}><UniversePanel className={'ca-scheduler-form'+(!target?' studio-dense-dialog':'')} role={target?'group':'dialog'} aria-modal={target?undefined:true} aria-label="Pengaturan jadwal">
       <div className="ca-scheduler-form-heading"><h3>{form.schedule_id?'Edit jadwal':'Jadwal baru'}</h3><button type="button" disabled={busy} onClick={closeEditor}>Tutup</button></div>
       <UniverseFormSection className="ca-scheduler-fields">
         <label>Nama jadwal<input maxLength={150} value={form.schedule_name} placeholder="Contoh: Finance setiap pagi" onChange={e=>change('schedule_name',e.target.value)}/></label>
@@ -166,8 +162,8 @@ export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewD
       <div className="ca-scheduler-form-actions"><button type="button" disabled={busy} onClick={closeEditor}>Batal</button><button type="button" className="ca-scheduler-primary" disabled={busy||loading||Boolean(error)||!form.schedule_name.trim()||!form.target_id||(form.target_type==='PIPELINE'&&!form.pipeline_version)} onClick={()=>void save()}>{busy?'Menyimpan…':'Simpan jadwal'}</button></div>
       {target?.type==='PIPELINE'&&!form.pipeline_version&&!loading&&<p className="ca-scheduler-message" role="alert">Pipeline tidak ditemukan atau belum memiliki versi tersimpan yang bisa dijalankan.</p>}
       <p className="ca-scheduler-note">Pipeline menggunakan versi tersimpan; seluruh output ETL mengikuti satu jadwal pipeline. Waktu WIB (UTC+07:00). Job dijalankan oleh worker, bukan browser.</p>
-    </UniversePanel>}
-    {!target && <>
+    </UniversePanel></div>}
+    {!target && view==='schedules' && <>
       <UniverseToolbar className="u-dataset-filters ca-scheduler-filters">
         <label className="ca-scheduler-search"><span className="ca-scheduler-sr-only">Cari jadwal atau target</span>
           <input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="⌕ Cari jadwal, dataset, atau pipeline…"/>
@@ -180,36 +176,17 @@ export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewD
         </label>
         {selectedKey&&<button type="button" className="u-dataset-action ca-scheduler-clear" onClick={()=>setSelectedKey(null)}>Tampilkan semua</button>}
       </UniverseToolbar>
-      {loading?<div className="ca-scheduler-catalog-message" role="status">Memuat jadwal…</div>
-      :!schedules.length?<div className="ca-scheduler-catalog-message">Belum ada jadwal. Gunakan Jadwal baru untuk menambahkan STORED Dataset atau ETL Pipeline.</div>
-      :<UniverseCatalogSplit className="ca-scheduler-catalog" list={
-        visibleSchedules.length?visibleSchedules.map(s=>{
-          const key=`${s.target_type}:${s.target_id.toLowerCase()}`;
-          return <div className="u-dataset-entry-shell" key={s.schedule_id}>
-            <UniverseCatalogEntry mark={<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>}
-              title={s.schedule_name}
-              subtitle={`${s.target_type==='STORED'?'Dataset':'Pipeline'} · ${s.target_name||s.target_id}${s.pipeline_version?` · v${s.pipeline_version}`:''}`}
-              metadata={[{label:'Frekuensi',value:displayFrequency(s)},{label:'Berikutnya',value:s.enabled?date(s.next_run_at):'—'}]}
-              badge={<span className={'u-dataset-badge '+(s.enabled?'is-active':'is-inactive')}>{s.enabled?'ACTIVE':'PAUSED'}</span>}
-              selected={selectedKey===key} onClick={()=>setSelectedKey(previous=>previous===key?null:key)}/>
-            <div className="studio-ownership-grid-cell"><OwnershipGrid objectType="SCHEDULE" objectId={s.schedule_id}/></div>
-          </div>;
-        }):<div className="ca-scheduler-catalog-message">Tidak ada jadwal yang sesuai dengan pencarian atau filter.</div>
-      } inspector={<UniverseCatalogInspector emptyHeading="Explore your schedules" emptyDescription="Pilih jadwal di sebelah kiri untuk melihat konfigurasi, waktu eksekusi, dan tindakan yang tersedia.">
-        {selectedSchedule && <UniverseInspectorDetails eyebrow="DATA INTELLIGENCE / SCHEDULER" title={selectedSchedule.schedule_name}
-          subtitle={`${selectedSchedule.target_type==='STORED'?'STORED Dataset':'ETL Pipeline'} · ${selectedSchedule.enabled?'Aktif':'Dijeda'}`}
-          fields={[{label:'TARGET',value:selectedSchedule.target_name||selectedSchedule.target_id},
-            {label:'PENGULANGAN',value:displayFrequency(selectedSchedule)},
-            {label:'BERIKUTNYA',value:selectedSchedule.enabled?date(selectedSchedule.next_run_at):'Dijeda'},
-            {label:'LAST RUN',value:date(selectedSchedule.last_run_at)},
-            ...(selectedSchedule.pipeline_version?[{label:'PIPELINE VERSION',value:`v${selectedSchedule.pipeline_version}`}]:[])]}
-          actions={<><div className="studio-ownership-inspector"><span>OWNER / ACCESS</span><OwnershipPicker objectType="SCHEDULE" objectId={selectedSchedule.schedule_id}/></div>
-            <button type="button" className="u-dataset-action" disabled={busy} onClick={()=>edit(selectedSchedule)}>Edit jadwal</button>
-            <button type="button" className={selectedSchedule.enabled ? "u-dataset-action is-warning" : "u-dataset-action is-success"} disabled={busy} onClick={()=>void toggle(selectedSchedule)}>{selectedSchedule.enabled?'Jeda jadwal':'Aktifkan jadwal'}</button>
-            {previewDatasets.map(item=><button key={item.dataset_id} type="button" className="u-dataset-action" disabled={!onPreviewDataset||item.storage_status!=='READY'} onClick={()=>onPreviewDataset?.(item.dataset_id,item.access_mode==='PARQUET')}>Preview {item.dataset_name} ↗</button>)}
-          </>}/>
-        }
-      </UniverseCatalogInspector>}/>}
+      <div className="studio-dense-table-wrap"><UniverseTable className="studio-dense-table" aria-label="Daftar jadwal"><thead><tr><th>Nama jadwal</th><th>Jenis</th><th>Target</th><th>Versi</th><th>Frekuensi (WIB)</th><th>Status</th><th>Berikutnya</th><th>Terakhir</th><th>Akses</th><th>Aksi</th></tr></thead><tbody>
+        {loading&&<tr><td colSpan={10}>Memuat jadwal…</td></tr>}
+        {!loading&&!visibleSchedules.length&&<tr><td colSpan={10}>Belum ada jadwal pada filter ini. Klik Jadwal baru untuk menambahkan.</td></tr>}
+        {!loading&&visibleSchedules.map(schedule=><tr key={schedule.schedule_id}>
+          <td title={schedule.schedule_name}>{schedule.schedule_name}</td><td>{schedule.target_type==='STORED'?'Dataset':'ETL Pipeline'}</td><td title={schedule.target_name||schedule.target_id}>{schedule.target_name||schedule.target_id}</td>
+          <td>{schedule.pipeline_version?`v${schedule.pipeline_version}`:'—'}</td><td>{displayFrequency(schedule)}</td><td>{schedule.enabled?'Aktif':'Dijeda'}</td><td>{schedule.enabled?date(schedule.next_run_at):'—'}</td><td>{date(schedule.last_run_at)}</td>
+          <td><OwnershipPicker objectType="SCHEDULE" objectId={schedule.schedule_id}/></td><td className="dense-table-actions"><button type="button" disabled={busy} onClick={()=>edit(schedule)}>Edit</button><button type="button" disabled={busy} onClick={()=>void toggle(schedule)}>{schedule.enabled?'Jeda':'Aktifkan'}</button><button type="button" onClick={()=>{setSelectedKey(`${schedule.target_type}:${schedule.target_id.toLowerCase()}`);setView('history');}}>Riwayat</button>{schedule.target_type==='STORED'&&onPreviewDataset&&<button type="button" disabled={datasets.find(item=>item.dataset_id.toLowerCase()===schedule.target_id.toLowerCase())?.storage_status!=='READY'} onClick={()=>onPreviewDataset(schedule.target_id,false)}>Data</button>}</td>
+        </tr>)}
+      </tbody></UniverseTable></div>
+    </>}
+    {!target&&view==='history'&&<>
       <section className="ca-scheduler-history-area" aria-label="Riwayat eksekusi">
         <SchedulerJobMonitor schedules={schedules} events={history} selected={(()=>{
           if(!selectedKey)return null;

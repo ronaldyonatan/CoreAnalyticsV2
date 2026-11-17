@@ -1,0 +1,21 @@
+{
+  "version": "v14-1-action-hierarchy",
+  "files": {
+    "src/design-system/components/universe/universe.css": {
+      "before": "bf5425406c193083caf6b3da6a9168f57b3503b9b621b0d6671c8d8d4bf2d52e",
+      "after": "1048d8e8606240f092aaa92f3a425fdedafc3a61c9e509b015c079abf1c951a5"
+    },
+    "src/dataStudio/ETLWorkspace.tsx": {
+      "before": "2176ede66ddf4153f3725b5aab38b7101ac3414f99f03967fa464ae9a02c63ec",
+      "after": "56602b4cfe0f685339cde6e24e7b0a3930333dee5901a5bff133e803b93d5234"
+    },
+    "src/dataStudio/Connections.tsx": {
+      "before": "59478ae7f2d9b340ad838dc83204772e2e2368ef51e5ef64c6042d83b1420169",
+      "after": "3a28199239cf3624c315d77d24de191c43e754751920f84e170037058abb3330"
+    },
+    "src/dataStudio/Scheduler.tsx": {
+      "before": "52a63242f5a345816db54714c5879474dcfd0d4cb8464a54ee653e34ee648753",
+      "after": "e481fea775f6d8a8063f79d7dc9ae72fd3cee3f7e4ddb241881bf5d3f5234e08"
+    }
+  }
+}

@@ -1,3 +1,5 @@
+import StudioRunStatus, { useStudioRuns } from './StudioRunStatus';
+import { activeRun, currentRun, trackStudioRun } from './studioRunState';
 import { useEffect, useState } from 'react';
 import './saved-query-details.css';
 
@@ -18,6 +20,8 @@ export default function SavedQueryDetails({ datasetId, load, onRefresh, initiall
   onRefresh?: (datasetId: string) => Promise<string | undefined>;
   initiallyOpen?: boolean;
 }) {
+  const liveRuns=useStudioRuns('ingest');
+  const running=activeRun(currentRun(liveRuns.jobs,'ingest',datasetId));
   const [open, setOpen] = useState(initiallyOpen);
   const [sql, setSql] = useState('');
   const [loading, setLoading] = useState(false);
@@ -42,11 +46,12 @@ export default function SavedQueryDetails({ datasetId, load, onRefresh, initiall
   }, [datasetId, open, load]);
 
   async function refreshDataset() {
-    if (!onRefresh || refreshing) return;
+    if (!onRefresh || refreshing || running) return;
     setRefreshing(true);
     setRefreshMessage('');
     try {
       const runId = await onRefresh(datasetId);
+      if(runId)trackStudioRun('ingest',{run_id:runId,dataset_id:datasetId,status:'QUEUED'});
       setRefreshMessage(runId ? `Job masuk antrean. ID: ${runId}` : 'Job masuk antrean.');
     } catch {
       setRefreshMessage('Job belum dapat dimasukkan ke antrean.');
@@ -63,7 +68,8 @@ export default function SavedQueryDetails({ datasetId, load, onRefresh, initiall
       {error && <p role="alert">{error}</p>}
       {!loading && !error && sql && <pre tabIndex={0}><code>{sql}</code></pre>}
     </div>}
-    {onRefresh && <button type="button" className="saved-query-refresh" disabled={refreshing} onClick={() => void refreshDataset()}>↻ Jalankan ulang dataset</button>}
+    {onRefresh && <button type="button" className="saved-query-refresh" disabled={refreshing||running} onClick={() => void refreshDataset()}>{running?'◷ Dataset sedang diproses':refreshing?'Mengirim job…':'↻ Jalankan ulang dataset'}</button>}
+    {onRefresh&&<StudioRunStatus kind="ingest" id={datasetId}/>}
     {refreshMessage && <p className="saved-query-note" role="status">{refreshMessage}</p>}
   </section>;
 }

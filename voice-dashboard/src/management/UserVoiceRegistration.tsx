@@ -529,13 +529,11 @@ export default function UserVoiceRegistration() {
         </div>
 
         <h1 className="uvr-title">
-          User & Voice Registration
+          Tambah pengguna
         </h1>
 
         <p className="uvr-subtitle">
-          Buat akun user, lalu daftarkan
-          5 sample suara sebagai
-          biometric voice profile.
+          Buat akun, lalu daftarkan identitas suara jika diperlukan.
         </p>
 
 
@@ -590,7 +588,7 @@ export default function UserVoiceRegistration() {
 
 
         {!user && (
-          <section className="uvr-section">
+          <section className="uvr-section uvr-account-section">
 
             <label>
               Username

@@ -13,7 +13,7 @@ NUMERIC = {'TINYINT','SMALLINT','INTEGER','BIGINT','HUGEINT','UTINYINT','USMALLI
 OPS={'eq':'=','neq':'<>','gt':'>','gte':'>=','lt':'<','lte':'<='}
 AGGS={'count':'COUNT(*)','sum':'SUM','avg':'AVG','min':'MIN','max':'MAX'}
 
-def aggregate_parquet(artifact_dir:Path, spec:dict):
+def aggregate_parquet(artifact_dir:Path, spec:dict, row_access=None):
     """Run a bounded aggregation over ALL files of one verified output."""
     if not isinstance(artifact_dir,Path) or not artifact_dir.is_dir():
         raise ValueError('CHART_ARTIFACT_INVALID')
@@ -47,6 +47,22 @@ def aggregate_parquet(artifact_dir:Path, spec:dict):
                  f'CAST({q(series)} AS VARCHAR) AS series_value' if series else 'CAST(NULL AS VARCHAR) AS series_value']
         selects.append('COUNT(*) AS metric_value' if agg=='count' else f'{AGGS[agg]}({q(measure)}) AS metric_value')
         params=[];where=[]
+        # This is a server-supplied restriction, independent of chart filters.
+        # It must apply before aggregation, ordering, and limiting.
+        if row_access is not None:
+            if (not isinstance(row_access,dict) or set(row_access)!={'column','values'}
+                    or not isinstance(row_access['column'],str)
+                    or not isinstance(row_access['values'],list) or len(row_access['values'])>1000
+                    or any(not isinstance(v,str) or not v or len(v)>256 or '\x00' in v for v in row_access['values'])):
+                raise ValueError('CHART_ROW_ACCESS_INVALID')
+            column=q(row_access['column'])
+            if not cols[row_access['column']].startswith('VARCHAR'):
+                raise ValueError('CHART_ROW_ACCESS_TYPE_UNSUPPORTED')
+            if row_access['values']:
+                where.append(column+' IN ('+','.join('?' for _ in row_access['values'])+')')
+                params.extend(row_access['values'])
+            else:
+                where.append('1=0')
         for f in spec.get('filters',[]):
             col=q(f['column']); op=f['operator']; value=f['value']
             if op=='contains':

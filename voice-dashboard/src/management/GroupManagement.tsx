@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { UniverseToolbar } from '../design-system/components/universe';
 
 const API_BASE =
   import.meta.env.VITE_VOICE_API_URL ||
@@ -654,17 +655,17 @@ export default function GroupManagement() {
     <div className="management-themed-root group-management-root relative h-full min-h-0 w-full overflow-hidden text-slate-200">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_0%,rgba(0,207,255,.07),transparent_30%),radial-gradient(circle_at_90%_20%,rgba(52,211,153,.035),transparent_26%)]" />
 
-      <div className="relative flex h-full min-h-0 flex-col">
+      <div className="group-catalog-stage relative flex h-full min-h-0 flex-col">
         {/* HEADER */}
-        <div className="management-page-header flex flex-shrink-0 flex-col gap-3 border-b border-cyan-400/15 bg-[#020b18]/48 px-3 py-3 backdrop-blur-md sm:px-4 lg:flex-row lg:items-center lg:justify-between">
+        <UniverseToolbar className="management-page-header group-catalog-heading flex flex-shrink-0 flex-col gap-3 border-b border-cyan-400/15 bg-[#020b18]/48 px-3 py-3 backdrop-blur-md sm:px-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <div className="text-[10px] font-black tracking-[0.22em] text-cyan-400 uppercase">
               CoreAnalytics · Management Center
             </div>
             <div className="mt-1 flex items-center gap-2">
-              <h2 className="truncate text-lg font-black tracking-tight text-cyan-50 sm:text-xl">
-                Group Directory
-              </h2>
+              <h1 className="truncate text-lg font-black tracking-tight text-cyan-50 sm:text-xl">
+                Grup & akses
+              </h1>
             </div>
             <p className="mt-1 text-[11px] tracking-[0.07em] text-slate-500">
               Manage access groups and prepare application permissions.
@@ -688,14 +689,14 @@ export default function GroupManagement() {
               className="inline-flex h-9 items-center gap-2 rounded-lg border border-cyan-300/35 bg-cyan-500/10 px-3.5 text-[11px] font-black tracking-[0.14em] text-cyan-100 uppercase shadow-[0_0_20px_rgba(34,211,238,.07)] transition hover:border-cyan-200/60 hover:bg-cyan-500/15"
             >
               <span className="text-base leading-none">+</span>
-              Register Group
+              Tambah grup
             </button>
           </div>
-        </div>
+        </UniverseToolbar>
 
         {/* SCROLL CONTENT */}
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-4">
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <div className="group-catalog-metrics grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             <MetricCard label="Total Groups" value={summary.total_groups} accent="cyan" subtitle="All access groups" />
             <MetricCard label="Active" value={summary.active_groups} accent="emerald" subtitle="Available for assignment" />
             <MetricCard label="Inactive" value={summary.inactive_groups} accent="rose" subtitle="Assignment disabled" />
@@ -710,7 +711,8 @@ export default function GroupManagement() {
               <input
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search group name or description..."
+                aria-label="Cari grup berdasarkan nama atau deskripsi"
+                placeholder="Cari nama atau deskripsi grup…"
                 className="management-input h-10 w-full rounded-lg border border-sky-500/18 bg-[#020b17]/75 pl-10 pr-3 text-[13px] text-cyan-50 outline-none transition placeholder:text-slate-500 focus:border-cyan-300/45 focus:shadow-[0_0_16px_rgba(34,211,238,.06)]"
               />
             </div>
@@ -788,7 +790,7 @@ export default function GroupManagement() {
                     <tr
                       key={group.group_id}
                       onDoubleClick={() => setSelectedGroup(group)}
-                      className="group h-[50px] border-b border-sky-500/[0.07] transition hover:bg-cyan-500/[0.035]"
+                      className="group-catalog-row group h-[50px] border-b border-sky-500/[0.07] transition hover:bg-cyan-500/[0.035]"
                     >
                       <td className="h-[50px] px-4 py-0 align-middle">
                         <button
@@ -853,9 +855,9 @@ export default function GroupManagement() {
             </div>
 
             {/* MOBILE CARDS */}
-            <div className="divide-y divide-sky-500/[0.07] md:hidden">
+            <div className="group-catalog-mobile-list divide-y divide-sky-500/[0.07] md:hidden">
               {!loading && items.map((group) => (
-                <div key={group.group_id} className="p-3">
+                <div key={group.group_id} className="group-catalog-mobile-row p-3">
                   <div className="flex items-start gap-3">
                     <div className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl border text-[12px] font-black ${
                       group.is_active
@@ -968,7 +970,7 @@ export default function GroupManagement() {
             visibility: actionPosition ? 'visible' : 'hidden',
             maxWidth: 'calc(100vw - 16px)', maxHeight: 'calc(100dvh - 16px)',
           }}
-          className="management-floating-surface z-[90] w-44 overflow-y-auto rounded-lg border border-cyan-400/20 bg-[#020b17] p-1.5 text-left shadow-[0_16px_45px_rgba(0,0,0,.62)]">
+          className="management-floating-surface z-[12050] w-44 overflow-y-auto rounded-lg border border-cyan-400/20 bg-[#020b17] p-1.5 text-left shadow-[0_16px_45px_rgba(0,0,0,.62)]">
           <button type="button" role="menuitem" onClick={() => {
             setSelectedGroup(actionGroup);
             setActionMenuId(null);
@@ -1023,10 +1025,6 @@ export default function GroupManagement() {
               <div className="mt-5 rounded-xl border border-sky-500/15 bg-[#061322]/45 p-3">
                 <div className="text-[10px] font-black tracking-[0.16em] text-slate-500 uppercase">Group Identity</div>
                 <dl className="mt-3 grid gap-3">
-                  <div>
-                    <dt className="text-[9px] tracking-[0.12em] text-slate-400 uppercase">Group ID</dt>
-                    <dd className="mt-1 break-all font-mono text-[11px] text-slate-300">{selectedGroup.group_id}</dd>
-                  </div>
                   <div>
                     <dt className="text-[9px] tracking-[0.12em] text-slate-400 uppercase">Description</dt>
                     <dd className="mt-1 text-[11px] leading-relaxed text-slate-400">{selectedGroup.description || '—'}</dd>

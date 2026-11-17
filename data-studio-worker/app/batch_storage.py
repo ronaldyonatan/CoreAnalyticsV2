@@ -58,3 +58,24 @@ def publish_outputs(root,run_id,outputs,progress=None):
         return manifest
     finally:
         if staging.exists():shutil.rmtree(staging)
+
+
+def publish_receipt(root,run_id,receipt):
+    """Commit metadata only for an external destination, never analytical rows."""
+    uuid_id(run_id);root=Path(root).resolve();final=contained(root,root/run_id)
+    staging=contained(root,root/('.receipt-'+run_id+'-'+uuid.uuid4().hex));staging.mkdir(mode=0o700)
+    reservation=root/('.publish-'+run_id)
+    manifest={'version':1,'run_id':run_id,'outputs':[receipt]}
+    try:
+        with (staging/'manifest.json').open('x') as stream:
+            json.dump(manifest,stream,allow_nan=False);stream.flush();os.fsync(stream.fileno())
+        try:fd=os.open(reservation,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+        except FileExistsError:raise BatchError('OUTPUT_ALREADY_EXISTS') from None
+        try:
+            os.close(fd)
+            if final.exists():raise BatchError('OUTPUT_ALREADY_EXISTS')
+            staging.rename(final)
+        finally:reservation.unlink(missing_ok=True)
+        return manifest
+    finally:
+        if staging.exists():shutil.rmtree(staging)

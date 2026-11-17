@@ -12,6 +12,7 @@ from flask import (
 
 from app.services.auth_service import get_user_access_profile
 from app.services.session_security import issue_session
+from app.services.session_security import current_session, valid_csrf
 from app.services.identification_service import (
     identification_service,
 )
@@ -22,6 +23,46 @@ voice_auth_bp = Blueprint(
     __name__,
     url_prefix="/api/voice",
 )
+
+
+@voice_auth_bp.route('/verify-archive', methods=['POST'])
+def verify_archive_voice():
+    """Recheck the speaker against the current session without issuing a session."""
+    session = current_session()
+    if not session or not session.get('user_id'):
+        return jsonify(success=False, code='AUTH_REQUIRED'), 401
+    if not valid_csrf():
+        return jsonify(success=False, code='CSRF_ORIGIN_REJECTED'), 403
+    request.max_content_length = 5_000_000
+    audio = request.files.get('audio')
+    if not audio:
+        return jsonify(success=False, code='AUDIO_REQUIRED'), 400
+    suffix = Path(audio.filename or '').suffix.lower()
+    if suffix not in {'.webm', '.wav', '.m4a', '.mp4', '.ogg'}:
+        return jsonify(success=False, code='AUDIO_FORMAT_INVALID'), 400
+    path = None
+    try:
+        user_id = str(session['user_id']).strip().lower()
+        access = get_user_access_profile(user_id)
+        routes = {str(item.get('route_key', '')).lower() for item in access.get('menus', []) if isinstance(item, dict)}
+        if 'executive_briefing' not in routes:
+            return jsonify(success=False, code='ARCHIVE_FORBIDDEN'), 403
+        fd, path = tempfile.mkstemp(prefix='core_archive_voice_', suffix=suffix)
+        os.close(fd)
+        audio.save(path)
+        result = identification_service.identify_from_file(path)
+        user = result.get('user')
+        matched_id = str(user.get('user_id', '')).strip().lower() if isinstance(user, dict) else ''
+        if result.get('success') is not True or result.get('decision') != 'VERIFIED' or matched_id != user_id:
+            return jsonify(success=False, code='VOICE_NOT_VERIFIED'), 403
+        response = jsonify(success=True)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+    except Exception:
+        return jsonify(success=False, code='VOICE_VERIFICATION_UNAVAILABLE'), 503
+    finally:
+        if path:
+            Path(path).unlink(missing_ok=True)
 
 
 # =============================================================

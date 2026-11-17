@@ -1,0 +1,16 @@
+.dataset-history { min-width: 0; padding: 24px; }
+.dataset-history h2 { margin: 0 0 6px; font-size: 20px; }
+.dataset-history h3 { margin: 0; font-size: 15px; }
+.dataset-history p { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.dataset-history-header, .dataset-history-schedule { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.dataset-history-header p { margin: 0; opacity: .75; }
+.dataset-history-actions { display: flex; align-items: center; gap: 10px; }
+.dataset-history-schedules { border: 1px solid var(--studio-border, #244151); border-radius: 10px; padding: 16px; margin: 20px 0; }
+.dataset-history-schedule { padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--studio-border, #244151); }
+.dataset-history-schedule strong { font-size: 13px; }
+.dataset-history-schedule p { margin: 6px 0; }
+.dataset-history-schedule small { font-size: 12px; opacity: .75; }
+.dataset-history-note { padding: 12px; border: 1px solid var(--studio-border, #244151); border-radius: 8px; }
+.dataset-details-tabs { overflow-x: auto; }
+.dataset-details-tabs button { white-space: nowrap; }
+@media(max-width:700px) { .dataset-history { padding: 16px; } }

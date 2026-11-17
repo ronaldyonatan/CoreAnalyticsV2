@@ -50,6 +50,21 @@ class PostgresChartTests(unittest.TestCase):
                 service.execute_postgresql_chart(self.target, self.source, self.spec)
         cursor.execute.assert_not_called()
 
+    def test_row_policy_is_applied_before_chart_grouping(self):
+        from app.services.studio_row_access_policy import parse_resolved_policy
+        connection=MagicMock()
+        cursor=connection.cursor.return_value.__enter__.return_value
+        cursor.fetchall.return_value=[]
+        fields=[{'name':'branch_name','type':'character varying(100)'}]
+        policy=parse_resolved_policy({'protected':True,'column':'branch_name','values':['Menteng','Kedoya']})
+        with patch.object(service,'_connect',return_value=connection), patch.object(service,'_object_metadata',return_value=(1,fields,fields)):
+            service.execute_postgresql_chart(self.target,self.source,self.spec,row_access=policy)
+        statement,params=cursor.execute.call_args.args
+        text=statement.as_string()
+        self.assertIn('WHERE CAST("branch_name" AS text) COLLATE "C" IN (%s,%s)',text)
+        self.assertLess(text.index('WHERE'),text.index('GROUP BY'))
+        self.assertEqual(params,['Menteng','Kedoya',2])
+
 
 if __name__ == '__main__':
     unittest.main()

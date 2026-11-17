@@ -33,23 +33,36 @@ def validate_batch_graph(graph):
             if not isinstance(step.get('type'),str) or step['type'] not in NATIVE_BATCH_STEPS:raise ValueError('BATCH_UNSUPPORTED_COMPONENT')
 
 
-def bind_run(owner,run_id,graph,definitions,target_resolver):
+def bind_run(owner,run_id,graph,definitions,target_resolver, *, row_access_resolver=None):
     """Called at dispatch after current-session/current-user authorization; result is private stdin only."""
     validate_batch_graph(graph)
     if not isinstance(run_id,str) or str(uuid.UUID(run_id))!=run_id:raise ValueError('BATCH_INVALID_RUN_ID')
     # Authorize every dataset before resolving ANY source credentials/network destination.
-    approved={}
+    approved={};approved_files={}
     for source in graph['sources']:
+        if source['kind']=='file':
+            from app.services.studio_file_sources import bind as bind_file
+            approved_files[source['id']]=bind_file(owner,source);continue
         if source['kind']!='dataset':continue
         identifier=str(uuid.UUID(source['dataset_id']))
         metadata=definitions.get(identifier)
         if not metadata:raise PermissionError('DATASET_NOT_FOUND')
         if metadata.get('access_mode')!='DIRECT':raise ValueError('BATCH_SOURCE_NOT_AVAILABLE')
         _reject_query_source(metadata, 'BATCH_QUERY_SOURCE_NOT_READY')
+        # Until policies can be propagated to every derived output, never
+        # materialize an unrestricted copy of a protected dataset.
+        if row_access_resolver is not None:
+            restriction=row_access_resolver(owner,identifier)
+            if restriction.protected: raise ValueError('BATCH_ROW_ACCESS_LINEAGE_UNSUPPORTED')
         approved[identifier]=metadata
     sources=[]
+    from app.services.studio_object_access import require_access
+    for output in graph['outputs']:
+        if 'destination' in output:require_access(owner,'CONNECTION',output['destination']['connection_id'],'execute')
     for source in graph['sources']:
         if source['kind']=='fixed':sources.append(copy.deepcopy(source));continue
+        if source['kind']=='file':
+            sources.append(approved_files[source['id']]);continue
         metadata=approved[str(uuid.UUID(source['dataset_id']))]
         target=target_resolver(owner,metadata['connection_id'])
         # Existing metadata has no connector type; treat it as SQL Server.
@@ -58,7 +71,8 @@ def bind_run(owner,run_id,graph,definitions,target_resolver):
         spec=resolve(kind)
         if spec.validate_target is None:raise ValueError('CONNECTOR_UNSUPPORTED')
         sources.append(spec.bind_source(source,metadata,target,spec.validate_target))
-    return {'run_id':run_id,'sources':sources,'nodes':copy.deepcopy(graph['nodes']),'outputs':copy.deepcopy(graph['outputs'])}
+    from app.services.studio_integrations import bind_destinations
+    return {'run_id':run_id,'sources':sources,'nodes':copy.deepcopy(graph['nodes']),'outputs':bind_destinations(owner,run_id,graph['outputs'])}
 
 
 def bind_stored_ingest(owner, run_id, graph, definitions, target_resolver):

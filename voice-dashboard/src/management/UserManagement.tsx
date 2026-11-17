@@ -7,6 +7,7 @@ import React, {
 } from 'react';
 
 import UserVoiceRegistration from './UserVoiceRegistration';
+import { UniverseToolbar } from '../design-system/components/universe';
 
 const API_BASE =
   import.meta.env.VITE_VOICE_API_URL ||
@@ -1247,7 +1248,7 @@ export default function UserManagement(
     'register'
   ) {
     return (
-      <div className="management-themed-root user-management-root box-border h-full min-h-0 w-full overflow-y-auto p-3 sm:p-4 lg:p-5">
+      <div className="management-themed-root user-management-root user-registration-view box-border h-full min-h-0 w-full overflow-y-auto p-3 sm:p-4 lg:p-5">
         <div className="management-stage mx-auto min-h-full w-full max-w-[1560px] overflow-hidden rounded-2xl border border-white/30 bg-white/[.10] shadow-[0_18px_48px_rgba(1,78,120,.14)] backdrop-blur-md">
         <div className="management-page-header sticky top-0 z-20 flex items-center justify-between border-b border-cyan-400/15 bg-[#010817]/88 px-3 py-2 backdrop-blur-xl sm:px-4">
           <button
@@ -1257,7 +1258,7 @@ export default function UserManagement(
             }
             className="inline-flex items-center gap-2 rounded-lg border border-cyan-400/25 bg-cyan-950/15 px-3 py-2 text-[11px] font-black tracking-[0.14em] text-cyan-200 uppercase transition hover:border-cyan-300/45 hover:bg-cyan-950/30"
           >
-            ← User Directory
+            ← Pengguna
           </button>
 
           <div className="text-right">
@@ -1289,7 +1290,7 @@ export default function UserManagement(
 
       <div className="management-stage relative mx-auto flex h-full min-h-0 w-full max-w-[1560px] flex-col overflow-hidden rounded-2xl border border-white/30 bg-white/[.10] shadow-[0_18px_48px_rgba(1,78,120,.14)] backdrop-blur-md">
         {/* HEADER */}
-        <div className="management-page-header flex flex-shrink-0 flex-col gap-3 border-b border-cyan-400/15 bg-[#020b18]/48 px-3 py-3 backdrop-blur-md sm:px-4 lg:flex-row lg:items-center lg:justify-between">
+        <UniverseToolbar className="management-page-header user-catalog-heading flex flex-shrink-0 flex-col gap-3 border-b border-cyan-400/15 bg-[#020b18]/48 px-3 py-3 backdrop-blur-md sm:px-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <div className="text-[10px] font-black tracking-[0.22em] text-cyan-400 uppercase">
               CoreAnalytics · Management Center
@@ -1297,7 +1298,7 @@ export default function UserManagement(
 
             <div className="mt-1 flex items-center gap-2">
               <h1 className="truncate text-lg font-black tracking-tight text-cyan-50 sm:text-xl">
-                User Directory
+                Pengguna
               </h1>
 
               <span className="hidden rounded border border-cyan-400/20 bg-cyan-950/20 px-2 py-0.5 text-[9px] font-black tracking-[0.16em] text-cyan-300 uppercase sm:inline-flex">
@@ -1341,15 +1342,15 @@ export default function UserManagement(
               <span className="text-base leading-none">
                 +
               </span>
-              Register User
+              Tambah pengguna
             </button>
           </div>
-        </div>
+        </UniverseToolbar>
 
         {/* SCROLL CONTENT */}
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-4">
           {/* METRICS */}
-          <div className="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
+          <div className="user-catalog-metrics grid grid-cols-2 gap-2.5 xl:grid-cols-4">
             <MetricCard
               label="Total Users"
               value={
@@ -1403,7 +1404,8 @@ export default function UserManagement(
                     e.target.value
                   )
                 }
-                placeholder="Search display name, username, or email..."
+                aria-label="Cari pengguna berdasarkan nama, username, atau email"
+                placeholder="Cari nama, username, atau email…"
                 className="management-input h-10 w-full rounded-lg border border-sky-500/18 bg-[#020b17]/75 pl-10 pr-3 text-[13px] text-cyan-50 outline-none transition placeholder:text-slate-500 focus:border-cyan-300/45 focus:shadow-[0_0_16px_rgba(34,211,238,.06)]"
               />
             </div>
@@ -1538,7 +1540,7 @@ export default function UserManagement(
                               user
                             )
                           }
-                          className="group border-b border-sky-500/[0.07] transition hover:bg-cyan-500/[0.035]"
+                          className="user-catalog-row group border-b border-sky-500/[0.07] transition hover:bg-cyan-500/[0.035]"
                         >
                           <td className="px-4 py-3">
                             <button
@@ -1655,6 +1657,8 @@ export default function UserManagement(
                                       : user.user_id
                                 );
                               }}
+                              aria-label={`Aksi untuk ${user.display_name || user.username}`}
+                              aria-expanded={actionMenuId === user.user_id}
                               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-slate-500 transition hover:border-cyan-400/20 hover:bg-cyan-950/20 hover:text-cyan-200"
                             >
                               <MoreIcon />
@@ -1740,7 +1744,7 @@ export default function UserManagement(
             </div>
 
             {/* MOBILE CARDS */}
-            <div className="divide-y divide-sky-500/[0.07] md:hidden">
+            <div className="user-catalog-mobile-list divide-y divide-sky-500/[0.07] md:hidden">
               {!loading &&
                 items.map(
                   (user) => (
@@ -1748,7 +1752,7 @@ export default function UserManagement(
                       key={
                         user.user_id
                       }
-                      className="p-3"
+                      className="user-catalog-mobile-row p-3"
                     >
                       <div className="flex items-start gap-3">
                         <div

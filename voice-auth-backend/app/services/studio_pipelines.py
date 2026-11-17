@@ -3,6 +3,7 @@ from app.services.studio_object_access import require_access, visible_rows
 import copy
 import json
 import math
+import os
 import uuid
 from app.clients.core_api_client import core_api
 from app.services.studio_connections import _rows
@@ -28,12 +29,19 @@ def validate_document(value):
     nodes,edges=value['nodes'],value['edges']
     if not isinstance(nodes,list) or not 1<=len(nodes)<=30 or not isinstance(edges,list) or len(edges)>60:raise PipelineError('PIPELINE_DOCUMENT_INVALID')
     ids=set()
-    allowed={'label','datasetId','fixedColumns','fixedRows','columns','renames','rules','filterExpression','outputName','utilityConfig','calculations','textRules','textColumns','textOutput','textDelimiter','textRemove','textKeepExtra','splitNames','formulas','filterOp','filterColumn','filterValue'}
+    allowed={'label','datasetId','fixedColumns','fixedRows','columns','renames','rules','filterExpression','outputName','utilityConfig','calculations','textRules','textColumns','textOutput','textDelimiter','textRemove','textKeepExtra','splitNames','formulas','filterOp','filterColumn','filterValue','fileSource','destination'}
     for n in nodes:
         if not isinstance(n,dict) or set(n)!={'id','position','data','type'} or n['type']!='pipeline' or not isinstance(n['id'],str) or not n['id'] or len(n['id'])>80 or n['id'] in ids:raise PipelineError('PIPELINE_DOCUMENT_INVALID')
         ids.add(n['id'])
         if not isinstance(n['position'],dict) or set(n['position'])!={'x','y'} or any(type(x) not in (int,float) or not math.isfinite(x) or abs(x)>10**7 for x in n['position'].values()):raise PipelineError('PIPELINE_POSITION_INVALID')
         if not isinstance(n['data'],dict) or set(n['data'])-allowed or not isinstance(n['data'].get('label'),str):raise PipelineError('PIPELINE_DOCUMENT_INVALID')
+        if n['data'].get('fileSource') is not None:
+            ref=n['data']['fileSource']
+            if not isinstance(ref,dict) or set(ref)!={'source_id','name','columns','reusable'} or type(ref['reusable'])is not bool or not isinstance(ref['name'],str) or len(ref['name'])>150:raise PipelineError('PIPELINE_DOCUMENT_INVALID')
+            identifier(ref['source_id'])
+        if n['data'].get('destination') is not None:
+            from app.services.studio_integrations import validate_destination
+            validate_destination(n['data']['destination'])
     edge_ids=set()
     for e in edges:
         if not isinstance(e,dict) or set(e)-{'id','source','target','sourceHandle','targetHandle'} or not {'id','source','target'}<=set(e) or not isinstance(e['id'],str) or e['id'] in edge_ids or not 1<=len(e['id'])<=180 or e['source'] not in ids or e['target'] not in ids:raise PipelineError('PIPELINE_EDGE_INVALID')
@@ -96,22 +104,74 @@ class PipelineStore:
     def authorize_sources(self, owner, graph):
         if graph is None:return
         for source in graph['sources']:
+            if source['kind'] == 'file':
+                from app.services.studio_file_sources import get
+                metadata=get(owner,source['file_source_id'])
+                if metadata['columns']!=source['schema']:raise PipelineError('FILE_SCHEMA_CHANGED')
             if source['kind'] == 'dataset':
                 require_access(owner, 'DATASET', source['dataset_id'])
 
+        for output in graph['outputs']:
+            if 'destination' in output:require_access(owner,'CONNECTION',output['destination']['connection_id'],'execute')
+
     def outputs(self,owner):
-        return visible_rows(owner, 'PIPELINE', json.loads(self.call('Outputs',owner).get('items_json') or '[]'), 'pipeline_id')
+        rows=visible_rows(owner, 'PIPELINE', json.loads(self.call('Outputs',owner).get('items_json') or '[]'), 'pipeline_id')
+        if os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED','').strip().lower() != 'true': return rows
+        visible=[]
+        for row in rows:
+            try:
+                self.output(owner,row['output_version_id'])
+                visible.append(row)
+            except PipelineError as exc:
+                if str(exc) != 'PIPELINE_ROW_ACCESS_BLOCKED': raise
+        return visible
     def output(self,owner,output_id):
         row=self.call('Output',owner,OutputVersionID=identifier(output_id))
-        run = self.job(owner, row.get('run_id'))
+        run = self._job(owner, row.get('run_id'))
         row['pipeline_id'] = run['pipeline_id']
+        if os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED','').strip().lower() == 'true':
+            from app.services.studio_row_access_lineage import require_unprotected_output
+            from app.services.studio_row_access_metadata import source_protected_for_pipeline
+            from app.services.studio_row_access_policy import RowAccessPolicyError
+            try:
+                require_unprotected_output(owner,row,self,source_protected_for_pipeline)
+            except RowAccessPolicyError as exc:
+                if str(exc)=='ROW_ACCESS_DERIVED_OUTPUT_BLOCKED':
+                    raise PipelineError('PIPELINE_ROW_ACCESS_BLOCKED',403) from None
+                raise PipelineError('PIPELINE_ROW_ACCESS_UNAVAILABLE',503) from None
         return row
     def jobs(self,owner):
-        return visible_rows(owner, 'PIPELINE', json.loads(self.call('Jobs',owner).get('items_json') or '[]'), 'pipeline_id')
-    def job(self,owner,run_id):
+        rows=visible_rows(owner, 'PIPELINE', json.loads(self.call('Jobs',owner).get('items_json') or '[]'), 'pipeline_id')
+        return [self._filter_job_outputs(owner,row) for row in rows] if os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED','').strip().lower() == 'true' else rows
+    def _job(self,owner,run_id):
         row=self.call('Job',owner,RunID=identifier(run_id))
         require_access(owner, 'PIPELINE', row.get('pipeline_id'))
         return row
+    def job(self,owner,run_id):
+        row=self._job(owner,run_id)
+        return self._filter_job_outputs(owner,row) if os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED','').strip().lower() == 'true' else row
+    def _filter_job_outputs(self,owner,row):
+        # Job histories also contain output names, schemas and row counts.
+        # Never expose those for blocked or unverifiable lineage.
+        try:
+            raw=row.get('outputs_json')
+            outputs=json.loads(raw) if isinstance(raw,str) else [] if raw is None else raw
+            if not isinstance(outputs,list): raise ValueError('invalid outputs')
+            visible=[]
+            for output in outputs:
+                if not isinstance(output,dict) or not isinstance(output.get('output_version_id'),str): raise ValueError('invalid output')
+                try:
+                    self.output(owner,output['output_version_id'])
+                    visible.append(output)
+                except PipelineError as exc:
+                    if str(exc) != 'PIPELINE_ROW_ACCESS_BLOCKED': raise
+            result=dict(row);result['outputs_json']=json.dumps(visible,ensure_ascii=False)
+            if 'output_count' in result: result['output_count']=len(visible)
+            return result
+        except PipelineError:
+            raise
+        except Exception:
+            raise PipelineError('PIPELINE_ROW_ACCESS_UNAVAILABLE',503) from None
     def cancel(self,owner,run_id):
         row=self.job(owner,run_id)
         require_access(owner, 'PIPELINE', row.get('pipeline_id'), 'execute')

@@ -45,7 +45,7 @@ def create_app(root, token):
             return jsonify(success=False, code='PARQUET_READER_AUTH_REQUIRED'), 403
         try:
             payload = request.get_json(silent=True)
-            if not isinstance(payload, dict) or set(payload) != {'run_id','node_id','spec'}:
+            if not isinstance(payload, dict) or not {'run_id','node_id','spec'}.issubset(payload) or set(payload)-{'run_id','node_id','spec','row_access'}:
                 raise OutputError('PARQUET_REQUEST_INVALID',400)
             run_id, node_id = payload['run_id'], payload['node_id']
             # Validate IDs through the existing immutable-output validation contract.
@@ -54,6 +54,8 @@ def create_app(root, token):
             spec=payload['spec']
             if not isinstance(spec,dict):
                 raise OutputError('CHART_QUERY_INVALID',400)
+            if 'row_access' in payload and not isinstance(payload['row_access'], dict):
+                raise OutputError('CHART_ROW_ACCESS_INVALID',400)
             schema, groups, row_count = output_index(str(Path(root).resolve()),run_id,node_id)
             # output_index verified manifest, row count, _SUCCESS, and part files.
             artifact_dir=Path(root).resolve()/run_id
@@ -64,7 +66,7 @@ def create_app(root, token):
             if len(matches)!=1:
                 raise OutputError('PARQUET_OUTPUT_NOT_FOUND',404)
             directory=safe_file(Path(root).resolve(),artifact_dir/('output-'+str(matches[0][0])))
-            result=aggregate_parquet(directory,spec)
+            result=aggregate_parquet(directory,spec,payload.get('row_access')) if 'row_access' in payload else aggregate_parquet(directory,spec)
             return jsonify(success=True,data=result)
         except OutputError as exc:
             return jsonify(success=False,code=str(exc)),exc.http_status

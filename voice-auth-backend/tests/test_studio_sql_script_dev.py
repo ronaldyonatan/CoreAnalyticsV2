@@ -5,6 +5,7 @@ from unittest.mock import patch
 from flask import Flask
 
 from app.connectors.sqlserver import SqlServerTarget
+from app.connectors.postgresql_adapter import PostgreSQLTarget
 from app.routes import studio_datasets_api as api
 from app.services import studio_source_sql_script_dev as service
 from app.services import studio_source_sql_script_runner as runner
@@ -21,6 +22,37 @@ class SqlScriptDevTests(unittest.TestCase):
         app = Flask(__name__)
         app.register_blueprint(api.studio_datasets_bp)
         self.client = app.test_client()
+
+    def test_all_connections_use_server_engine_and_reject_non_sql(self):
+        env = {**ENV, 'STUDIO_SQL_SCRIPT_ALL_CONNECTIONS_ENABLED': 'true'}
+        for engine in ('SQLSERVER', 'POSTGRESQL', 'TYPESENSE'):
+            rows = [{'connection_id': OTHER, 'connection_type': engine, 'is_active': True}]
+            with self.subTest(engine=engine), patch.dict('os.environ', env, clear=True), patch.object(api, '_principal', return_value=CONNECTION), patch.object(api, '_require_object_access'), patch('app.services.studio_connections.list_connections', return_value=rows):
+                response = self.client.get('/api/studio/datasets/query-script-dev/status', query_string={'connection_id':OTHER})
+                self.assertEqual(response.json['data']['available'], engine != 'TYPESENSE')
+
+    def test_all_connections_still_require_edit_access_before_metadata(self):
+        from app.services.studio_object_access import AccessError
+        env = {**ENV, 'STUDIO_SQL_SCRIPT_ALL_CONNECTIONS_ENABLED': 'true'}
+        with patch.dict('os.environ', env, clear=True), patch.object(api, '_principal', return_value=CONNECTION), patch.object(api, '_require_object_access', side_effect=AccessError('OBJECT_ACCESS_DENIED', 403)), patch('app.services.studio_connections.list_connections') as listing:
+            response = self.client.get('/api/studio/datasets/query-script-dev/status', query_string={'connection_id':OTHER})
+            self.assertFalse(response.json['data']['available'])
+            listing.assert_not_called()
+
+    def test_all_connections_preview_uses_actual_sqlserver_or_postgres(self):
+        env = {**ENV, 'STUDIO_SQL_SCRIPT_ALL_CONNECTIONS_ENABLED': 'true'}
+        for engine, target in [('sqlserver', SqlServerTarget('host', 1433, 'db', 'reader', 'synthetic')), ('postgresql', PostgreSQLTarget('host', 5432, 'db', 'reader', 'synthetic'))]:
+            rows = [{'connection_id': OTHER, 'connection_type': engine, 'is_active': True}]
+            with self.subTest(engine=engine), patch.dict('os.environ', env, clear=True), patch.object(api, '_principal', return_value=CONNECTION), patch.object(api, '_mutating'), patch.object(api, '_require_object_access'), patch('app.services.studio_connections.list_connections', return_value=rows), patch.object(api, '_target', return_value=target), patch.object(service, 'preview', return_value={'columns': ['x'], 'rows': [[1]], 'has_more':False}) as run:
+                response = self.client.post('/api/studio/datasets/query-script-dev/preview', json={'connection_id':OTHER, 'query':'SELECT 1'})
+                self.assertEqual(response.status_code, 200)
+                run.assert_called_once_with(target, 'SELECT 1')
+
+    def test_all_connections_missing_or_inactive_metadata_is_denied(self):
+        with patch.dict('os.environ', {'STUDIO_SQL_SCRIPT_ALL_CONNECTIONS_ENABLED':'true'}, clear=True):
+            for rows in ([], [{'connection_id':OTHER, 'connection_type':'SQLSERVER', 'is_active':False}]):
+                with patch('app.services.studio_connections.list_connections', return_value=rows), self.assertRaisesRegex(ValueError, 'QUERY_SCRIPT_SOURCE_UNSUPPORTED'):
+                    service.connection_dialect(CONNECTION, OTHER)
 
     def test_disabled_and_wrong_connection_never_resolve_credentials(self):
         with patch.object(api, '_principal', return_value=CONNECTION), patch.object(api, '_mutating'), \
@@ -57,6 +89,25 @@ class SqlScriptDevTests(unittest.TestCase):
         self.assertNotIn('SELECT 1', str(command))
         payload = json.loads(run.call_args.kwargs['input'])
         self.assertEqual(payload['query'], 'SELECT 1')
+
+    def test_postgres_preview_is_opt_in_and_uses_postgres_child(self):
+        target = PostgreSQLTarget('host', 5432, 'db', 'reader', 'synthetic', encrypt=False)
+        env = {**ENV, 'STUDIO_POSTGRESQL_SCRIPT_DEV_CONNECTION_ID': OTHER}
+        data = {'columns':['x'], 'rows':[[1]], 'has_more':False}
+        proc = SimpleNamespace(returncode=0, stdout=json.dumps({'success':True, 'data':data}).encode())
+        with patch.dict('os.environ', env, clear=True), patch.object(api, '_principal', return_value=CONNECTION), \
+             patch.object(api, '_mutating'), patch.object(api, '_require_object_access'), \
+             patch.object(api, '_target', return_value=target), patch.object(service.subprocess, 'run', return_value=proc) as run:
+            response = self.client.post('/api/studio/datasets/query-script-dev/preview', json={'connection_id':OTHER, 'query':'SELECT 1'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(run.call_args.kwargs['input'])['dialect'], 'postgresql')
+
+    def test_postgres_save_stays_disabled_before_metadata_migration(self):
+        env = {**ENV, 'STUDIO_POSTGRESQL_SCRIPT_DEV_CONNECTION_ID': OTHER, 'STUDIO_SQL_SCRIPT_DATASET_DEV_ENABLED':'true'}
+        with patch.dict('os.environ', env, clear=True), patch.object(api, '_principal', return_value=CONNECTION), \
+             patch.object(api, '_require_object_access'):
+            response = self.client.get('/api/studio/datasets/query-script-dev/status', query_string={'connection_id':OTHER})
+        self.assertEqual(response.json['data'], {'available':True, 'save_available':False})
 
     def test_csrf_denial_precedes_target_access(self):
         with patch.object(api, '_principal', return_value=CONNECTION), \

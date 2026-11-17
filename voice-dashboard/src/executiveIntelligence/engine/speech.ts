@@ -7,6 +7,8 @@ export interface FridaySpeechOptions {
   onStart?: () => void;
 }
 
+let speechGeneration = 0;
+
 function getSpeechSynthesis(): SpeechSynthesis | null {
   if (typeof window === "undefined") return null;
   return window.speechSynthesis ?? null;
@@ -34,12 +36,12 @@ function waitForVoices(
   });
 }
 
-function scoreFridayVoice(voice: SpeechSynthesisVoice): number {
+function scoreFridayVoice(voice: SpeechSynthesisVoice, locale: string): number {
   const name = voice.name.toLowerCase();
   const lang = voice.lang.toLowerCase();
   let score = 0;
 
-  if (lang.startsWith("id")) score += 100;
+  if (lang === locale.toLowerCase()) score += 100;
 
   // Common female-voice hints across macOS/Chrome/Windows.
   if (
@@ -60,17 +62,21 @@ function scoreFridayVoice(voice: SpeechSynthesisVoice): number {
 }
 
 async function pickFridayVoice(
-  synth: SpeechSynthesis
+  synth: SpeechSynthesis,
+  locale: string
 ): Promise<SpeechSynthesisVoice | null> {
   const voices = await waitForVoices(synth);
-  if (!voices.length) return null;
+  const prefix = locale.toLowerCase().split('-')[0];
+  const matching = voices.filter(voice => voice.lang.toLowerCase().split('-')[0] === prefix);
+  if (!matching.length) return null;
 
-  return [...voices].sort(
-    (a, b) => scoreFridayVoice(b) - scoreFridayVoice(a)
+  return matching.sort(
+    (a, b) => scoreFridayVoice(b, locale) - scoreFridayVoice(a, locale)
   )[0] ?? null;
 }
 
 export function cancelFridaySpeech(): void {
+  speechGeneration += 1;
   const synth = getSpeechSynthesis();
   synth?.cancel();
 }
@@ -95,12 +101,15 @@ export async function speakFriday(
     synth.resume();
   } catch {}
 
-  const voice = await pickFridayVoice(synth);
+  const generation = speechGeneration;
+  const locale = options.lang ?? 'id-ID';
+  const voice = await pickFridayVoice(synth, locale);
+  if (generation !== speechGeneration) return;
 
   return new Promise<void>((resolve) => {
     const utterance = new SpeechSynthesisUtterance(text);
 
-    utterance.lang = options.lang ?? "id-ID";
+    utterance.lang = locale;
     utterance.rate = options.rate ?? 0.92;
     utterance.pitch = options.pitch ?? 1.08;
     utterance.volume = options.volume ?? 1;

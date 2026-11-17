@@ -1,3 +1,5 @@
+import type { FileSourceRef } from './FileSourceEditor';
+import type { TypesenseConfig } from './TypesenseDestinationEditor';
 import { compileAI, AI_STEPS } from './aiPreview.ts';
 import { compilePerformance, PERFORMANCE_STEPS } from './performancePreview.ts';
 import type { StoredColumns } from './performancePreview.ts';
@@ -9,17 +11,17 @@ import { compileUtility, UTILITY_PREVIEW_STEPS } from './utilityPreview.ts';
 import type { UtilityData } from './utilityPreview.ts';
 import { compileRelational, JOIN_STEPS, outputPorts, RELATIONAL_STEPS } from './relationalPreview.ts';
 import { parseFormula } from './expressionPreview.ts';
-export type PreviewData = TextData & UtilityData & { datasetId?: string; fixedColumns?: string[]; fixedRows?: string[][]; columns?: string[]; renames?: Record<string, string>; rules?: { column: string; op: string; value: string }[]; filterExpression?: string; outputName?: string };
+export type PreviewData = TextData & UtilityData & { fileSource?: FileSourceRef; destination?: TypesenseConfig; datasetId?: string; fixedColumns?: string[]; fixedRows?: string[][]; columns?: string[]; renames?: Record<string, string>; rules?: { column: string; op: string; value: string }[]; filterExpression?: string; outputName?: string };
 export type GraphNode = { id: string; data: PreviewData };
 export type GraphEdge = { source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null };
 type Names = string[] | undefined;
 type Ref = { node: string; port: string };
 export function needsGraph(nodes: GraphNode[], edges: GraphEdge[]) {
-  return nodes.some(node => AI_STEPS.includes(node.data.label) || PERFORMANCE_STEPS.includes(node.data.label) || SCIENCE_STEPS.includes(node.data.label) || RELATIONAL_STEPS.includes(node.data.label) || SCRIPTING_STEPS.includes(node.data.label) || node.data.filterExpression?.trim()) || nodes.filter(node => ['Fixed Input', 'Input Dataset'].includes(node.data.label)).length > 1 || nodes.filter(node => node.data.label === 'Output Dataset').length > 1 || nodes.some(node => edges.filter(edge => edge.source === node.id).length > 1);
+  return nodes.some(node => node.data.label === 'Input File' || node.data.destination) || nodes.some(node => AI_STEPS.includes(node.data.label) || PERFORMANCE_STEPS.includes(node.data.label) || SCIENCE_STEPS.includes(node.data.label) || RELATIONAL_STEPS.includes(node.data.label) || SCRIPTING_STEPS.includes(node.data.label) || node.data.filterExpression?.trim()) || nodes.filter(node => ['Fixed Input', 'Input Dataset'].includes(node.data.label)).length > 1 || nodes.filter(node => node.data.label === 'Output Dataset').length > 1 || nodes.some(node => edges.filter(edge => edge.source === node.id).length > 1);
 }
 export function compileGraph(nodes: GraphNode[], edges: GraphEdge[], datasetColumns: Record<string, string[]> = {}, partial = false) {
   const ports: Record<string, Record<string, Names>> = {}, inputColumns: Record<string, Names[]> = {}, errors: Record<string, string> = {};
-  const sources: Record<string, unknown>[] = [], operations: { id: string; inputs: Ref[]; steps: Record<string, unknown>[] }[] = [], outputs: { id: string; name: string; input: Ref }[] = [];
+  const sources: Record<string, unknown>[] = [], operations: { id: string; inputs: Ref[]; steps: Record<string, unknown>[] }[] = [], outputs: { id: string; name: string; input: Ref; destination?: TypesenseConfig }[] = [];
   const stores: Record<string, StoredColumns> = {}, availableStores: Record<string, StoredColumns[]> = {}, ancestors: Record<string, Set<string>> = {};
   const visited = new Set<string>(), visiting = new Set<string>();
   const fail = (message: string): never => { throw new Error(message); };
@@ -39,7 +41,7 @@ export function compileGraph(nodes: GraphNode[], edges: GraphEdge[], datasetColu
     ancestors[node.id] = new Set(refs.flatMap(ref => [ref.node, ...(ancestors[ref.node] ?? [])]));
     availableStores[node.id] = Object.values(stores).filter(store => ancestors[node.id].has(store.id));
     try {
-      const { data } = node, source = ['Fixed Input', 'Input Dataset'].includes(data.label);
+      const { data } = node, source = ['Fixed Input', 'Input Dataset', 'Input File'].includes(data.label);
       if (SUPERVISED_STEPS.includes(data.label) ? !(incoming.length >= 1 && incoming.length <= 2 && ordered[0]?.targetHandle === 'train' && (incoming.length === 1 || ordered[1]?.targetHandle === 'predict')) : incoming.length !== (source ? 0 : JOIN_STEPS.includes(data.label) ? 2 : 1)) fail(`${data.label}: hubungkan ${SUPERVISED_STEPS.includes(data.label) ? 'Training dan Predict opsional' : source ? 'tanpa input' : JOIN_STEPS.includes(data.label) ? 'dua input Left dan Right' : 'tepat satu input'}.`);
       if (JOIN_STEPS.includes(data.label) && (ordered[0]?.targetHandle !== 'left' || ordered[1]?.targetHandle !== 'right')) fail(`${data.label}: gunakan port Left dan Right masing-masing satu kali.`);
       for (const ref of refs) if (!ports[ref.node] || !(ref.port in ports[ref.node])) fail('Pilih port output cabang yang tersedia.');
@@ -47,12 +49,16 @@ export function compileGraph(nodes: GraphNode[], edges: GraphEdge[], datasetColu
         const columns = (data.fixedColumns ?? []).map(name => name.trim()), rows = data.fixedRows ?? [];
         if (!columns.length || columns.length > 30 || columns.some(name => !name || name.length > 128) || new Set(columns.map(name => name.toLowerCase())).size !== columns.length || !rows.length || rows.length > 50 || rows.some(row => row.length !== columns.length || row.some(value => typeof value !== 'string' || value.length > 256))) fail('Fixed Input memerlukan 1–30 kolom unik dan 1–50 baris teks.');
         ports[node.id] = { main: columns }; sources.push({ id: node.id, kind: 'fixed', columns, rows });
+      } else if (data.label === 'Input File') {
+        if (!data.fileSource) fail('Upload dan preview file terlebih dahulu.');
+        ports[node.id] = { main: data.fileSource!.columns.map(column => column.name) };
+        sources.push({ id: node.id, kind: 'file', file_source_id: data.fileSource!.source_id, schema: data.fileSource!.columns });
       } else if (data.label === 'Input Dataset') {
         if (!data.datasetId) fail('Pilih dataset pada Input Dataset.');
         ports[node.id] = { main: datasetColumns[data.datasetId!] }; sources.push({ id: node.id, kind: 'dataset', dataset_id: data.datasetId });
       } else if (data.label === 'Output Dataset') {
         const name = data.outputName?.trim() || `Output ${outputs.length + 1}`; if (name.length > 150) fail('Nama output maksimal 150 karakter.');
-        outputs.push({ id: node.id, name, input: refs[0] }); ports[node.id] = { main: inputColumns[node.id][0] };
+        outputs.push({ id: node.id, name, input: refs[0], ...(data.destination ? { destination: data.destination } : {}) }); ports[node.id] = { main: inputColumns[node.id][0] };
       } else {
         const left = inputColumns[node.id][0], right = inputColumns[node.id][1];
         let steps: Record<string, unknown>[] = [];

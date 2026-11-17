@@ -75,13 +75,48 @@ class DashboardTests(unittest.TestCase):
             if action == 'GET':
                 return {'success':True,'dashboard_id':CARD,'dashboard_name':stored['Name'],'version':1,'document_json':stored['Document']}
             raise AssertionError(action)
-        with patch.object(routes,'_principal',return_value=USER), patch.object(routes,'_mutating'), patch.object(service,'get_chart',return_value=chart), patch.object(studio_charts_api,'authorized_dataset'), patch.object(service,'_call',side_effect=gateway):
+        with patch.object(routes,'_principal',return_value=USER), patch.object(routes,'_viewer_principal',return_value=USER), patch.object(routes,'_mutating'), patch.object(service,'get_chart',return_value=chart), patch.object(studio_charts_api,'authorized_dataset'), patch.object(service,'_call',side_effect=gateway):
             created=self.client.post('/api/studio/designer/dashboards',json={'name':'Test','document':DOCUMENT_V2,'dashboard_id':CARD})
             reopened=self.client.get(f'/api/studio/designer/dashboards/{CARD}')
         self.assertEqual(created.status_code,200)
         self.assertEqual(reopened.status_code,200)
         self.assertEqual(reopened.json['data']['document'],DOCUMENT_V2)
         self.assertEqual(json.loads(stored['Document']),DOCUMENT_V2)
+
+    def test_viewer_requires_session_and_dashboard_access(self):
+        with patch.object(routes, '_viewer_principal', side_effect=PermissionError('AUTH_REQUIRED')):
+            response = self.client.get(f'/api/studio/designer/dashboards/{CARD}')
+        self.assertEqual(response.status_code, 401)
+        with patch.object(routes, '_viewer_principal', return_value=USER), patch.object(routes, 'get_dashboard', side_effect=service.DashboardError('DASHBOARD_NOT_FOUND', 404)):
+            response = self.client.get(f'/api/studio/designer/dashboards/{CARD}/charts/{CHART}')
+        self.assertEqual(response.status_code, 404)
+
+    def test_viewer_cannot_use_chart_outside_dashboard_or_change_dataset(self):
+        from app.routes import studio_charts_api
+        chart={'config': {'dataset_id': CARD, 'dataset_kind':'DIRECT'}}
+        with patch.object(routes, '_viewer_principal', return_value=USER), patch.object(routes, '_mutating'), patch.object(routes, 'get_dashboard', return_value={'document':DOCUMENT_V2}), patch('app.services.studio_charts.get_chart', return_value=chart), patch.object(studio_charts_api, 'query') as query:
+            outside = self.client.get(f'/api/studio/designer/dashboards/{CARD}/charts/{FRAME}')
+            wrong_source = self.client.post(f'/api/studio/designer/dashboards/{CARD}/charts/{CHART}/query', json={'dataset_id':USER,'dataset_kind':'DIRECT'})
+        self.assertEqual(outside.status_code,404)
+        self.assertEqual(wrong_source.status_code,404)
+        query.assert_not_called()
+
+    def test_viewer_query_requires_csrf_and_delegates_source_checks(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from flask import jsonify
+        chart={'config': {'dataset_id': CARD, 'dataset_kind':'DIRECT'}}
+        handler=Mock(side_effect=lambda actor: jsonify(success=True, data={'rows':[]}))
+        path=f'/api/studio/designer/dashboards/{CARD}/charts/{CHART}/query'
+        with patch.object(routes, '_viewer_principal', return_value=USER), patch.object(routes, 'get_dashboard', return_value={'document':DOCUMENT_V2}), patch('app.services.studio_charts.get_chart', return_value=chart), patch('app.routes.studio_charts_api.query', SimpleNamespace(__wrapped__=handler)):
+            with patch.object(routes, '_mutating', side_effect=PermissionError('CSRF_ORIGIN_REJECTED')):
+                denied=self.client.post(path,json={'dataset_id':CARD,'dataset_kind':'DIRECT'})
+            self.assertEqual(denied.status_code,403)
+            handler.assert_not_called()
+            with patch.object(routes, '_mutating'):
+                allowed=self.client.post(path,json={'dataset_id':CARD,'dataset_kind':'DIRECT'})
+            self.assertEqual(allowed.status_code,200)
+            handler.assert_called_once_with(USER)
 
     def test_large_payload_is_rejected_before_json_parsing(self):
         with patch.object(routes, '_principal', return_value=USER), patch.object(routes, '_mutating'), patch.object(routes, 'save_dashboard') as save:

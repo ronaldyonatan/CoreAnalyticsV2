@@ -4,7 +4,7 @@ import OwnershipPicker from './OwnershipPicker';
 /** Defers ownership RPC for catalog entries until they're visible.
  * Object authorization is always enforced server-side; this component is presentation only. */
 export default function OwnershipGrid({ objectType, objectId, fallbackOwner }: {
-  objectType: 'DATASET' | 'CONNECTION' | 'PIPELINE' | 'SCHEDULE' | 'CHART';
+  objectType: 'DATASET' | 'CONNECTION' | 'PIPELINE' | 'SCHEDULE' | 'CHART' | 'DASHBOARD';
   objectId: string;
   fallbackOwner?: string;
 }) {

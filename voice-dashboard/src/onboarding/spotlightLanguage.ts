@@ -1,8 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 
 export type SpotlightLanguage = 'id' | 'en';
 
 const LANGUAGE_STORAGE_KEY = 'core_spotlight_language_v2';
+const LANGUAGE_EVENT = 'coreanalytics:language-changed';
+let sessionLanguage: SpotlightLanguage | null = null;
 
 export const SPOTLIGHT_LANGUAGE_OPTIONS: Array<{
   value: SpotlightLanguage;
@@ -64,6 +66,7 @@ export const SPOTLIGHT_UI: Record<
 
 function readInitialLanguage(): SpotlightLanguage {
   if (typeof window === 'undefined') return 'en';
+  if (sessionLanguage) return sessionLanguage;
 
   try {
     const stored = localStorage.getItem(LANGUAGE_STORAGE_KEY);
@@ -84,20 +87,33 @@ function readInitialLanguage(): SpotlightLanguage {
   return 'en';
 }
 
-function persistLanguage(language: SpotlightLanguage) {
+export function setAppLanguage(language: SpotlightLanguage) {
+  sessionLanguage = language;
   try {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
   } catch {
     // Language switching still works for the current session.
   }
+  document.documentElement.lang = language;
+  window.dispatchEvent(new Event(LANGUAGE_EVENT));
+}
+
+export function getAppLanguage(): SpotlightLanguage { return readInitialLanguage(); }
+
+function subscribeLanguage(callback: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === LANGUAGE_STORAGE_KEY) { sessionLanguage = null; callback(); }
+  };
+  window.addEventListener(LANGUAGE_EVENT, callback);
+  window.addEventListener('storage', onStorage);
+  return () => { window.removeEventListener(LANGUAGE_EVENT, callback); window.removeEventListener('storage', onStorage); };
 }
 
 export default function useSpotlightLanguage() {
-  const [language, setLanguageState] = useState<SpotlightLanguage>(readInitialLanguage);
+  const language = useSyncExternalStore(subscribeLanguage, readInitialLanguage, () => 'en' as SpotlightLanguage);
 
   const setLanguage = useCallback((next: SpotlightLanguage) => {
-    setLanguageState(next);
-    persistLanguage(next);
+    setAppLanguage(next);
   }, []);
 
   return {

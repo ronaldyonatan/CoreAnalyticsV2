@@ -133,12 +133,16 @@ def _where(filters, supported):
                 clauses.append(sql.SQL('(')+sql.SQL(' OR ').join(parts)+sql.SQL(')'))
     return clauses,params
 
-def preview_postgresql_object(target, source, page=1, filters=None, sort=None):
+def preview_postgresql_object(target, source, page=1, filters=None, sort=None, *, row_access=None):
     from psycopg import sql
     if type(page) is not int or not 1<=page<=42949672: raise ValueError('DATASET_PAGE_INVALID')
     with closing(_connect(target)) as conn, conn.cursor() as cur:
         oid, columns, supported=_object_metadata(cur,source)
         clauses,params=_where({} if filters is None else filters,supported)
+        if row_access is not None:
+            from app.services.studio_row_access_policy import text_column_predicate
+            predicate, values = text_column_predicate(row_access, columns, 'postgresql')
+            if predicate: clauses.append(sql.SQL(predicate)); params.extend(values)
         if sort is not None and (not isinstance(sort,dict) or set(sort)!={'column','direction'} or sort['column'] not in {c['name'] for c in supported} or sort['direction'] not in ('asc','desc')):
             raise ValueError('DATASET_SORT_INVALID')
         if not supported:
@@ -154,14 +158,18 @@ def preview_postgresql_object(target, source, page=1, filters=None, sort=None):
         rows=cur.fetchall()
         return {'columns':columns,'preview_columns':supported,'rows':[list(r) for r in rows[:50]],'has_more':len(rows)>50,'omitted_columns':len(columns)-len(supported),'page':page,'stable_order':False}
 
-def postgresql_filter_values(target,source,column,search,offset,filters):
+def postgresql_filter_values(target,source,column,search,offset,filters, *, row_access=None):
     from psycopg import sql
     if not isinstance(column,str) or not isinstance(search,str) or len(search)>128 or type(offset) is not int or not 0<=offset<=100000:
         raise ValueError('DATASET_FILTER_INVALID')
     with closing(_connect(target)) as conn,conn.cursor() as cur:
-        _,_,supported=_object_metadata(cur,source)
+        _,columns,supported=_object_metadata(cur,source)
         if column not in {c['name'] for c in supported}: raise ValueError('DATASET_FILTER_INVALID')
         clauses,params=_where(filters,supported)
+        if row_access is not None:
+            from app.services.studio_row_access_policy import text_column_predicate
+            predicate, values = text_column_predicate(row_access, columns, 'postgresql')
+            if predicate: clauses.append(sql.SQL(predicate)); params.extend(values)
         ident=sql.Identifier(column)
         expression=sql.SQL('left({}::text,256)').format(ident)
         clauses.append(sql.SQL('({} IS NULL OR length({}::text)<=256)').format(ident,ident))
