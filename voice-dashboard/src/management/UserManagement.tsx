@@ -1,6 +1,8 @@
+import { managementCsrfHeaders } from './managementCsrf';
 import React, {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -12,6 +14,14 @@ import { UniverseToolbar } from '../design-system/components/universe';
 const API_BASE =
   import.meta.env.VITE_VOICE_API_URL ||
   'http://127.0.0.1:5001';
+
+const USER_DETAIL_TABS = [
+  { id: 'profile', label: 'Profile' },
+  { id: 'access', label: 'Group Access' },
+  { id: 'security', label: 'Security' },
+] as const;
+
+type UserDetailTab = (typeof USER_DETAIL_TABS)[number]['id'];
 
 type UserStatusFilter =
   | 'all'
@@ -505,6 +515,9 @@ export default function UserManagement(
       null
     );
 
+  const [userDetailTab, setUserDetailTab] = useState<UserDetailTab>('profile');
+  const userDetailId = useId();
+
   const [
     actionMenuId,
     setActionMenuId,
@@ -769,6 +782,7 @@ export default function UserManagement(
   }, [actionMenuId]);
 
   useEffect(() => {
+    setUserDetailTab('profile');
     if (!selectedUser) {
       setProfileEditing(false);
       setProfileDisplayName('');
@@ -823,9 +837,11 @@ export default function UserManagement(
         {
           method: 'PATCH',
           headers: {
+                ...managementCsrfHeaders(),
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
+          credentials: 'include',
+                body: JSON.stringify({
             display_name: displayName,
             email,
           }),
@@ -1008,7 +1024,7 @@ export default function UserManagement(
     try {
       const groupIds = groupAccess
         .filter(
-          (group) => group.is_assigned && group.is_active
+          (group) => group.is_assigned
         )
         .map((group) => group.group_id);
 
@@ -1016,8 +1032,10 @@ export default function UserManagement(
         `${API_BASE}/api/management/users/${selectedUser.user_id}/groups`,
         {
           method: 'PUT',
+          credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
+            ...managementCsrfHeaders(),
           },
           body: JSON.stringify({
             group_ids: groupIds,
@@ -1029,8 +1047,9 @@ export default function UserManagement(
 
       if (!response.ok || !result.success) {
         throw new Error(
-          result.message ||
-            'Gagal menyimpan group access user.'
+          result.message || (response.status === 401
+            ? 'Sesi login berakhir. Silakan masuk kembali.'
+            : 'Gagal menyimpan group access user.')
         );
       }
 
@@ -1115,10 +1134,12 @@ export default function UserManagement(
             {
               method: 'PATCH',
               headers: {
+                ...managementCsrfHeaders(),
                 'Content-Type':
                   'application/json',
               },
-              body: JSON.stringify({
+              credentials: 'include',
+                body: JSON.stringify({
                 is_active:
                   nextStatus,
               }),
@@ -1198,7 +1219,7 @@ export default function UserManagement(
       try {
         const response = await fetch(
           `${API_BASE}/api/management/users/${target.user_id}/unlock`,
-          { method: 'POST' }
+          { method: 'POST', credentials: 'include', headers: managementCsrfHeaders() }
         );
 
         const result = await response.json();
@@ -2014,517 +2035,519 @@ export default function UserManagement(
             }
           />
 
-          <aside className="management-drawer relative z-10 flex h-full w-full max-w-[740px] flex-col border-l border-cyan-400/20 bg-[#020b17]/96 shadow-[-20px_0_60px_rgba(0,0,0,.48)] backdrop-blur-xl">
-            <div className="flex items-center justify-between border-b border-cyan-400/15 px-4 py-3">
-              <div>
-                <div className="text-[10px] font-black tracking-[0.18em] text-cyan-400 uppercase">
-                  User Profile
-                </div>
-                <div className="mt-0.5 text-[10px] text-slate-500">
-                  Identity & authentication
+          <aside
+            aria-labelledby={`${userDetailId}-title`}
+            className="management-drawer relative z-10 flex h-full min-h-0 w-full max-w-[640px] flex-col border-l border-cyan-400/20 bg-[#020b17]/96 shadow-[-20px_0_60px_rgba(0,0,0,.48)] backdrop-blur-xl"
+          >
+            <div className="flex shrink-0 items-start gap-3 px-4 py-3">
+              <div aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-cyan-400/25 bg-cyan-950/25 text-sm font-black text-cyan-100">
+                {initials(selectedUser.display_name, selectedUser.username)}
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 id={`${userDetailId}-title`} className="truncate text-sm font-black text-cyan-50">
+                  {selectedUser.display_name}
+                </h2>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="break-all text-[11px] text-slate-500">@{selectedUser.username}</span>
+                  <StatusBadge active={selectedUser.is_active} />
+                  <LockBadge locked={selectedUser.is_locked} attempts={selectedUser.failed_login_count} />
                 </div>
               </div>
-
               <button
                 type="button"
-                onClick={() =>
-                  setSelectedUser(
-                    null
-                  )
-                }
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-600/20 text-slate-500 transition hover:border-cyan-400/25 hover:text-cyan-200"
+                aria-label="Close user detail"
+                onClick={() => setSelectedUser(null)}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-600/20 text-slate-500 transition hover:border-cyan-400/25 hover:text-cyan-200"
               >
                 <CloseIcon />
               </button>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto p-4">
-              <div className="flex items-center gap-3">
-                <div
-                  className={`
-                    flex
-                    h-14
-                    w-14
-                    items-center
-                    justify-center
-                    rounded-2xl
-                    border
-                    text-sm
-                    font-black
-                    ${
-                      selectedUser.is_active
-                        ? 'border-cyan-400/30 bg-cyan-950/25 text-cyan-100 shadow-[0_0_20px_rgba(34,211,238,.06)]'
-                        : 'border-slate-600/25 bg-slate-900/30 text-slate-500'
-                    }
-                  `}
+            <div
+              role="tablist"
+              aria-label="User details"
+              className="grid shrink-0 grid-cols-3 border-b border-cyan-400/15 px-4"
+            >
+              {USER_DETAIL_TABS.map(({ id, label }, index) => (
+                <button
+                  key={id}
+                  id={`${userDetailId}-tab-${id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={userDetailTab === id}
+                  aria-controls={`${userDetailId}-panel-${id}`}
+                  tabIndex={userDetailTab === id ? 0 : -1}
+                  onClick={() => setUserDetailTab(id)}
+                  onKeyDown={(event) => {
+                    const last = USER_DETAIL_TABS.length - 1;
+                    const tabKeys: Record<string, number> = {
+                      ArrowLeft: (index + last) % USER_DETAIL_TABS.length,
+                      ArrowRight: (index + 1) % USER_DETAIL_TABS.length,
+                      Home: 0,
+                      End: last,
+                    };
+                    const targetIndex = tabKeys[event.key];
+                    if (targetIndex === undefined) return;
+                    event.preventDefault();
+                    const target = USER_DETAIL_TABS[targetIndex].id;
+                    setUserDetailTab(target);
+                    document.getElementById(`${userDetailId}-tab-${target}`)?.focus();
+                  }}
+                  className={`min-h-10 border-b-2 px-1 text-[11px] font-bold transition-colors focus-visible:outline focus-visible:outline-cyan-400 ${
+                    userDetailTab === id
+                      ? 'border-cyan-400 bg-cyan-400/10 text-cyan-200'
+                      : 'border-transparent text-slate-400 hover:text-cyan-100'
+                  }`}
                 >
-                  {initials(
-                    selectedUser.display_name,
-                    selectedUser.username
-                  )}
-                </div>
+                  {label}
+                </button>
+              ))}
+            </div>
 
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-base font-black text-cyan-50">
-                    {
-                      selectedUser.display_name
-                    }
-                  </div>
-
-                  <div className="mt-0.5 truncate text-[12px] text-slate-500">
-                    @
-                    {
-                      selectedUser.username
-                    }
-                  </div>
-
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    <StatusBadge
-                      active={
-                        selectedUser.is_active
-                      }
-                    />
-                    <LockBadge
-                      locked={selectedUser.is_locked}
-                      attempts={selectedUser.failed_login_count}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-5 rounded-xl border border-sky-500/15 bg-[#061322]/45 p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[10px] font-black tracking-[0.16em] text-slate-500 uppercase">
-                      Account Identity
-                    </div>
-                    <div className="mt-1 text-[10px] text-slate-600">
-                      Username tetap read-only. Display name dan email dapat diperbarui.
-                    </div>
-                  </div>
-
-                  {!profileEditing ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProfileDisplayName(selectedUser.display_name || '');
-                        setProfileEmail(selectedUser.email || '');
-                        setProfileError('');
-                        setProfileEditing(true);
-                      }}
-                      className="shrink-0 rounded-lg border border-cyan-400/25 bg-cyan-950/20 px-3 py-2 text-[10px] font-black tracking-[0.12em] text-cyan-200 uppercase transition hover:border-cyan-300/45 hover:bg-cyan-950/35"
-                    >
-                      Edit Profile
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={profileSaving}
-                      onClick={cancelProfileEdit}
-                      className="shrink-0 rounded-lg border border-slate-600/20 bg-slate-900/20 px-3 py-2 text-[10px] font-black tracking-[0.12em] text-slate-400 uppercase transition hover:text-slate-200 disabled:opacity-40"
-                    >
-                      Cancel
-                    </button>
-                  )}
-                </div>
-
-                {profileEditing ? (
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                    <label className="block">
-                      <span className="text-[9px] font-black tracking-[0.12em] text-slate-500 uppercase">
-                        Username
-                      </span>
-                      <input
-                        value={selectedUser.username}
-                        readOnly
-                        className="mt-1.5 h-10 w-full cursor-not-allowed rounded-lg border border-slate-700/25 bg-slate-950/30 px-3 font-mono text-[11px] text-slate-500 outline-none"
-                      />
-                    </label>
-
-                    <label className="block">
-                      <span className="text-[9px] font-black tracking-[0.12em] text-slate-500 uppercase">
-                        Display Name
-                      </span>
-                      <input
-                        value={profileDisplayName}
-                        onChange={(event) =>
-                          setProfileDisplayName(event.target.value)
-                        }
-                        disabled={profileSaving}
-                        maxLength={200}
-                        autoComplete="name"
-                        className="management-input mt-1.5 h-10 w-full rounded-lg border border-cyan-400/20 bg-[#020b17]/80 px-3 text-[12px] text-cyan-50 outline-none transition focus:border-cyan-300/50 focus:shadow-[0_0_14px_rgba(34,211,238,.06)] disabled:opacity-50"
-                      />
-                    </label>
-
-                    <label className="block sm:col-span-2">
-                      <span className="text-[9px] font-black tracking-[0.12em] text-slate-500 uppercase">
-                        Email
-                      </span>
-                      <input
-                        type="email"
-                        value={profileEmail}
-                        onChange={(event) =>
-                          setProfileEmail(event.target.value)
-                        }
-                        disabled={profileSaving}
-                        maxLength={320}
-                        autoComplete="email"
-                        placeholder="name@company.com"
-                        className="management-input mt-1.5 h-10 w-full rounded-lg border border-cyan-400/20 bg-[#020b17]/80 px-3 text-[12px] text-cyan-50 outline-none transition placeholder:text-slate-700 focus:border-cyan-300/50 focus:shadow-[0_0_14px_rgba(34,211,238,.06)] disabled:opacity-50"
-                      />
-                      <span className="mt-1.5 block text-[9px] leading-relaxed text-slate-600">
-                        Email ini digunakan untuk password recovery / OTP.
-                      </span>
-                    </label>
-
-                    <div className="sm:col-span-2">
-                      <div className="text-[9px] font-black tracking-[0.12em] text-slate-500 uppercase">
-                        User ID
-                      </div>
-                      <div className="mt-1.5 break-all rounded-lg border border-slate-700/20 bg-slate-950/20 px-3 py-2.5 font-mono text-[10px] text-slate-500">
-                        {selectedUser.user_id}
-                      </div>
-                    </div>
-
-                    {profileError && (
-                      <div className="sm:col-span-2 rounded-lg border border-rose-400/20 bg-rose-950/15 px-3 py-2.5 text-[11px] leading-relaxed text-rose-300">
-                        {profileError}
-                      </div>
-                    )}
-
-                    <div className="flex justify-end gap-2 sm:col-span-2">
-                      <button
-                        type="button"
-                        disabled={profileSaving}
-                        onClick={cancelProfileEdit}
-                        className="rounded-lg border border-slate-600/20 bg-slate-900/20 px-4 py-2.5 text-[10px] font-black tracking-[0.12em] text-slate-400 uppercase transition hover:text-slate-200 disabled:opacity-40"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        disabled={profileSaving}
-                        onClick={saveUserProfile}
-                        className="rounded-lg border border-cyan-300/35 bg-cyan-500/10 px-4 py-2.5 text-[10px] font-black tracking-[0.12em] text-cyan-100 uppercase transition hover:border-cyan-200/55 hover:bg-cyan-500/15 disabled:opacity-40"
-                      >
-                        {profileSaving ? 'Saving Profile...' : 'Save Profile'}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
-                        Username
-                      </dt>
-                      <dd className="mt-1 font-mono text-[11px] text-slate-300">
-                        @{selectedUser.username}
-                      </dd>
-                    </div>
-
-                    <div>
-                      <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
-                        Email
-                      </dt>
-                      <dd className="mt-1 break-all text-[11px] text-slate-400">
-                        {selectedUser.email || '—'}
-                      </dd>
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
-                        User ID
-                      </dt>
-                      <dd className="mt-1 break-all font-mono text-[10px] text-slate-500">
-                        {selectedUser.user_id}
-                      </dd>
-                    </div>
-
-                    <div>
-                      <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
-                        Failed Login
-                      </dt>
-                      <dd className="mt-1 text-[11px] text-slate-400">
-                        {selectedUser.failed_login_count || 0} / 3
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
-                        Locked At
-                      </dt>
-                      <dd className="mt-1 text-[11px] text-slate-400">
-                        {formatDate(selectedUser.locked_at)}
-                      </dd>
-                    </div>
-
-                    <div>
-                      <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
-                        Created
-                      </dt>
-                      <dd className="mt-1 text-[11px] text-slate-400">
-                        {formatDate(selectedUser.created_at)}
-                      </dd>
-                    </div>
-
-                    <div>
-                      <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
-                        Last Update
-                      </dt>
-                      <dd className="mt-1 text-[11px] text-slate-400">
-                        {formatDate(selectedUser.updated_at)}
-                      </dd>
-                    </div>
-                  </dl>
-                )}
-              </div>
-
-              <div className="mt-3 rounded-xl border border-violet-400/15 bg-violet-950/[0.08] p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[10px] font-black tracking-[0.16em] text-violet-300 uppercase">
-                      Group Access
-                    </div>
-                    <div className="mt-1 text-[10px] leading-relaxed text-slate-500">
-                      Menu access mengikuti gabungan seluruh active group.
-                    </div>
-                  </div>
-
-                  <span className="rounded-full border border-violet-400/20 bg-violet-950/20 px-2 py-1 text-[9px] font-black tracking-[0.10em] text-violet-200 uppercase">
-                    {groupAccess.filter((g) => g.is_assigned).length} Groups
-                  </span>
-                </div>
-
-                {groupLoading ? (
-                  <div className="mt-3 rounded-lg border border-slate-700/20 bg-slate-950/20 px-3 py-3 text-[11px] text-slate-500">
-                    Loading group access...
-                  </div>
-                ) : (
+            <div key={userDetailTab} className="min-h-0 flex-1 overflow-y-auto p-4">
+              <div
+                id={`${userDetailId}-panel-profile`}
+                role="tabpanel"
+                aria-labelledby={`${userDetailId}-tab-profile`}
+                hidden={userDetailTab !== 'profile'}
+                tabIndex={0}
+              >
+                {userDetailTab === 'profile' && (
                   <>
-                    {groupError && (
-                      <div className="mt-3 rounded-lg border border-rose-400/20 bg-rose-950/15 px-3 py-2.5 text-[11px] leading-relaxed text-rose-300">
-                        {groupError}
-                      </div>
-                    )}
-
-                    <div className="mt-3 grid gap-2">
-                      {groupAccess.length === 0 ? (
-                        <div className="rounded-lg border border-slate-700/20 bg-slate-950/20 px-3 py-3 text-[11px] text-slate-500">
-                          Belum ada group yang tersedia.
+                    <div className="rounded-xl border border-sky-500/15 bg-[#061322]/45 p-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <div className="text-[10px] font-black tracking-[0.16em] text-slate-500 uppercase">
+                            Account Identity
+                          </div>
                         </div>
-                      ) : (
-                        groupAccess.map((group) => (
-                          <label
-                            key={group.group_id}
-                            className={`flex items-start gap-3 rounded-lg border px-3 py-2.5 transition ${
-                              group.is_assigned
-                                ? 'border-violet-400/30 bg-violet-950/20'
-                                : 'border-slate-700/20 bg-slate-950/15'
-                            } ${
-                              !group.is_active && !group.is_assigned
-                                ? 'cursor-not-allowed opacity-45'
-                                : 'cursor-pointer hover:border-violet-400/25'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={group.is_assigned}
-                              disabled={
-                                !group.is_active &&
-                                !group.is_assigned
-                              }
-                              onChange={() =>
-                                toggleUserGroup(group.group_id)
-                              }
-                              className="mt-0.5 h-4 w-4 accent-violet-400"
-                            />
 
-                            <span className="min-w-0 flex-1">
-                              <span className="flex items-center justify-between gap-2">
-                                <span className="truncate text-[11px] font-bold text-slate-200">
-                                  {group.group_name}
-                                </span>
-                                <span
-                                  className={`shrink-0 text-[8px] font-black tracking-[0.10em] uppercase ${
-                                    group.is_active
-                                      ? 'text-emerald-300'
-                                      : 'text-slate-600'
-                                  }`}
-                                >
-                                  {group.is_active ? 'Active' : 'Inactive'}
-                                </span>
-                              </span>
-                              <span className="mt-0.5 block font-mono text-[9px] text-slate-600">
-                                {group.group_code || group.group_id}
-                              </span>
+                        {!profileEditing ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProfileDisplayName(selectedUser.display_name || '');
+                              setProfileEmail(selectedUser.email || '');
+                              setProfileError('');
+                              setProfileEditing(true);
+                            }}
+                            className="shrink-0 rounded-lg border border-cyan-400/25 bg-cyan-950/20 px-3 py-2 text-[10px] font-black tracking-[0.12em] text-cyan-200 uppercase transition hover:border-cyan-300/45 hover:bg-cyan-950/35"
+                          >
+                            Edit Profile
+                          </button>
+                        ) : null}
+                      </div>
+
+                      {profileEditing ? (
+                        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                          <label className="block">
+                            <span className="text-[9px] font-black tracking-[0.12em] text-slate-500 uppercase">
+                              Username
+                            </span>
+                            <input
+                              value={selectedUser.username}
+                              readOnly
+                              className="mt-1.5 h-10 w-full cursor-not-allowed rounded-lg border border-slate-700/25 bg-slate-950/30 px-3 font-mono text-[11px] text-slate-500 outline-none"
+                            />
+                          </label>
+
+                          <label className="block">
+                            <span className="text-[9px] font-black tracking-[0.12em] text-slate-500 uppercase">
+                              Display Name
+                            </span>
+                            <input
+                              value={profileDisplayName}
+                              onChange={(event) =>
+                                setProfileDisplayName(event.target.value)
+                              }
+                              disabled={profileSaving}
+                              maxLength={200}
+                              autoComplete="name"
+                              className="management-input mt-1.5 h-10 w-full rounded-lg border border-cyan-400/20 bg-[#020b17]/80 px-3 text-[12px] text-cyan-50 outline-none transition focus:border-cyan-300/50 focus:shadow-[0_0_14px_rgba(34,211,238,.06)] disabled:opacity-50"
+                            />
+                          </label>
+
+                          <label className="block sm:col-span-2">
+                            <span className="text-[9px] font-black tracking-[0.12em] text-slate-500 uppercase">
+                              Email
+                            </span>
+                            <input
+                              type="email"
+                              value={profileEmail}
+                              onChange={(event) =>
+                                setProfileEmail(event.target.value)
+                              }
+                              disabled={profileSaving}
+                              maxLength={320}
+                              autoComplete="email"
+                              placeholder="name@company.com"
+                              className="management-input mt-1.5 h-10 w-full rounded-lg border border-cyan-400/20 bg-[#020b17]/80 px-3 text-[12px] text-cyan-50 outline-none transition placeholder:text-slate-700 focus:border-cyan-300/50 focus:shadow-[0_0_14px_rgba(34,211,238,.06)] disabled:opacity-50"
+                            />
+                            <span className="mt-1.5 block text-[9px] leading-relaxed text-slate-600">
+                              Email ini digunakan untuk password recovery / OTP.
                             </span>
                           </label>
-                        ))
-                      )}
-                    </div>
 
-                    <button
-                      type="button"
-                      disabled={!groupDirty || groupSaving}
-                      onClick={saveUserGroupAccess}
-                      className="mt-3 w-full rounded-lg border border-violet-400/25 bg-violet-950/20 px-3 py-2.5 text-[10px] font-black tracking-[0.12em] text-violet-200 uppercase transition hover:bg-violet-950/35 disabled:cursor-not-allowed disabled:opacity-35"
-                    >
-                      {groupSaving
-                        ? 'Saving Group Access...'
-                        : groupDirty
-                          ? 'Save Group Access'
-                          : 'Group Access Saved'}
-                    </button>
+                          <div className="sm:col-span-2">
+                            <div className="text-[9px] font-black tracking-[0.12em] text-slate-500 uppercase">
+                              User ID
+                            </div>
+                            <div className="mt-1.5 break-all rounded-lg border border-slate-700/20 bg-slate-950/20 px-3 py-2.5 font-mono text-[10px] text-slate-500">
+                              {selectedUser.user_id}
+                            </div>
+                          </div>
 
-                    <div className="mt-4 border-t border-violet-400/10 pt-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="text-[9px] font-black tracking-[0.14em] text-slate-500 uppercase">
-                          Effective Menu Access
-                        </div>
-                        <div className="text-[9px] font-bold text-cyan-300">
-                          {effectiveMenus.length} menus
-                        </div>
-                      </div>
+                          {profileError && (
+                            <div className="sm:col-span-2 rounded-lg border border-rose-400/20 bg-rose-950/15 px-3 py-2.5 text-[11px] leading-relaxed text-rose-300">
+                              {profileError}
+                            </div>
+                          )}
 
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {effectiveMenus.length === 0 ? (
-                          <span className="text-[10px] text-slate-600">
-                            User belum memiliki menu access dari active group.
-                          </span>
-                        ) : (
-                          effectiveMenus.map((menu) => (
-                            <span
-                              key={menu.menu_id}
-                              title={menu.route_key || menu.menu_code || ''}
-                              className="rounded-md border border-cyan-400/15 bg-cyan-950/15 px-2 py-1 text-[9px] font-bold text-cyan-100/80"
+                          <div className="flex justify-end gap-2 sm:col-span-2">
+                            <button
+                              type="button"
+                              disabled={profileSaving}
+                              onClick={cancelProfileEdit}
+                              className="rounded-lg border border-slate-600/20 bg-slate-900/20 px-4 py-2.5 text-[10px] font-black tracking-[0.12em] text-slate-400 uppercase transition hover:text-slate-200 disabled:opacity-40"
                             >
-                              {menu.menu_name}
-                            </span>
-                          ))
-                        )}
-                      </div>
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={profileSaving}
+                              onClick={saveUserProfile}
+                              className="rounded-lg border border-cyan-300/35 bg-cyan-500/10 px-4 py-2.5 text-[10px] font-black tracking-[0.12em] text-cyan-100 uppercase transition hover:border-cyan-200/55 hover:bg-cyan-500/15 disabled:opacity-40"
+                            >
+                              {profileSaving ? 'Saving Profile...' : 'Save Profile'}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                          <div>
+                            <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
+                              Email
+                            </dt>
+                            <dd className="mt-1 break-all text-[11px] text-slate-400">
+                              {selectedUser.email || '—'}
+                            </dd>
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
+                              User ID
+                            </dt>
+                            <dd className="mt-1 break-all font-mono text-[10px] text-slate-500">
+                              {selectedUser.user_id}
+                            </dd>
+                          </div>
+
+                          <div>
+                            <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
+                              Created
+                            </dt>
+                            <dd className="mt-1 text-[11px] text-slate-400">
+                              {formatDate(selectedUser.created_at)}
+                            </dd>
+                          </div>
+
+                          <div>
+                            <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
+                              Last Update
+                            </dt>
+                            <dd className="mt-1 text-[11px] text-slate-400">
+                              {formatDate(selectedUser.updated_at)}
+                            </dd>
+                          </div>
+                        </dl>
+                      )}
                     </div>
                   </>
                 )}
               </div>
 
-              <div className="mt-3 rounded-xl border border-cyan-400/15 bg-cyan-950/[0.08] p-3">
-                <div className="flex items-center justify-between">
-                  <div className="text-[10px] font-black tracking-[0.16em] text-cyan-400 uppercase">
-                    Voice Identity
-                  </div>
+              <div
+                id={`${userDetailId}-panel-access`}
+                role="tabpanel"
+                aria-labelledby={`${userDetailId}-tab-access`}
+                hidden={userDetailTab !== 'access'}
+                tabIndex={0}
+              >
+                {userDetailTab === 'access' && (
+                  <>
+                    <div className="rounded-xl border border-violet-400/15 bg-violet-950/[0.08] p-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <div className="text-[10px] font-black tracking-[0.16em] text-violet-300 uppercase">
+                            Group Access
+                          </div>
+                          <div className="mt-1 text-[10px] leading-relaxed text-slate-500">
+                            Pilih grup untuk mengatur akses pengguna.
+                          </div>
+                        </div>
 
-                  <VoiceBadge
-                    enrolled={
-                      selectedUser.voice_enrolled
-                    }
-                  />
-                </div>
-
-                {selectedUser.voice_enrolled ? (
-                  <dl className="mt-3 grid gap-3">
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
-                          Samples
-                        </dt>
-                        <dd className="mt-1 text-[13px] font-bold text-cyan-100">
-                          {
-                            selectedUser.voice_sample_count ??
-                            '—'
-                          }
-                        </dd>
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          <span className="rounded-full border border-violet-400/20 bg-violet-950/20 px-2 py-1 text-[9px] font-black tracking-[0.10em] text-violet-200 uppercase">
+                            {groupAccess.filter((g) => g.is_assigned).length} Groups
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!groupDirty || groupSaving}
+                            onClick={saveUserGroupAccess}
+                            className="shrink-0 rounded-lg border border-violet-400/25 bg-violet-950/20 px-3 py-2.5 text-[10px] font-black tracking-[0.12em] text-violet-200 uppercase transition hover:bg-violet-950/35 disabled:cursor-not-allowed disabled:opacity-35"
+                          >
+                            {groupSaving ? 'Saving…' : 'Save Changes'}
+                          </button>
+                        </div>
                       </div>
 
-                      <div>
-                        <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
-                          Threshold
-                        </dt>
-                        <dd className="mt-1 text-[13px] font-bold text-cyan-100">
-                          {
-                            selectedUser.voice_threshold ??
-                            '—'
-                          }
-                        </dd>
-                      </div>
-                    </div>
+                      {groupLoading ? (
+                        <div className="mt-3 rounded-lg border border-slate-700/20 bg-slate-950/20 px-3 py-3 text-[11px] text-slate-500">
+                          Loading group access...
+                        </div>
+                      ) : (
+                        <>
+                          {groupError && (
+                            <div className="mt-3 rounded-lg border border-rose-400/20 bg-rose-950/15 px-3 py-2.5 text-[11px] leading-relaxed text-rose-300">
+                              {groupError}
+                            </div>
+                          )}
 
-                    <div>
-                      <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
-                        Model
-                      </dt>
-                      <dd className="mt-1 text-[11px] text-slate-400">
-                        {
-                          selectedUser.voice_model_name ||
-                          '—'
-                        }
-                        {selectedUser.voice_model_version
-                          ? ` · ${selectedUser.voice_model_version}`
-                          : ''}
-                      </dd>
-                    </div>
+                          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                            {groupAccess.length === 0 ? (
+                              <div className="rounded-lg border border-slate-700/20 bg-slate-950/20 px-3 py-3 text-[11px] text-slate-500">
+                                Belum ada group yang tersedia.
+                              </div>
+                            ) : (
+                              groupAccess.map((group) => (
+                                <label
+                                  key={group.group_id}
+                                  className={`flex items-start gap-3 rounded-lg border px-3 py-2.5 transition ${
+                                    group.is_assigned
+                                      ? 'border-violet-400/30 bg-violet-950/20'
+                                      : 'border-slate-700/20 bg-slate-950/15'
+                                  } ${
+                                    !group.is_active && !group.is_assigned
+                                      ? 'cursor-not-allowed opacity-45'
+                                      : 'cursor-pointer hover:border-violet-400/25'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={group.is_assigned}
+                                    disabled={
+                                      groupSaving || (!group.is_active && !group.is_assigned)
+                                    }
+                                    onChange={() =>
+                                      toggleUserGroup(group.group_id)
+                                    }
+                                    className="mt-0.5 h-4 w-4 accent-violet-400"
+                                  />
 
-                    <div>
-                      <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
-                        Voice Profile ID
-                      </dt>
-                      <dd className="mt-1 break-all font-mono text-[10px] text-slate-500">
-                        {
-                          selectedUser.voice_profile_id ||
-                          '—'
-                        }
-                      </dd>
+                                  <span className="min-w-0 flex-1">
+                                    <span className="flex items-center justify-between gap-2">
+                                      <span className="truncate text-[11px] font-bold text-slate-200">
+                                        {group.group_name}
+                                      </span>
+                                      <span
+                                        className={`shrink-0 text-[8px] font-black tracking-[0.10em] uppercase ${
+                                          group.is_active
+                                            ? 'text-emerald-300'
+                                            : 'text-slate-600'
+                                        }`}
+                                      >
+                                        {group.is_active ? 'Active' : 'Inactive'}
+                                      </span>
+                                    </span>
+                                    <span className="mt-0.5 block font-mono text-[9px] text-slate-600">
+                                      {group.group_code || group.group_id}
+                                    </span>
+                                  </span>
+                                </label>
+                              ))
+                            )}
+                          </div>
+
+                          <details className="mt-4 border-t border-violet-400/10 pt-3">
+                            <summary className="cursor-pointer text-[10px] font-bold text-cyan-300">
+                              Effective Menu Access ({effectiveMenus.length})
+                            </summary>
+
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {effectiveMenus.length === 0 ? (
+                                <span className="text-[10px] text-slate-600">
+                                  User belum memiliki menu access dari active group.
+                                </span>
+                              ) : (
+                                effectiveMenus.map((menu) => (
+                                  <span
+                                    key={menu.menu_id}
+                                    title={menu.route_key || menu.menu_code || ''}
+                                    className="rounded-md border border-cyan-400/15 bg-cyan-950/15 px-2 py-1 text-[9px] font-bold text-cyan-100/80"
+                                  >
+                                    {menu.menu_name}
+                                  </span>
+                                ))
+                              )}
+                            </div>
+                          </details>
+                        </>
+                      )}
                     </div>
-                  </dl>
-                ) : (
-                  <div className="mt-3 rounded-lg border border-amber-400/15 bg-amber-950/10 px-3 py-2.5 text-[11px] leading-relaxed text-amber-200/70">
-                    User belum memiliki active biometric voice profile.
-                  </div>
+                  </>
                 )}
               </div>
-            </div>
 
-            <div className="border-t border-cyan-400/15 p-4">
-              {selectedUser.is_locked && (
-                <button
-                  type="button"
-                  disabled={unlockBusy}
-                  onClick={() => unlockUser(selectedUser)}
-                  className="mb-2 w-full rounded-xl border border-amber-400/30 bg-amber-950/20 px-4 py-3 text-[11px] font-black tracking-[0.14em] text-amber-200 uppercase transition hover:bg-amber-950/35 disabled:opacity-40"
-                >
-                  {unlockBusy ? 'Unlocking...' : 'Unlock Account'}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() =>
-                  setStatusTarget(
-                    selectedUser
-                  )
-                }
-                className={`
-                  w-full
-                  rounded-xl
-                  border
-                  px-4
-                  py-3
-                  text-[11px]
-                  font-black
-                  tracking-[0.14em]
-                  uppercase
-                  transition
-                  ${
-                    selectedUser.is_active
-                      ? 'border-rose-400/25 bg-rose-950/15 text-rose-300 hover:bg-rose-950/25'
-                      : 'border-emerald-400/25 bg-emerald-950/15 text-emerald-300 hover:bg-emerald-950/25'
-                  }
-                `}
+              <div
+                id={`${userDetailId}-panel-security`}
+                role="tabpanel"
+                aria-labelledby={`${userDetailId}-tab-security`}
+                hidden={userDetailTab !== 'security'}
+                tabIndex={0}
               >
-                {selectedUser.is_active
-                  ? 'Deactivate User'
-                  : 'Activate User'}
-              </button>
+                {userDetailTab === 'security' && (
+                  <>
+                    <section className="rounded-xl border border-cyan-400/15 bg-[#061322]/45 p-3">
+                      <h3 className="text-[10px] font-black tracking-[0.16em] text-slate-500 uppercase">
+                        Account Security
+                      </h3>
+                      <dl className="mt-3 grid grid-cols-2 gap-3">
+                          <div>
+                            <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
+                              Failed Login
+                            </dt>
+                            <dd className="mt-1 text-[11px] text-slate-400">
+                              {selectedUser.failed_login_count || 0} / 3
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
+                              Locked At
+                            </dt>
+                            <dd className="mt-1 text-[11px] text-slate-400">
+                              {formatDate(selectedUser.locked_at)}
+                            </dd>
+                          </div>
+                      </dl>
+                    </section>
+                    <div className="mt-3 rounded-xl border border-cyan-400/15 bg-cyan-950/[0.08] p-3">
+                      <div className="flex items-center justify-between">
+                        <div className="text-[10px] font-black tracking-[0.16em] text-cyan-400 uppercase">
+                          Voice Identity
+                        </div>
+
+                        <VoiceBadge
+                          enrolled={
+                            selectedUser.voice_enrolled
+                          }
+                        />
+                      </div>
+
+                      {selectedUser.voice_enrolled ? (
+                        <dl className="mt-3 grid gap-3">
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
+                                Samples
+                              </dt>
+                              <dd className="mt-1 text-[13px] font-bold text-cyan-100">
+                                {
+                                  selectedUser.voice_sample_count ??
+                                  '—'
+                                }
+                              </dd>
+                            </div>
+
+                            <div>
+                              <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
+                                Threshold
+                              </dt>
+                              <dd className="mt-1 text-[13px] font-bold text-cyan-100">
+                                {
+                                  selectedUser.voice_threshold ??
+                                  '—'
+                                }
+                              </dd>
+                            </div>
+                          </div>
+
+                          <div>
+                            <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
+                              Model
+                            </dt>
+                            <dd className="mt-1 text-[11px] text-slate-400">
+                              {
+                                selectedUser.voice_model_name ||
+                                '—'
+                              }
+                              {selectedUser.voice_model_version
+                                ? ` · ${selectedUser.voice_model_version}`
+                                : ''}
+                            </dd>
+                          </div>
+
+                          <div>
+                            <dt className="text-[9px] tracking-[0.12em] text-slate-500 uppercase">
+                              Voice Profile ID
+                            </dt>
+                            <dd className="mt-1 break-all font-mono text-[10px] text-slate-500">
+                              {
+                                selectedUser.voice_profile_id ||
+                                '—'
+                              }
+                            </dd>
+                          </div>
+                        </dl>
+                      ) : (
+                        <div className="mt-3 rounded-lg border border-amber-400/15 bg-amber-950/10 px-3 py-2.5 text-[11px] leading-relaxed text-amber-200/70">
+                          User belum memiliki active biometric voice profile.
+                        </div>
+                      )}
+                    </div>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {selectedUser.is_locked && (
+                      <button
+                        type="button"
+                        disabled={unlockBusy}
+                        onClick={() => unlockUser(selectedUser)}
+                        className="rounded-lg border border-amber-400/30 bg-amber-950/20 px-4 py-2 text-[11px] font-black tracking-[0.14em] text-amber-200 uppercase transition hover:bg-amber-950/35 disabled:opacity-40"
+                      >
+                        {unlockBusy ? 'Unlocking...' : 'Unlock Account'}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStatusTarget(
+                          selectedUser
+                        )
+                      }
+                      className={`
+                        rounded-lg
+                        border
+                        px-4
+                        py-2
+                        text-[11px]
+                        font-black
+                        tracking-[0.14em]
+                        uppercase
+                        transition
+                        ${
+                          selectedUser.is_active
+                            ? 'border-rose-400/25 bg-rose-950/15 text-rose-300 hover:bg-rose-950/25'
+                            : 'border-emerald-400/25 bg-emerald-950/15 text-emerald-300 hover:bg-emerald-950/25'
+                        }
+                      `}
+                    >
+                      {selectedUser.is_active
+                        ? 'Deactivate User'
+                        : 'Activate User'}
+                    </button>
+                  </div>
+                  </>
+                )}
+              </div>
             </div>
           </aside>
         </div>

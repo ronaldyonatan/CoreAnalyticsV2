@@ -139,9 +139,25 @@ class DispatcherTests(unittest.TestCase):
         self.manifest();self.job['is_recovery']=True;worker=self.dispatcher();self.assertTrue(worker.once())
         self.binder.assert_not_called();self.store.complete.assert_called_once()
         args=self.store.complete.call_args.args;self.assertEqual(args[2],'SUCCEEDED');self.assertEqual(args[3][0]['row_count'],5000);self.assertEqual(args[3][0]['path'],self.run_id+'/output-0')
+    def test_native_recovery_denies_output_when_access_is_revoked(self):
+        self.manifest();self.job['is_recovery']=True
+        authorization=Mock(side_effect=[None,PermissionError('DATA_STUDIO_FORBIDDEN')])
+        self.dispatcher(authorize_pipeline=authorization).once()
+        self.assertEqual(authorization.call_count,2)
+        self.assertEqual(self.store.complete.call_args.args[2],'FAILED')
+        self.assertEqual(self.store.complete.call_args.kwargs['error_code'],'DATA_STUDIO_FORBIDDEN')
+        self.binder.assert_not_called()
     def test_expired_run_without_manifest_never_restarts(self):
         self.job['is_recovery']=True;self.dispatcher().once();self.binder.assert_not_called()
         self.assertEqual(self.store.complete.call_args.kwargs['error_code'],'BATCH_RECOVERY_REQUIRED')
+    def test_native_dataset_recovery_never_publishes_without_saved_source_versions(self):
+        self.doc['graph']['sources'][0]={'id':'fixed','kind':'dataset','dataset_id':str(uuid.uuid4())}
+        self.job['graph_json']=json.dumps(self.doc);self.job['is_recovery']=True
+        self.manifest();authorization=Mock()
+        self.dispatcher(authorize_pipeline=authorization).once()
+        self.assertEqual(self.store.complete.call_args.args[2],'FAILED')
+        self.assertEqual(self.store.complete.call_args.kwargs['error_code'],'BATCH_RECOVERY_REQUIRED')
+        self.binder.assert_not_called()
     def test_cancel_before_launch_and_revoked_user(self):
         self.job['cancel_requested']=True;self.dispatcher().once();self.binder.assert_not_called();self.assertEqual(self.store.complete.call_args.args[2],'CANCELLED')
         self.store.reset_mock();self.auth.side_effect=PermissionError('DATA_STUDIO_FORBIDDEN');self.dispatcher().once();self.assertEqual(self.store.complete.call_args.kwargs['error_code'],'DATA_STUDIO_FORBIDDEN')

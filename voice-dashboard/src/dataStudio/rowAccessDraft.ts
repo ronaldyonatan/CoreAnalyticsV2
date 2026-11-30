@@ -51,9 +51,14 @@ export function validateDraft(column: string, grants: RowGrant[]): string {
   return grants.length > 1000 || count > 1000 ? 'Maksimal 1.000 aturan dan 1.000 nilai per dataset.' : '';
 }
 
-export async function rowDraftRequest<T>(datasetId: string, signal: AbortSignal, body?: unknown): Promise<T> {
+export function rowPolicyPath(datasetId: string, native = false) {
+  const base = native ? '/voice-api/api/studio/native-connections/datasets' : '/voice-api/api/studio/datasets';
+  return `${base}/${encodeURIComponent(datasetId)}/row-access`;
+}
+
+export async function rowDraftRequest<T>(datasetId: string, signal: AbortSignal, body?: unknown, native = false): Promise<T> {
   const cookie = document.cookie.split('; ').find(item => item.startsWith('core_csrf='));
-  const response = await fetch(`/voice-api/api/studio/datasets/${encodeURIComponent(datasetId)}/row-access/draft`, {
+  const response = await fetch(`${rowPolicyPath(datasetId, native)}/draft`, {
     method: body === undefined ? 'GET' : 'PUT', credentials: 'include', cache: 'no-store', signal,
     headers: body === undefined ? {} : { 'Content-Type': 'application/json', 'X-CSRF-Token': cookie ? decodeURIComponent(cookie.slice(10)) : '' },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -63,9 +68,9 @@ export async function rowDraftRequest<T>(datasetId: string, signal: AbortSignal,
   return result.data as T;
 }
 
-export async function rowPolicyStateRequest(datasetId: string, signal: AbortSignal, active: boolean, expectedVersion: number): Promise<{ dataset_id: string; version: number; active: boolean }> {
+export async function rowPolicyStateRequest(datasetId: string, signal: AbortSignal, active: boolean, expectedVersion: number, native = false): Promise<{ dataset_id: string; version: number; active: boolean }> {
   const cookie = document.cookie.split('; ').find(item => item.startsWith('core_csrf='));
-  const response = await fetch(`/voice-api/api/studio/datasets/${encodeURIComponent(datasetId)}/row-access/state`, {
+  const response = await fetch(`${rowPolicyPath(datasetId, native)}/state`, {
     method: 'POST', credentials: 'include', cache: 'no-store', signal,
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': cookie ? decodeURIComponent(cookie.slice(10)) : '' },
     body: JSON.stringify({ active, expected_version: expectedVersion }),

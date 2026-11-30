@@ -59,7 +59,7 @@ def history(owner):
     return visible_rows(owner, 'SCHEDULE', json.loads(_rpc('History', owner).get('items_json') or '[]'), 'schedule_id')
 
 
-def save(owner, body):
+def validate_schedule(body):
     expected = {'schedule_id', 'schedule_name', 'target_type', 'target_id',
                 'pipeline_version', 'frequency', 'interval_minutes', 'time_of_day',
                 'week_day', 'month_day', 'enabled', 'week_days_mask', 'repeat_minutes'}
@@ -103,6 +103,21 @@ def save(owner, body):
             raise SchedulerError('SCHEDULER_INPUT_INVALID')
     _uuid(body['target_id'])
     _uuid(body['schedule_id'], optional=True)
+    return {**body, 'schedule_name': name.strip(), 'week_days_mask': (mask if mask is not None else (1 << (weekday - 1) if frequency == 'WEEKLY' else None)), 'repeat_minutes': repeat}
+
+
+def save(owner, body):
+    body = validate_schedule(body)
+    name = body['schedule_name']
+    target_type = body['target_type']
+    ver = body['pipeline_version']
+    frequency = body['frequency']
+    interval = body['interval_minutes']
+    clock = body['time_of_day']
+    weekday = body['week_day']
+    monthday = body['month_day']
+    mask = body['week_days_mask']
+    repeat = body['repeat_minutes']
     if body['schedule_id'] is not None:
         require_access(owner, 'SCHEDULE', body['schedule_id'], 'edit')
     require_access(owner, 'PIPELINE' if target_type == 'PIPELINE' else 'DATASET', body['target_id'], 'execute')

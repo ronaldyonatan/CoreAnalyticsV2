@@ -10,11 +10,12 @@ from app.services.studio_pipelines import PipelineError, identifier, pipeline_st
 MAX_PAGE = 2**31 - 1
 
 
-def preview_output(owner, output_version_id, page):
+def preview_output(owner, output_version_id, page, *, store=None, recheck=False):
     if type(page) is not int or not 1 <= page <= MAX_PAGE:
         raise PipelineError('PARQUET_PAGE_INVALID')
     # Resolve the owned SUCCEEDED output before reading secrets or contacting storage.
-    record = pipeline_store.output(owner, output_version_id)
+    store = store or pipeline_store
+    record = store.output(owner, output_version_id)
     run_id = identifier(record['run_id'])
     node_id = record.get('output_node_id')
     if not isinstance(node_id, str) or not 1 <= len(node_id) <= 80:
@@ -68,8 +69,9 @@ def preview_output(owner, output_version_id, page):
             result.get('stable_order') is not True or type(result.get('truncated_cells')) is not bool):
             raise PipelineError('PARQUET_READER_RESPONSE_INVALID', 503)
         public={key:result[key] for key in ('columns','preview_columns','rows','page','page_size','has_more','total_rows','omitted_columns','stable_order','truncated_cells')}
-        if os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED','').strip().lower() == 'true':
-            pipeline_store.output(owner,output_version_id)
+        if recheck or os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED','').strip().lower() == 'true':
+            if store.output(owner,output_version_id) != record:
+                raise PipelineError('PARQUET_VERSION_MISMATCH', 409)
         return {**public, 'output_version_id': identifier(record['output_version_id']), 'dataset_name': record['output_name']}
     except PipelineError:
         raise

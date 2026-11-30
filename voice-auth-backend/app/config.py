@@ -58,17 +58,22 @@ settings = Settings()
 # BASIC VALIDATION
 # =============================================================
 
-if not settings.core_api_url:
-    raise RuntimeError(
-        "CORE_API_URL belum diisi di file .env"
-    )
+# Native PostgreSQL worker/scheduler imports shared legacy modules for
+# validation helpers. They must NOT need BEAM credentials merely to import.
+# This explicit role is assigned only to worker services in Compose.
+# Flask/backend behavior is unchanged and still requires BEAM settings.
+if os.getenv("CORE_STUDIO_RUNTIME_ROLE") != "native-worker":
+    if not settings.core_api_url:
+        raise RuntimeError(
+            "CORE_API_URL belum diisi di file .env"
+        )
 
-if not settings.beam_x_connection:
-    raise RuntimeError(
-        "BEAM_X_CONNECTION belum diisi di file .env"
-    )
+    if not settings.beam_x_connection:
+        raise RuntimeError(
+            "BEAM_X_CONNECTION belum diisi di file .env"
+        )
 
-if not settings.beam_x_token:
-    raise RuntimeError(
-        "BEAM_X_TOKEN belum diisi di file .env"
-    )
+    if not settings.beam_x_token:
+        raise RuntimeError(
+            "BEAM_X_TOKEN belum diisi di file .env"
+        )

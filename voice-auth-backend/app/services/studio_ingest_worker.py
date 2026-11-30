@@ -154,6 +154,8 @@ def once(connection, worker_id, root, timeout, target_run_id=None):
     if not claimed:
         return False
     run_id = str(uuid.UUID(claimed['run_id']))
+    if target_run_id and run_id != target_run_id:
+        raise ValueError('INGEST_TARGET_RUN_MISMATCH')
     dataset_id = str(uuid.UUID(claimed['dataset_id']))
     owner = str(uuid.UUID(claimed['requested_by']))
     stage = 'INGEST_BIND_FAILED'

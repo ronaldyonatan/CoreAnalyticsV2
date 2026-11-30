@@ -5,6 +5,7 @@ from pyspark.sql.types import StructType, StructField, StringType, NumericType
 from app.operation_common import fields, text, schema, source, col, quote, number
 from app.expressions import expression
 from app.preview import transform
+from app.execution_policy import graph_preview_execution
 
 
 def combine(frames, step):
@@ -104,6 +105,11 @@ def validate_graph(sources, nodes, outputs):
 
 def graph_preview(sources, nodes, outputs, spark=None):
     validate_graph(sources, nodes, outputs)
+    with graph_preview_execution():
+        return _execute_preview(sources, nodes, outputs, spark)
+
+
+def _execute_preview(sources, nodes, outputs, spark):
     owned = spark is None
     spark = spark or SparkSession.builder.master('local[2]').appName('CoreAnalytics graph preview').config('spark.ui.enabled', 'false').config('spark.sql.shuffle.partitions', '2').getOrCreate()
     frames, truncated, script_logs = {}, False, []
@@ -153,9 +159,10 @@ def graph_preview(sources, nodes, outputs, spark=None):
             frames[node['id']] = {port: materialize(frame) for port, frame in result.items()}
         result = []
         for output in outputs:
-            frame = read(output['input']); names = frame.columns
+            frame = read(output['input']); names = frame.columns[:30]
+            omitted = len(frame.columns) - len(names)
             frame = frame.select(*[F.substring(col(name).cast('string'), 1, 256).alias(name) for name in names])
-            result.append({'id': output['id'], 'name': output['name'], 'columns': names, 'rows': [list(row) for row in frame.take(50)], 'has_more': truncated})
+            result.append({'id': output['id'], 'name': output['name'], 'columns': names, 'rows': [list(row) for row in frame.take(50)], 'has_more': truncated, **({'omitted_columns': omitted} if omitted else {})})
         response = {**{key: result[0][key] for key in ('columns', 'rows', 'has_more')}, 'outputs': result}
         if script_logs: response['script_logs'] = script_logs
         if ai_usage: response['ai_usage'] = ai_usage

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { managementCsrfHeaders } from './managementCsrf';
 import { UniverseToolbar } from '../design-system/components/universe';
 
 const API_BASE =
@@ -350,6 +351,7 @@ export default function GroupManagement() {
   const [accessSearch, setAccessSearch] = useState('');
   const [accessFilter, setAccessFilter] = useState<'all' | 'granted' | 'not_granted'>('all');
   const [accessCategory, setAccessCategory] = useState('all');
+  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
   const requestIdRef = useRef(0);
 
   const loadGroups = useCallback(async (options?: { forcePage?: number }) => {
@@ -549,10 +551,15 @@ export default function GroupManagement() {
     try {
       const menuIds = menuAccess.filter(m => m.can_view && Boolean(m.route_key)).map(m => m.menu_id);
       const response = await fetch(`${API_BASE}/api/management/groups/${selectedGroup.group_id}/menus`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ menu_ids: menuIds }),
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...managementCsrfHeaders() },
+        body: JSON.stringify({ menu_ids: menuIds }),
       });
       const result = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.message || 'Gagal menyimpan menu access group.');
+      if (!response.ok || !result.success) throw new Error(result.message || (response.status === 401
+        ? 'Sesi login berakhir. Silakan masuk kembali.'
+        : 'Gagal menyimpan menu access group.'));
       setToast(`Menu access ${selectedGroup.group_name} berhasil disimpan.`);
       setMenuDirty(false);
       await loadGroupMenuAccess(selectedGroup.group_id);
@@ -561,11 +568,37 @@ export default function GroupManagement() {
   };
 
   const menuCategories = useMemo(() => {
-    const parents = menuAccess.filter(m => !m.parent_menu_id).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0));
-    const result = parents.map(p => ({ key:p.menu_id, name:p.menu_name, menus:menuAccess.filter(m=>m.parent_menu_id===p.menu_id && Boolean(m.route_key)).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)) }));
-    const standalone = menuAccess.filter(m => !m.parent_menu_id && Boolean(m.route_key));
-    if (standalone.length) result.push({key:'standalone',name:'Other',menus:standalone});
-    return result.filter(x=>x.menus.length);
+    const byId = new Map(menuAccess.map(menu => [menu.menu_id, menu]));
+    const categories = new Map<string, { key: string; name: string; order: number; menus: GroupMenuAccess[] }>();
+    for (const menu of menuAccess) {
+      if (!menu.route_key) continue;
+      let parent = menu.parent_menu_id;
+      let root: GroupMenuAccess | undefined;
+      const visited = new Set([menu.menu_id]);
+      while (parent && !visited.has(parent)) {
+        visited.add(parent);
+        root = byId.get(parent);
+        if (!root) break;
+        parent = root.parent_menu_id;
+      }
+      const key = root?.menu_id || 'standalone';
+      if (!categories.has(key)) {
+        categories.set(key, {
+          key,
+          name: root?.menu_name || 'Other',
+          order: root?.sort_order ?? Number.MAX_SAFE_INTEGER,
+          menus: [],
+        });
+      }
+      categories.get(key)?.menus.push(menu);
+    }
+    return [...categories.values()]
+      .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
+      .map(category => ({
+        ...category,
+        menus: category.menus.sort((a, b) =>
+          (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.menu_name.localeCompare(b.menu_name)),
+      }));
   }, [menuAccess]);
 
   const accessStats = useMemo(() => {
@@ -587,7 +620,7 @@ export default function GroupManagement() {
         ...category,
         menus: category.menus.filter(menu => {
           const found = !q || menu.menu_name.toLowerCase().includes(q) ||
-            menu.menu_code.toLowerCase().includes(q) ||
+            (menu.menu_code || '').toLowerCase().includes(q) ||
             String(menu.route_key || '').toLowerCase().includes(q);
           const filtered = accessFilter === 'all' ||
             (accessFilter === 'granted' && menu.can_view) ||
@@ -597,15 +630,9 @@ export default function GroupManagement() {
       })).filter(category => category.menus.length > 0);
   }, [accessCategories, accessCategory, accessFilter, accessSearch]);
 
-  const setAllMenuAccess = (value: boolean) => {
-    setMenuAccess(prev => prev.map(menu => menu.route_key ? { ...menu, can_view: value } : menu));
-    setMenuDirty(true);
-  };
-
-  const setCategoryMenuAccess = (categoryKey: string, value: boolean) => {
-    const category = accessCategories.find(item => item.key === categoryKey);
-    if (!category) return;
-    const ids = new Set(category.menus.map(menu => menu.menu_id));
+  const setCategoryMenuAccess = (menus: GroupMenuAccess[], value: boolean) => {
+    const ids = new Set(menus.filter(menu => menu.can_view !== value).map(menu => menu.menu_id));
+    if (ids.size === 0) return;
     setMenuAccess(prev => prev.map(menu => ids.has(menu.menu_id) ? { ...menu, can_view: value } : menu));
     setMenuDirty(true);
   };
@@ -1054,17 +1081,12 @@ export default function GroupManagement() {
                 {menuLoading ? (
                   <div className="py-7 text-center text-[10px] font-black tracking-[0.14em] text-cyan-400 uppercase">Loading Access...</div>
                 ) : (
-                  <div className="mt-3 space-y-2">
-                    {accessCategories.map(category => (
-                      <div key={category.key} className="flex items-center justify-between rounded-lg border border-sky-500/10 bg-[#061322]/40 px-3 py-2.5">
-                        <span className="text-[11px] font-bold text-slate-300">{category.name}</span>
-                        <span className="font-mono text-[11px] text-cyan-300">{category.granted}/{category.total}</span>
-                      </div>
-                    ))}
-                  </div>
+                  <p className="mt-2 text-[11px] text-slate-400">
+                    {accessCategories.length} categories · {accessStats.granted} menus granted
+                  </p>
                 )}
                 <button type="button" disabled={menuLoading || !selectedGroup.is_active}
-                  onClick={() => { setAccessSearch(''); setAccessFilter('all'); setAccessCategory('all'); setAccessOpen(true); }}
+                  onClick={() => { setAccessSearch(''); setAccessFilter('all'); setAccessCategory('all'); setExpandedCategories(new Set()); setAccessOpen(true); }}
                   className="mt-3 w-full rounded-lg border border-cyan-300/30 bg-cyan-500/10 px-3 py-2.5 text-[10px] font-black tracking-[0.14em] text-cyan-100 uppercase transition hover:bg-cyan-500/15 disabled:opacity-35">
                   Manage Access
                 </button>
@@ -1097,81 +1119,110 @@ export default function GroupManagement() {
 
       {accessOpen && selectedGroup && (
         <div className="management-overlay absolute inset-0 z-[100] flex items-center justify-center bg-[#00050a]/80 p-4 backdrop-blur-md">
-          <div className="management-modal flex h-[90%] w-full max-w-[1100px] flex-col overflow-hidden rounded-2xl border border-cyan-400/25 bg-[#020b17]/98 shadow-[0_24px_80px_rgba(0,0,0,.7)]">
-            <div className="flex items-center justify-between border-b border-cyan-400/15 px-5 py-4">
-              <div>
-                <div className="text-[10px] font-black tracking-[0.18em] text-cyan-400 uppercase">Access Management</div>
-                <div className="mt-1 text-base font-black text-cyan-50">{selectedGroup.group_name}</div>
+          <div role="dialog" aria-modal="true" aria-label={`Menu access for ${selectedGroup.group_name}`}
+            className="management-modal flex h-full w-full max-w-[1100px] flex-col overflow-hidden rounded-2xl border border-cyan-400/25 bg-[#020b17]/98 shadow-[0_24px_80px_rgba(0,0,0,.7)] sm:h-[90%]">
+            <header className="flex shrink-0 items-center justify-between border-b border-cyan-400/15 px-4 py-3">
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold uppercase tracking-wide text-cyan-400">Menu Access</div>
+                <h2 className="truncate text-base font-bold text-cyan-50">{selectedGroup.group_name}</h2>
               </div>
-              <button type="button" onClick={() => setAccessOpen(false)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-600/20 text-slate-500 hover:text-cyan-100"><CloseIcon /></button>
+              <button type="button" aria-label="Close menu access" disabled={menuSaving} onClick={() => setAccessOpen(false)}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-600/20 text-slate-400 hover:text-cyan-100"><CloseIcon /></button>
+            </header>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-cyan-400/10 px-4 py-3">
+              <label className="relative min-w-48 flex-1">
+                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400"><SearchIcon /></span>
+                <input type="search" aria-label="Find menus" value={accessSearch} onChange={event => setAccessSearch(event.target.value)}
+                  placeholder="Search by menu name, code or route"
+                  className="management-input h-9 w-full rounded-lg border border-sky-500/18 bg-[#061322]/65 pl-9 pr-3 text-xs text-cyan-50 outline-none placeholder:text-slate-500 focus:border-cyan-300/45" />
+              </label>
+              <select aria-label="Filter by access status" value={accessFilter}
+                onChange={event => setAccessFilter(event.target.value as typeof accessFilter)}
+                className="management-input h-9 rounded-lg border border-sky-500/18 bg-[#061322] px-2 text-xs text-slate-200">
+                <option value="all">All statuses</option>
+                <option value="granted">Granted</option>
+                <option value="not_granted">Not granted</option>
+              </select>
+              <select aria-label="Menu category" value={accessCategory} onChange={event => setAccessCategory(event.target.value)}
+                className="management-input h-9 max-w-full rounded-lg border border-sky-500/18 bg-[#061322] px-2 text-xs text-slate-200 md:hidden">
+                <option value="all">All categories</option>
+                {accessCategories.map(category => <option key={category.key} value={category.key}>{category.name}</option>)}
+              </select>
             </div>
 
-            <div className="flex flex-col gap-2 border-b border-cyan-400/10 px-5 py-3 lg:flex-row">
-              <div className="relative flex-1">
-                <div className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400"><SearchIcon /></div>
-                <input value={accessSearch} onChange={e => setAccessSearch(e.target.value)}
-                  placeholder="Find menu by name, code or route..."
-                  className="management-input h-10 w-full rounded-lg border border-sky-500/18 bg-[#061322]/65 pl-10 pr-3 text-[12px] text-cyan-50 outline-none placeholder:text-slate-500 focus:border-cyan-300/45" />
-              </div>
-              <div className="flex gap-1 rounded-lg border border-sky-500/12 bg-[#061322]/50 p-1">
-                {(['all','granted','not_granted'] as const).map(value => (
-                  <button key={value} type="button" onClick={() => setAccessFilter(value)}
-                    className={`rounded-md px-3 py-2 text-[9px] font-black uppercase ${accessFilter === value ? 'bg-cyan-500/15 text-cyan-100' : 'text-slate-400'}`}>
-                    {value === 'all' ? 'All' : value === 'granted' ? 'Granted' : 'Not Granted'}
+            {menuError && <div role="alert" className="shrink-0 border-b border-rose-400/20 bg-rose-950/15 px-4 py-2 text-xs text-rose-200">{menuError}</div>}
+
+            <div className="grid min-h-0 flex-1 md:grid-cols-[190px_minmax(0,1fr)]">
+              <nav aria-label="Menu categories" className="hidden overflow-y-auto border-r border-cyan-400/10 bg-[#020913]/70 p-2 md:block">
+                {[{ key: 'all', name: 'All categories', ...accessStats }, ...accessCategories].map(category => (
+                  <button key={category.key} type="button" aria-current={accessCategory === category.key ? 'true' : undefined}
+                    onClick={() => setAccessCategory(category.key)}
+                    className={`flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs ${accessCategory === category.key ? 'bg-cyan-500/10 text-cyan-100' : 'text-slate-400 hover:text-slate-200'}`}>
+                    <span className="min-w-0 truncate" title={category.name}>{category.name}</span>
+                    <span className="shrink-0 tabular-nums">{category.granted}/{category.total}</span>
                   </button>
                 ))}
-              </div>
-              <button type="button" onClick={() => setAllMenuAccess(true)} className="rounded-lg border border-emerald-400/20 px-3 py-2 text-[9px] font-black text-emerald-300 uppercase">Select All</button>
-              <button type="button" onClick={() => setAllMenuAccess(false)} className="rounded-lg border border-rose-400/20 px-3 py-2 text-[9px] font-black text-rose-300 uppercase">Clear All</button>
-            </div>
+              </nav>
 
-            <div className="grid min-h-0 flex-1 grid-cols-[210px_minmax(0,1fr)]">
-              <aside className="overflow-y-auto border-r border-cyan-400/10 bg-[#020913]/70 p-3">
-                <div className="mb-2 px-2 text-[9px] font-black tracking-[0.16em] text-slate-400 uppercase">Application</div>
-                <button type="button" onClick={() => setAccessCategory('all')}
-                  className={`mb-1 flex w-full justify-between rounded-lg px-3 py-2.5 text-[11px] ${accessCategory === 'all' ? 'bg-cyan-500/10 text-cyan-100' : 'text-slate-500'}`}>
-                  <span>All Applications</span><span>{accessStats.granted}/{accessStats.total}</span>
-                </button>
-                {accessCategories.map(category => (
-                  <button key={category.key} type="button" onClick={() => setAccessCategory(category.key)}
-                    className={`mb-1 flex w-full justify-between rounded-lg px-3 py-2.5 text-[11px] ${accessCategory === category.key ? 'bg-cyan-500/10 text-cyan-100' : 'text-slate-500'}`}>
-                    <span className="truncate">{category.name}</span><span>{category.granted}/{category.total}</span>
-                  </button>
-                ))}
-              </aside>
-
-              <main className="min-h-0 overflow-y-auto p-4">
-                {visibleAccessCategories.length ? <div className="space-y-3">
-                  {visibleAccessCategories.map(category => (
-                    <section key={category.key} className="overflow-hidden rounded-xl border border-sky-500/12">
-                      <div className="flex items-center justify-between border-b border-sky-500/10 bg-[#071727]/55 px-4 py-3">
-                        <div><div className="text-[11px] font-black text-cyan-200 uppercase">{category.name}</div><div className="mt-1 text-[9px] text-slate-400">{category.granted} of {category.total} granted</div></div>
-                        <div className="flex gap-1">
-                          <button type="button" onClick={() => setCategoryMenuAccess(category.key,true)} className="rounded border border-emerald-400/15 px-2 py-1.5 text-[9px] text-emerald-300">Select All</button>
-                          <button type="button" onClick={() => setCategoryMenuAccess(category.key,false)} className="rounded border border-rose-400/15 px-2 py-1.5 text-[9px] text-rose-300">Clear</button>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-2 gap-px bg-sky-500/[0.07]">
-                        {category.menus.map(menu => (
-                          <button key={menu.menu_id} type="button" onClick={() => toggleMenuAccess(menu.menu_id)}
-                            className={`flex min-h-[72px] items-center gap-3 bg-[#04111e] px-4 py-3 text-left hover:bg-[#071a2a] ${menu.can_view ? 'shadow-[inset_3px_0_0_rgba(34,211,238,.75)]' : ''}`}>
-                            <span className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded border text-[13px] ${menu.can_view ? 'border-cyan-300 bg-cyan-400 text-[#00101a]' : 'border-slate-600 text-transparent'}`}>✓</span>
-                            <span className="min-w-0 flex-1"><span className="block truncate text-[11px] font-bold text-slate-200">{menu.menu_name}</span><span className="mt-1 block truncate font-mono text-[9px] text-slate-400">{menu.menu_code}</span></span>
-                            <span className={`text-[8px] font-black uppercase ${menu.can_view ? 'text-emerald-300' : 'text-slate-400'}`}>{menu.can_view ? 'Granted' : 'No Access'}</span>
-                          </button>
-                        ))}
-                      </div>
+              <div key={accessCategory} className="min-h-0 overflow-y-auto p-3">
+                {menuLoading ? (
+                  <p role="status" className="p-4 text-xs text-slate-400">Loading menus…</p>
+                ) : visibleAccessCategories.length === 0 ? (
+                  <p className="p-4 text-xs text-slate-400">No menus match these filters.</p>
+                ) : visibleAccessCategories.map(category => {
+                  const filtered = Boolean(accessSearch.trim()) || accessFilter !== 'all';
+                  const expanded = filtered || accessCategory !== 'all' || expandedCategories.has(category.key);
+                  return (
+                    <section key={category.key} className="mb-2 overflow-hidden rounded-lg border border-sky-500/15">
+                      <button type="button" aria-expanded={expanded} disabled={filtered || accessCategory !== 'all'}
+                        onClick={() => setExpandedCategories(previous => {
+                          const next = new Set(previous);
+                          if (next.has(category.key)) next.delete(category.key);
+                          else next.add(category.key);
+                          return next;
+                        })}
+                        className="flex min-h-10 w-full items-center gap-2 bg-[#071727]/55 px-3 py-2 text-left text-xs text-cyan-100 enabled:hover:bg-cyan-500/10">
+                        <span aria-hidden="true" className="w-3 text-cyan-400">{expanded ? '▾' : '▸'}</span>
+                        <span className="min-w-0 flex-1 font-bold">{category.name}</span>
+                        <span className="shrink-0 tabular-nums text-slate-400">{category.granted}/{category.total} granted</span>
+                      </button>
+                      {expanded && (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-y border-sky-500/10 px-3 py-1.5">
+                            <span className="text-[11px] text-slate-400">{category.menus.length} {filtered ? 'matching' : ''} menus</span>
+                            <div className="flex gap-3">
+                              <button type="button" disabled={menuSaving || category.menus.every(menu => menu.can_view)}
+                                onClick={() => setCategoryMenuAccess(category.menus, true)}
+                                className="text-[11px] text-cyan-300 disabled:opacity-40">Grant shown</button>
+                              <button type="button" disabled={menuSaving || category.menus.every(menu => !menu.can_view)}
+                                onClick={() => setCategoryMenuAccess(category.menus, false)}
+                                className="text-[11px] text-slate-300 disabled:opacity-40">Clear shown</button>
+                            </div>
+                          </div>
+                          <div className="grid divide-y divide-sky-500/10">
+                            {category.menus.map(menu => (
+                              <label key={menu.menu_id} className="flex min-h-10 cursor-pointer items-center gap-3 px-3 py-1.5 text-left hover:bg-cyan-500/5">
+                                <input type="checkbox" checked={menu.can_view} disabled={menuSaving}
+                                  onChange={() => toggleMenuAccess(menu.menu_id)} className="h-4 w-4 shrink-0 accent-cyan-400" />
+                                <span className="min-w-0 flex-1 break-words text-xs font-medium text-slate-200">{menu.menu_name}</span>
+                                <span className="hidden max-w-[40%] truncate font-mono text-[10px] text-slate-400 sm:block" title={menu.menu_code}>{menu.menu_code}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </>
+                      )}
                     </section>
-                  ))}
-                </div> : <div className="grid h-full place-items-center text-[11px] text-slate-400">No menu found.</div>}
-              </main>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="flex items-center justify-between border-t border-cyan-400/15 px-5 py-3">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-cyan-400/15 px-4 py-3">
               <div><div className="text-[11px] text-slate-300">{accessStats.granted} of {accessStats.total} menus granted</div><div className={`mt-1 text-[9px] ${menuDirty ? 'text-amber-300' : 'text-slate-400'}`}>{menuDirty ? 'Unsaved access changes' : 'Access is synchronized'}</div></div>
               <div className="flex gap-2">
                 <button type="button" onClick={() => setAccessOpen(false)} className="rounded-lg border border-slate-600/20 px-4 py-2 text-[10px] font-black text-slate-400 uppercase">Close</button>
-                <button type="button" disabled={menuSaving || !menuDirty} onClick={saveMenuAccess} className="rounded-lg border border-cyan-300/35 bg-cyan-500/10 px-5 py-2 text-[10px] font-black text-cyan-100 uppercase disabled:opacity-35">{menuSaving ? 'Saving...' : 'Save Access'}</button>
+                <button type="button" disabled={menuLoading || menuSaving || !menuDirty} onClick={saveMenuAccess} className="rounded-lg border border-cyan-300/35 bg-cyan-500/10 px-5 py-2 text-[10px] font-black text-cyan-100 uppercase disabled:opacity-35">{menuSaving ? 'Saving...' : 'Save Access'}</button>
               </div>
             </div>
           </div>

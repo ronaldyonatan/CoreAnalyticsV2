@@ -16,7 +16,20 @@ RUN if [ -f package-lock.json ]; then \
 COPY . .
 
 ARG APP_VERSION
+ARG STUDIO_PROVIDER=beam
 RUN if [ -n "$APP_VERSION" ]; then node scripts/check-release-version.mjs "$APP_VERSION"; fi \
+    && case "$STUDIO_PROVIDER" in \
+      postgres) export VITE_STUDIO_PROVIDER=postgres \
+        VITE_STUDIO_NATIVE_CONNECTIONS_TRIAL=YES_LOCAL_ONLY \
+        VITE_STUDIO_NATIVE_PIPELINE_DRAFTS=YES_LOCAL_ONLY \
+        VITE_STUDIO_NATIVE_PIPELINE_RUNTIME=YES_LOCAL_ONLY \
+        VITE_STUDIO_NATIVE_PIPELINE_DIRECT=YES_LOCAL_ONLY \
+        VITE_STUDIO_NATIVE_SCHEDULER=YES_LOCAL_ONLY \
+        VITE_STUDIO_NATIVE_CHARTS=YES_LOCAL_ONLY \
+        VITE_STUDIO_NATIVE_DASHBOARD_DRAFTS=YES_LOCAL_ONLY ;; \
+      beam) ;; \
+      *) echo "Invalid STUDIO_PROVIDER" >&2; exit 2 ;; \
+    esac \
     && npm run build
 
 

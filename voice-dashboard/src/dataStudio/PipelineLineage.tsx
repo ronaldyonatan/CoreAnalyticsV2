@@ -73,7 +73,7 @@ function makeGraph(doc: PipelineDocument, outputs: Output[], catalog: CatalogDat
   const outputCol=Math.max(2,transformCols);
   ends.forEach((n,i)=>{
     const output=outputs.find(o=>o.output_node_id===n.id);
-    add('output',n.id,String(n.data.outputName||output?.output_name||'Output Dataset'),n.data.destination ? `Typesense · ${n.data.destination.collection}` : output?`${output.row_count.toLocaleString('id-ID')} baris · Parquet`:'Output belum terdaftar',outputCol,offset(outputCount,i),{outputId:output?.output_version_id,rowCount:output?.row_count});
+    add('output',n.id,String(n.data.outputName||output?.output_name||'Output Dataset'),n.data.destination ? `${n.data.destination.kind} · ${n.data.destination.kind==='typesense'?n.data.destination.collection:n.data.destination.schema+'.'+n.data.destination.table}` : output?`${output.row_count.toLocaleString('id-ID')} baris · Parquet`:'Output belum terdaftar',outputCol,offset(outputCount,i),{outputId:output?.output_version_id,rowCount:output?.row_count});
   });
   // Cross-pipeline / chart dependencies are not exposed by the current metadata API.
   // An empty downstream lane is explicit, not a fabricated linked node.

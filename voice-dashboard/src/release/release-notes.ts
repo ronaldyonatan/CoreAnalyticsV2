@@ -1,6 +1,6 @@
 // Versions are reconstructed from dashboard image tags and source changes in
 // Git. These dates are Git snapshot dates, not unverified registry push times.
-export const RELEASE_NOTES_VERSION = '1.1.0';
+export const RELEASE_NOTES_VERSION = '1.2.0';
 
 export interface ReleaseNote {
   version: string;
@@ -52,10 +52,10 @@ const RELEASE_1_0_4: ReleaseNote = {
   },
 };
 
-export const APP_RELEASE: ReleaseNote = {
+const RELEASE_1_1_0: ReleaseNote = {
   // The release file is hot-reloaded in development; Vite's config-defined
   // package version is fixed until the dev server restarts.
-  version: RELEASE_NOTES_VERSION,
+  version: '1.1.0',
   date: '2026-11-15',
   title: 'Dari data hingga dashboard dalam satu ruang kerja',
   summary: 'Lobby baru, pengelolaan data dan akses, pembuatan chart serta Dashboard Designer menyatukan perjalanan analisis CoreAnalytics.',
@@ -97,8 +97,52 @@ export const APP_RELEASE: ReleaseNote = {
   },
 };
 
+export const APP_RELEASE: ReleaseNote = {
+  version: RELEASE_NOTES_VERSION,
+  date: '2026-11-26',
+  "title": "Native Data Intelligence",
+  "summary": "Data Studio native PostgreSQL dan Parquet dengan katalog koneksi dan pengalaman kerja yang lebih konsisten.",
+  "sections": [
+    {
+      "title": "Fitur baru",
+      "items": [
+        "Metadata Data Studio menggunakan jalur native PostgreSQL dan output Parquet; worker, scheduler dan reader dipisahkan dalam layanan native.",
+        "Katalog connector diperluas dengan BigQuery, Azure SQL, MySQL, MariaDB dan preview konektor enterprise.",
+        "Connection Universe menyajikan katalog connector per kategori, logo dan visual orbit yang mengikuti theme."
+      ]
+    },
+    {
+      "title": "Peningkatan",
+      "items": [
+        "Inspector Connections, Datasets dan ETL menggunakan layout konsisten; header katalog lebih compact.",
+        "Avatar owner dan pengelolaan ACL STORED serta Pipeline dipulihkan; owner ETL Output mengikuti Pipeline asal.",
+        "Filter kolom Include/Exclude dan pemilihan banyak nilai tersedia kembali pada preview STORED dan ETL."
+      ]
+    },
+    {
+      "title": "Catatan penggunaan",
+      "items": [
+        "Filter STORED dan ETL hanya berlaku pada halaman preview, bukan seluruh Parquet.",
+        "Sharing independen ETL Output dan akses snapshot STORED bagi penerima sharing belum dinyatakan selesai; izin sumber dan PDP tetap berlaku.",
+        "Validasi koneksi enterprise, izin Viewer/Editor, migration dan smoke test production masih diperlukan.",
+        "Tanggal catatan bukan bukti publikasi Harbor atau deployment production."
+      ]
+    }
+  ],
+  "evidence": {
+    "label": "Persiapan release",
+    "references": [
+      "Native handoff 2026-11-25",
+      "Migration 097 / 098",
+      "Data Studio patches 2026-11-26"
+    ],
+    "description": "Disusun dari source handoff dan perubahan trial lokal; publikasi dan deployment production belum diverifikasi."
+  }
+};
+
 export const RELEASE_HISTORY: readonly ReleaseNote[] = [
   APP_RELEASE,
+  RELEASE_1_1_0,
   RELEASE_1_0_4,
   {
     version: '1.0.3',

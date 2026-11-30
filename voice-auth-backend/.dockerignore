@@ -7,6 +7,8 @@ __pycache__
 
 venv
 .venv
+.venv-*
+c1_private_review/
 
 .git
 .gitignore

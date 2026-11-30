@@ -13,8 +13,15 @@ certifi>=2026.7.22
 # Data Studio: SQL Server connector + secret encryption
 pyodbc>=5.2,<6
 cryptography>=44
+psycopg[binary]==3.3.9
 
 # Lock Python package versions to match CPU-only wheels installed by Dockerfile.
 # SpeechBrain 1.1.2 requires torch/torchaudio >= 2.7.1.
 torch==2.7.1+cpu
 torchaudio==2.7.1+cpu
+
+# Google BigQuery read-only connector
+google-cloud-bigquery>=3.25,<4
+
+# MySQL and MariaDB native connection adapters
+PyMySQL>=1.1.1,<1.2

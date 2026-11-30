@@ -17,17 +17,20 @@ function message(error: unknown) {
   return 'Policy tersimpan belum dapat dimuat. Anda dapat mencoba editor, tetapi perubahan belum dapat disimpan sampai layanan tersedia.';
 }
 
-export default function DatasetRowAccess({ datasetId, stored = false, onDirtyChange }: { datasetId: string; stored?: boolean; onDirtyChange?: (dirty: boolean) => void }) {
+export default function DatasetRowAccess({ datasetId, stored = false, nativeUrl, onDirtyChange }: {
+  datasetId: string; stored?: boolean; nativeUrl?: string; onDirtyChange?: (dirty: boolean) => void;
+}) {
   const management = useContext(StudioManagementContext);
+  const native = Boolean(nativeUrl);
   const [columns, setColumns] = useState<DatasetColumn[]>([]);
   const [schemaError, setSchemaError] = useState('');
   useEffect(() => {
     const current = new AbortController(); setColumns([]); setSchemaError('');
-    rowAccessPreview(datasetId, 1, current.signal).then(preview => {
+    rowAccessPreview(datasetId, 1, current.signal, nativeUrl).then(preview => {
       if (!current.signal.aborted) setColumns(preview.columns.filter(item => /^(?:n?varchar|n?text|character varying|string|large_string)(?:$|\b|\()/i.test(item.type)));
     }).catch(() => { if (!current.signal.aborted) setSchemaError('Schema dataset belum dapat dimuat. Pastikan dataset tersedia pada tab Data.'); });
     return () => current.abort();
-  }, [datasetId]);
+  }, [datasetId, nativeUrl]);
   const [active, setActive] = useState(false);
   const [enforcementReady, setEnforcementReady] = useState(false);
   const [version, setVersion] = useState<number | null>(null);
@@ -58,7 +61,7 @@ export default function DatasetRowAccess({ datasetId, stored = false, onDirtyCha
     // A failed reload must not retain permission to save a stale form.
     setVersion(null);
     try {
-      const draft = await rowDraftRequest<RowAccessDraft>(datasetId, current.signal);
+      const draft = await rowDraftRequest<RowAccessDraft>(datasetId, current.signal, undefined, native);
       if (current.signal.aborted) return;
       if (draft.dataset_id.toLowerCase() !== datasetId.toLowerCase() || typeof draft.active !== 'boolean' || !Number.isSafeInteger(draft.version) || draft.version < 0 || typeof draft.column !== 'string' || !Array.isArray(draft.grants)) throw Error();
       draft.grants.forEach(grant => {
@@ -68,7 +71,7 @@ export default function DatasetRowAccess({ datasetId, stored = false, onDirtyCha
       setActive(draft.active); setEnforcementReady(draft.enforcement_ready === true); setVersion(draft.version); setColumn(draft.column); setRules(next); setDirty(false);
     } catch (failure) { if (!current.signal.aborted) setError(message(failure)); }
     finally { if (!current.signal.aborted) setBusy(false); }
-  }, [datasetId]);
+  }, [datasetId, native]);
   useEffect(() => { void load(); return () => controller.current?.abort(); }, [load]);
   function changed() { setDirty(true); setNotice(''); }
   function change(key: number, patch: Partial<Rule>) { setRules(items => items.map(item => item.key === key ? { ...item, ...patch } : item)); changed(); }
@@ -82,7 +85,7 @@ export default function DatasetRowAccess({ datasetId, stored = false, onDirtyCha
     const current = new AbortController(); controller.current = current;
     setBusy(true); setError(''); setNotice('');
     try {
-      const result = await rowDraftRequest<{ version: number; active: false }>(datasetId, current.signal, { column, grants, expected_version: version });
+      const result = await rowDraftRequest<{ version: number; active: false }>(datasetId, current.signal, { column, grants, expected_version: version }, native);
       if (current.signal.aborted) return;
       if (result.active !== false || !Number.isSafeInteger(result.version) || result.version <= version) throw Error();
       setVersion(result.version); setDirty(false); setNotice('Draft tersimpan. Pembatasan baris belum diaktifkan.');
@@ -94,7 +97,7 @@ export default function DatasetRowAccess({ datasetId, stored = false, onDirtyCha
     const current = new AbortController(); controller.current = current;
     setBusy(true); setError(''); setNotice('');
     try {
-      const result = await rowPolicyStateRequest(datasetId, current.signal, !active, version);
+      const result = await rowPolicyStateRequest(datasetId, current.signal, !active, version, native);
       if (current.signal.aborted) return;
       if (result.dataset_id.toLowerCase() !== datasetId.toLowerCase() || result.active !== !active || result.version !== version + 1) throw Error();
       setVersion(result.version); setActive(result.active);
@@ -119,8 +122,8 @@ export default function DatasetRowAccess({ datasetId, stored = false, onDirtyCha
     <div className="dataset-pdp-table-scroll"><table className="dataset-pdp-table"><caption className="dataset-pdp-sr-only">Row policies dataset: nilai yang diizinkan dan penerimanya</caption><thead><tr><th scope="col">Policy</th><th scope="col">Nilai {column}</th><th scope="col">User / Group</th><th scope="col">Tindakan</th></tr></thead><tbody>
       {shown.map(rule => <tr key={rule.key}>
         <td>{grantValues(rule.text).length} nilai · {rule.recipients.length} penerima</td>
-        <td><RowAccessValuePicker compact disabled={busy || active} key={`${datasetId}:${column}:${rule.key}`} datasetId={datasetId} column={column} stored={stored} text={rule.text} onChange={text => change(rule.key, { text })}/></td>
-        <td><RowAccessPrincipalPicker compact disabled={busy || active} key={`${datasetId}:${rule.key}`} datasetId={datasetId} recipients={rule.recipients} onChange={recipients => change(rule.key, { recipients })}/></td>
+        <td><RowAccessValuePicker compact disabled={busy || active} key={`${datasetId}:${column}:${rule.key}`} datasetId={datasetId} column={column} stored={stored} nativeUrl={nativeUrl} text={rule.text} onChange={text => change(rule.key, { text })}/></td>
+        <td><RowAccessPrincipalPicker compact disabled={busy || active} key={`${datasetId}:${rule.key}`} datasetId={datasetId} native={native} recipients={rule.recipients} onChange={recipients => change(rule.key, { recipients })}/></td>
         <td><button type="button" className="datasets-action" disabled={busy || active} aria-label={`Hapus policy ${rule.key + 1}`} onClick={() => { setRules(items => items.filter(item => item.key !== rule.key)); changed(); }}>Hapus</button></td>
       </tr>)}
       {!shown.length && <tr><td colSpan={4} className="dataset-pdp-empty">{rules.length ? 'Policy tidak ditemukan.' : version === null ? 'Policy tersimpan belum dapat ditampilkan.' : 'Belum ada policy. Klik + Policy untuk menambahkan.'}</td></tr>}
@@ -128,7 +131,9 @@ export default function DatasetRowAccess({ datasetId, stored = false, onDirtyCha
     <div className="dataset-pdp-compact-meta">
       <span role="status">{dirty ? 'Perubahan belum disimpan' : version === null ? 'Penyimpanan belum tersedia' : `Versi ${version}`}{active ? ' · Nonaktifkan filter untuk mengedit.' : ' · Simpan policy, lalu aktifkan filter.'}</span>
       <details><summary>Panduan &amp; kelola</summary><div className="dataset-pdp-help">
-        <p>Sharing dataset tetap diperlukan. Nilai policy user dan group digabung menjadi filter data. User tanpa policy yang cocok melihat seluruh data. Filter dari layar tetap berlaku.</p>
+        <p>{native
+          ? 'Penerima perlu akses ke dataset dan koneksi serta policy aktif. Pipeline memakai aturan akses pengguna yang menjalankannya. Hasil dari sumber dengan filter aktif bersifat pribadi dan aksesnya diperiksa ulang saat dibuka.'
+          : 'Sharing dataset tetap diperlukan. Nilai policy user dan group digabung menjadi filter data. User tanpa policy yang cocok melihat seluruh data. Filter dari layar tetap berlaku.'}</p>
         <p>Pilih kolom teks, nilai dari dataset, lalu nama user atau group. Kapitalisasi dan spasi nilai dipertahankan.</p>
         {!enforcementReady && <p>Mode filter belum dijalankan di backend trial.</p>}
         <div className="dataset-pdp-actions">{management.onGroups && <button type="button" className="datasets-action" onClick={management.onGroups}>Kelola group</button>}{management.onUsers && <button type="button" className="datasets-action" onClick={management.onUsers}>Kelola anggota user/group</button>}</div>

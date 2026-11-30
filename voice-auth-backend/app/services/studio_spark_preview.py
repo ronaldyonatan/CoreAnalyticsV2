@@ -44,8 +44,9 @@ def _cleanup_scripts(request_id):
 
 
 def _run_worker(request):
-    python = os.environ.get('STUDIO_SPARK_PREVIEW_PYTHON') or str(_RUNNER.parent / '.venv' / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python'))
-    if not os.path.isabs(python) or not os.path.isfile(python) or not _RUNNER.is_file():
+    runner = Path(os.environ.get('STUDIO_SPARK_PREVIEW_RUNNER') or _RUNNER)
+    python = os.environ.get('STUDIO_SPARK_PREVIEW_PYTHON') or str(runner.parent / '.venv' / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python'))
+    if not os.path.isabs(python) or not os.path.isfile(python) or not runner.is_absolute() or not runner.is_file():
         raise ValueError('SPARK_PREVIEW_NOT_CONFIGURED')
     payload = json.dumps(request, ensure_ascii=False)
     if len(payload.encode('utf-8')) > 512_000:
@@ -75,7 +76,7 @@ def _run_worker(request):
         env['STUDIO_SCRIPT_REQUEST_ID'] = request_id
         env['SPARK_LOCAL_IP'] = '127.0.0.1'
         env['PYSPARK_PYTHON'] = python
-        result = subprocess.run([python, str(_RUNNER)], input=payload, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=str(_RUNNER.parent), env=env, timeout=120 if ai_count else 60, check=False)
+        result = subprocess.run([python, str(runner)], input=payload, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=str(runner.parent), env=env, timeout=120 if ai_count else 60, check=False)
         if result.returncode != 0 or len(result.stdout) > (3_000_000 if 'sources' in request else 1_000_000):
             raise ValueError('SPARK_PREVIEW_FAILED')
         try:

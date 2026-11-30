@@ -1,7 +1,49 @@
 /* Dashboard catalogue reuses the Datasets catalogue; only its mark and action spacing differ. */
 .dashboard-catalog .dashboard-catalog-mark{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--studio-info,#39b9ec);background:color-mix(in srgb,currentColor 10%,transparent);border:1px solid color-mix(in srgb,currentColor 20%,transparent)}
-.dashboard-catalog .dashboard-catalog-delete{margin-top:16px}
 .studio-window-content .dashboard-catalog .datasets-catalog-list > li.dashboard-row-shell.dashboard-row-shell{grid-template-columns:minmax(0,1fr) auto;gap:5px}
 .studio-window-content .dashboard-catalog .dashboard-row-shell > .studio-ownership-dataset{width:auto;min-width:38px;padding:0 8px}
 .dashboard-catalog .dashboard-shared-badge{font-size:10px;color:var(--core-text-secondary);white-space:nowrap}
 .dd-header-actions{display:flex;gap:8px;flex-wrap:wrap}
+
+.dashboard-catalog .dashboard-catalog-inspector .dashboard-inspector-title {
+  display:flex;align-items:flex-start;gap:12px;
+}
+.studio-window[data-aurora-deck="v5"] .dashboard-catalog.datasets-page-catalog .dashboard-inspector-title::after {
+  display:none;
+}
+.dashboard-catalog .dashboard-inspector-title .dashboard-catalog-mark {
+  width:36px;height:36px;border-radius:9px;
+}
+.studio-window[data-aurora-deck="v5"] .dashboard-catalog.datasets-page-catalog .dashboard-inspector-title h2,
+.dashboard-catalog .dashboard-inspector-title h2 {
+  min-width:0;margin:0;padding:0;overflow-wrap:anywhere;line-height:1.25;
+}
+.dashboard-catalog .dashboard-catalog-inspector .dashboard-inspector-metadata {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:baseline;
+  gap:8px 12px;margin:0 0 16px;
+}
+.dashboard-catalog .dashboard-inspector-metadata :is(dt,dd) {margin:0;overflow-wrap:anywhere;}
+.dashboard-catalog .dashboard-catalog-inspector .datasets-open-explorer {width:100%;}
+
+.dashboard-publication {
+  display:grid;gap:10px;min-width:0;padding:14px 0 0;border-top:1px solid var(--core-border);
+}
+.dashboard-publication :is(h3,p) {margin:0;}
+.dashboard-publication h3 {font-size:12px;color:var(--core-text);}
+.dashboard-publication p {font-size:11px;line-height:1.5;color:var(--core-text-secondary);}
+.dashboard-catalog .dashboard-publication .dashboard-publication-actions {
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0;padding:0;border:0;
+}
+.dashboard-publication-actions > button {min-width:0;white-space:normal;text-align:center;}
+.dashboard-publication-sharing-body {display:grid;gap:10px;padding-top:8px;}
+.dashboard-publication-sharing-body label {display:grid;gap:4px;}
+.dashboard-publication-sharing-body :is(input,select) {box-sizing:border-box;width:100%;min-width:0;}
+.dashboard-publication-sharing-body ul {display:grid;gap:7px;list-style:none;margin:0;padding:0;}
+.dashboard-publication-sharing-body li {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;overflow-wrap:anywhere;}
+
+.dashboard-access-popup .dashboard-publication-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
+.dashboard-access-popup .u-dataset-action {
+  box-sizing:border-box;min-height:30px;padding:5px 9px;border-radius:7px;
+  border:1px solid var(--core-border);background:var(--core-control);color:var(--core-text);font:inherit;cursor:pointer;
+}
+.dashboard-access-popup .u-dataset-action:disabled {opacity:.5;cursor:not-allowed;}

@@ -15,7 +15,7 @@ export function compileRelational(data: UtilityData, left?: string[], right?: st
   const fail = (message: string): never => { throw new Error(`${data.label}: ${message}`); };
   const name = (value: string) => { const result = value.trim(); if (!result || result.length > 128) fail('isi nama kolom, maksimal 128 karakter.'); return result; };
   const source = (value: string, columns = left) => { if (!value || (columns && !columns.includes(value))) fail(`kolom ${value || 'sumber'} tidak tersedia.`); return value; };
-  const names = (columns: string[]) => { if (!columns.length || columns.length > 30 || columns.some(item => !item || item.length > 128) || new Set(columns.map(item => item.toLowerCase())).size !== columns.length) fail('hasil harus memiliki 1–30 kolom unik.'); return columns; };
+  const names = (columns: string[], limit = 30) => { if (!columns.length || columns.length > limit || columns.some(item => !item || item.length > 128) || new Set(columns.map(item => item.toLowerCase())).size !== columns.length) fail(`hasil harus memiliki 1–${limit} kolom unik.`); return columns; };
   const list = (key: string) => { const result = (values[key] ?? '').split('\n').filter(Boolean); result.forEach(item => source(item)); if (new Set(result).size !== result.length) fail('kolom tidak boleh berulang.'); return result; };
   const rules = () => { if (!rows.length || rows.length > 30) fail('tambahkan 1–30 aturan.'); };
   const aggregate = (row: (typeof rows)[number]) => {
@@ -39,7 +39,7 @@ export function compileRelational(data: UtilityData, left?: string[], right?: st
   if (data.label === 'Append Rows') {
     const mode = values.columns ?? 'all', conflict = values.conflict ?? 'compatible';
     if (!['all', 'shared'].includes(mode) || !['compatible', 'error'].includes(conflict)) fail('pilih mode kolom dan konflik tipe.');
-    const output = left && right ? names(mode === 'shared' ? left.filter(item => right.includes(item)) : [...left, ...right.filter(item => !left.includes(item))]) : undefined;
+    const output = left && right ? names(mode === 'shared' ? left.filter(item => right.includes(item)) : [...left, ...right.filter(item => !left.includes(item))], 120) : undefined;
     return result({ type: 'append', mode, conflict }, { main: output });
   }
   if (data.label === 'Join Data' || data.label === 'Split Join') {
@@ -51,7 +51,7 @@ export function compileRelational(data: UtilityData, left?: string[], right?: st
     const prefix = values.prefix ?? 'right_'; if (prefix.length > 64) fail('prefix kanan maksimal 64 karakter.');
     const keyKind = values.keyKind ?? 'Text'; if (!['Text', 'Number'].includes(keyKind)) fail('pilih tipe kunci.');
     const nulls = values.nulls ?? 'distinct'; if (!['distinct', 'match'].includes(nulls)) fail('pilih perlakuan NULL.');
-    const combined = left && right && !['Left Anti', 'Right Anti'].includes(join) ? names([...left, ...right.map(item => prefix + item)]) : undefined;
+    const combined = left && right && !['Left Anti', 'Right Anti'].includes(join) ? names([...left, ...right.map(item => prefix + item)], 120) : undefined;
     const operation = { type: data.label === 'Split Join' ? 'split_join' : 'join', join, keys, prefix, key_kind: keyKind, nulls: nulls === 'match' };
     if (data.label === 'Split Join') return result(operation, { matched: combined, left_only: left, right_only: right });
     return result(operation, { main: join === 'Left Anti' ? left : join === 'Right Anti' ? right : combined });

@@ -1,0 +1,68 @@
+/* ETL Inspector only. Keep the action dock outside the scrolling region. */
+.studio-window .studio-etl-landing .u-dataset-inspector:has([data-etl-inspector="compact"]) {
+  align-self:start; min-height:0; height:auto; overflow:hidden;
+}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] {
+  display:flex; flex-direction:column; flex:0 1 auto; min-height:0;
+  max-height:min(60vh,520px); max-height:min(60dvh,520px); overflow:hidden;
+}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-inspector-compact-header {
+  flex:none; min-width:0; padding:12px 18px 0;
+}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-workspace-inspector-heading {
+  padding:2px 0 8px; margin:0;
+}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-workspace-inspector-body {
+  flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain;
+  padding:10px 18px 8px;
+}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-workspace-inspector-metrics {
+  padding:3px 4px; margin:0 0 12px;
+}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-workspace-inspector-metrics > div {
+  padding:8px 10px; gap:4px;
+}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-workspace-inspector-body dl {
+  grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); align-items:center; gap:7px 12px; margin:0 0 12px;
+}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-workspace-inspector-body dt {margin:0;}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-workspace-inspector-body dd {justify-self:end; text-align:right; min-width:0;}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-workspace-inspector-output {padding:6px 0;}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-workspace-inspector-section {margin:0 0 7px;}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-workspace-inspector-dock {flex:0 0 auto; padding:10px 18px 12px;}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-inspector-native-actions {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; gap:8px;
+}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-inspector-native-actions > button {
+  grid-column:auto!important; align-self:stretch!important; box-sizing:border-box;
+  display:flex!important; align-items:center; justify-content:center;
+  width:100%; min-width:0; height:40px!important; min-height:40px!important; max-height:40px!important;
+  margin:0!important; padding:0 8px!important; line-height:1.2; font-size:12px; text-align:center;
+}
+@media(max-width:600px){
+  .studio-window .studio-etl-landing [data-etl-inspector="compact"] {max-height:min(72vh,520px); max-height:min(72dvh,520px);}
+  .studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-inspector-compact-header {padding:10px 12px 0;}
+  .studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-workspace-inspector-body {padding:8px 12px;}
+  .studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-workspace-inspector-dock {padding:8px 12px;}
+}
+
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-inspector-native-actions > button.datasets-action {
+  --etl-action-accent:var(--core-primary,var(--ci-accent));
+  --etl-action-surface:var(--core-surface-strong,var(--ci-panel));
+  color:var(--core-text,var(--ci-ink))!important;
+  border:1px solid var(--etl-action-accent)!important;
+  border-radius:9px!important;
+  background:linear-gradient(155deg,color-mix(in srgb,var(--etl-action-accent) 16%,var(--etl-action-surface)),color-mix(in srgb,var(--etl-action-accent) 3%,var(--etl-action-surface)) 68%)!important;
+  box-shadow:inset 0 1px 0 color-mix(in srgb,white 17%,transparent)!important;
+  font-weight:650!important; clip-path:none!important;
+}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-inspector-native-actions > button.datasets-action:not(:disabled):hover {
+  filter:brightness(1.08);
+  border-color:var(--core-primary-strong,var(--etl-action-accent))!important;
+}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-inspector-native-actions > button.datasets-action:focus-visible {
+  outline:2px solid var(--etl-action-accent)!important; outline-offset:-3px;
+}
+.studio-window .studio-etl-landing [data-etl-inspector="compact"] .etl-inspector-native-actions > button.datasets-action:disabled {
+  opacity:.48; cursor:not-allowed; filter:saturate(.5);
+}

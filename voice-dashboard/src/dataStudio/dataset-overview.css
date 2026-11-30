@@ -19,6 +19,24 @@
 .ca-id { overflow-wrap:anywhere; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:12px; }
 .ca-overview-panel button { margin-top:14px; cursor:pointer; background:transparent; border:1px solid currentColor; color:inherit; border-radius:6px; padding:8px 12px; }
 .ca-overview-actions { display:flex; justify-content:flex-end; }
+.native-dataset-settings { margin-top: 18px; }
+.native-dataset-settings summary { cursor: pointer; }
+.native-dataset-settings form { display: grid; grid-template-columns: minmax(0, 380px); gap: 10px; margin-top: 16px; }
+.native-dataset-settings label { display: grid; gap: 6px; }
+.native-dataset-settings input, .native-dataset-settings textarea {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.native-dataset-settings textarea { min-height: 72px; resize: vertical; }
+.native-dataset-settings h3 { margin: 18px 0 8px; }
+.native-object-sharing { min-width: 0; }
+.u-dataset-inspector-actions > .native-object-sharing { flex: 1 1 100%; margin-top: 0; }
+.native-object-sharing label { max-width: 380px; margin-top: 8px; }
+.native-object-sharing li { overflow-wrap: anywhere; }
 .ca-catalog-metadata { display:flex; flex-direction:column; gap:3px; min-width:88px; }
 .ca-catalog-metadata small { opacity:.67; font-size:11px; } .ca-catalog-metadata strong { font-size:12px; font-weight:600; }
 @media(max-width:860px) { .ca-overview-metrics {grid-template-columns:repeat(2,minmax(0,1fr));} .ca-overview-columns {grid-template-columns:1fr;} .ca-catalog-metadata {display:none;} }

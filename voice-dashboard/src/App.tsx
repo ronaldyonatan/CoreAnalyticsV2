@@ -1,3 +1,6 @@
+import { getCoraLanguage, rememberCoraLanguage, resetCoraLanguage } from './voiceCommand/coraLanguage';
+import type { CoraLanguage } from './voiceCommand/coraLanguage';
+import { coraGreeting, speakLocalCoraGreeting } from './voiceCommand/coraGateway';
 import type { CoraVoiceState } from './theme/orbState';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
@@ -35,6 +38,7 @@ import dashboardJustLogo from '../img/logo.png';
 
 // Import Menu Dashboards
 import CompanyPerformance from './dashboards/financial/companyPerformance';
+import RevenueComposition from './dashboards/financial/RevenueComposition';
 import DailyTracking from './dashboards/financial/DailyTracking';
 import WidgetRevenuePage from './dashboards/WidgetRevenuePage';
 import IOLUsage from './components/IOLUsage';
@@ -113,7 +117,7 @@ function findVoiceHealthcare(
 interface MenuItem {
   id: string;
   label: string;
-  icon?: 'financial' | 'performance' | 'tracking' | 'iol' | 'widget' | 'management' | 'user';
+  icon?: 'financial' | 'performance' | 'tracking' | 'iol' | 'layers' | 'widget' | 'management' | 'user';
   children?: MenuItem[];
 }
 
@@ -158,12 +162,14 @@ const DASHBOARD_COMPONENTS: Record<
     onHealthcareRefresh?: () => Promise<boolean>;
     healthcareLoading?: boolean;
     healthcareError?: string | null;
+    revenueVoiceRequest?: { transcript: string };
   }>
 > = {
   company_performance: CompanyPerformance,
   daily_tracking: DailyTracking,
   widget_revenue: WidgetRevenuePage,
   iol_usage: IOLUsage,
+  revenue_composition: RevenueComposition,
   user_management: UserManagementView,
   group_management: GroupManagementView,
   executive_briefing: ExecutiveBriefingView,
@@ -195,6 +201,11 @@ const HARDCODED_MENU: MenuItem[] = [
         label: 'IOL Usage',
         icon: 'iol',
       },
+      {
+        id: 'revenue_composition',
+        label: 'Revenue Composition',
+        icon: 'layers',
+      },
       // Widget Revenue tetap terdaftar di DASHBOARD_COMPONENTS untuk kebutuhan
       // iframe/autologin, tetapi disembunyikan dari sidebar utama.
     ],
@@ -211,6 +222,11 @@ const SCREEN_ORDER = [
 ];
 const REGISTERED_ROUTES = new Set([...Object.keys(DASHBOARD_COMPONENTS), 'dashboard_designer']);
 const LAST_ROUTE_KEY = 'coreanalytics:last-route';
+
+function revenueCompositionDeepLink() {
+  return new URLSearchParams(window.location.search).get('dashboard') === 'revenue_composition'
+    ? 'revenue_composition' : undefined;
+}
 
 function saveLastRoute(userId: string, route: string) {
   try { sessionStorage.setItem(LAST_ROUTE_KEY, JSON.stringify({ userId, route })); } catch { /* Storage is optional. */ }
@@ -260,6 +276,14 @@ function FuturisticMenuIcon({
         <circle cx="12" cy="12" r="3.5" opacity=".65" />
         <path d="M12 1.8v3M12 19.2v3M1.8 12h3M19.2 12h3" />
         <path d="M12 12l4.2-2.5" />
+      </svg>
+    );
+  }
+
+  if (type === 'layers') {
+    return (
+      <svg className={common} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="m3 8 9-5 9 5-9 5-9-5Zm0 4 9 5 9-5M3 16l9 5 9-5" />
       </svg>
     );
   }
@@ -437,7 +461,9 @@ function AppContent() {
   const [sessionChecking, setSessionChecking] = useState<boolean>(true);
   const [isWidgetMode, setIsWidgetMode] = useState(false);
   const [lobbyPage, setLobbyPage] = useState<'home' | 'dashboards' | 'app'>('home');
+  const [revenueVoiceRequest, setRevenueVoiceRequest] = useState<{ transcript: string }>();
   const [designerTarget, setDesignerTarget] = useState<string | undefined>();
+  const [designerTargetNative, setDesignerTargetNative] = useState(false);
   const [dashboardFolderOrigin, setDashboardFolderOrigin] = useState<DOMRect | null>(null);
   const [universeWarp, setUniverseWarp] = useState(false);
   const warpTimers = useRef<number[]>([]);
@@ -504,20 +530,28 @@ function AppContent() {
         }
         const user = verified.user;
         const uid = String(user.user_id);
-        // Stage 4A currently returns access_raw, not normalized access. Cached
-        // menus are only a UI hint for the same verified identity, not authority.
+        // Restore the new dashboard grant from the live session payload.
         const sameUser = cached?.user_id === uid;
+        const sessionMenus = (verified.access as { menus?: AuthenticatedUser['menus'] } | undefined)?.menus;
+        const revenueMenu = Array.isArray(sessionMenus)
+          ? sessionMenus.find(menu => menu?.route_key === 'revenue_composition' && menu?.menu_code === 'REVENUE_COMPOSITION')
+          : undefined;
         const identity = {
           ...(sameUser ? cached : {}),
           user_id: uid,
           username: String(user.username || (sameUser ? cached?.username : '') || uid),
           display_name: String(user.display_name || (sameUser ? cached?.display_name : '') || user.username || uid),
           groups: sameUser ? cached?.groups ?? [] : [],
-          menus: sameUser ? cached?.menus ?? [] : [],
+          menus: [
+            ...(sameUser ? cached?.menus ?? [] : []).filter(menu => menu.route_key !== 'revenue_composition'),
+            ...(revenueMenu ? [revenueMenu] : []),
+          ],
           auth_method: sameUser ? cached?.auth_method ?? 'manual' : 'manual',
           authenticated_at: sameUser ? cached?.authenticated_at ?? new Date().toISOString() : new Date().toISOString(),
         } as AuthenticatedUser;
-        const lastRoute = readLastRoute(uid, identity.menus);
+        const linkedRoute = revenueMenu ? revenueCompositionDeepLink() : undefined;
+        const lastRoute = linkedRoute || readLastRoute(uid, identity.menus);
+        if (linkedRoute) setLobbyPage('app');
         if (lastRoute) {
           setShowManager(lastRoute === 'dashboard_designer');
           if (lastRoute !== 'dashboard_designer') setActiveMenuId(lastRoute);
@@ -560,8 +594,9 @@ function AppContent() {
   const requestedRoute = showManager ? 'dashboard_designer' : activeMenuId;
   // Resolve before rendering so stale or unauthorized state never mounts a screen.
   const effectiveRoute = canAccess(requestedRoute) ? requestedRoute : firstAuthorizedRoute;
-  const navigateTo = useCallback((routeKey: string) => {
+  const navigateTo = useCallback((routeKey: string, voiceTranscript?: string) => {
     if (!isLoggedIn || !canAccess(routeKey)) return;
+    setRevenueVoiceRequest(routeKey === 'revenue_composition' && voiceTranscript ? { transcript: voiceTranscript } : undefined);
     setLobbyPage('app');
     setShowManager(routeKey === 'dashboard_designer');
     if (routeKey !== 'dashboard_designer') setActiveMenuId(routeKey);
@@ -711,27 +746,96 @@ function AppContent() {
 
   // Global Voice Command
   const [voiceStatus, setVoiceStatus] = useState('idle');
-  const { isListening, toggleListening, stopListening, pauseListening, resumeListening } = useVoiceCommand({
-    onStatusChange: setVoiceStatus,
-  });
-
   const [coraWake, setCoraWake] = useState<CoraVoiceState>('idle');
+  const [archiveRepeatRequired, setArchiveRepeatRequired] = useState(false);
+  const [pendingVoiceGreeting, setPendingVoiceGreeting] = useState<{ name: string; language: CoraLanguage; direct: boolean } | null>(null);
+  const loginConversationPending = useRef(0);
+  const allowLoginConversation = useRef(false);
+  const { isListening, isEnabled, toggleListening, stopListening, pauseListening, resumeListening } = useVoiceCommand({
+    onStatusChange: setVoiceStatus,
+    active: isLoggedIn && !sessionChecking && !isWidgetMode,
+    suspended: Boolean(pendingVoiceGreeting) || coraWake === 'verifying' || (lobbyPage === 'app' && effectiveRoute === 'executive_briefing'),
+  });
   const coraWakeUntil = useRef(0);
   const coraArchiveFragment = useRef('');
   const coraTimer = useRef<number | undefined>(undefined);
   const coraReplyUntil = useRef(0);
   const archiveVerification = useRef<AbortController | null>(null);
   const archiveCapture = useRef<{ controller: AbortController; recording: ReturnType<typeof startArchiveRecording>; ready: boolean } | null>(null);
-  const closeCora = useCallback(() => { archiveCapture.current?.controller.abort(); archiveCapture.current = null; coraWakeUntil.current = 0; coraArchiveFragment.current = ''; window.clearTimeout(coraTimer.current); setCoraWake('idle'); }, []);
+  const closeCora = useCallback(() => { setArchiveRepeatRequired(false); archiveCapture.current?.controller.abort(); archiveCapture.current = null; coraWakeUntil.current = 0; coraArchiveFragment.current = ''; window.clearTimeout(coraTimer.current); setCoraWake('idle'); }, []);
   const showCoraSuccess = useCallback(() => { closeCora(); setCoraWake('success'); coraTimer.current = window.setTimeout(closeCora, 1800); }, [closeCora]);
+  // This is the existing wake window and recording path, also used after an
+  // authenticated voice login. Archive verification still requires fresh audio.
+  const openCoraWindow = useCallback((durationMs: number) => {
+    if (document.hidden || archiveVerification.current) return;
+    closeCora();
+    const captureController = new AbortController();
+    const recording = startArchiveRecording(captureController.signal);
+    const capture = { controller: captureController, recording, ready: false };
+    archiveCapture.current = capture;
+    coraWakeUntil.current = Date.now() + durationMs;
+    setCoraWake('preparing');
+    coraTimer.current = window.setTimeout(closeCora, durationMs);
+    void recording.then(() => {
+      if (archiveCapture.current === capture && !captureController.signal.aborted) {
+        capture.ready = true;
+        setCoraWake('listening');
+      }
+    }).catch(() => {
+      if (archiveCapture.current === capture && !captureController.signal.aborted) {
+        archiveCapture.current = null;
+        coraWakeUntil.current = 0;
+        setCoraWake('verification-error');
+        window.clearTimeout(coraTimer.current);
+        coraTimer.current = window.setTimeout(closeCora, 10000);
+      }
+    });
+  }, [closeCora]);
+  // Navigation is already committed before the greeting starts. The recognizer
+  // is suspended until speech actually completes, fails, or reaches its timeout.
+  useEffect(() => {
+    if (!pendingVoiceGreeting || !isLoggedIn || isWidgetMode) return;
+    const controller = new AbortController();
+    const { name, language, direct } = pendingVoiceGreeting;
+    void speakLocalCoraGreeting(coraGreeting(name, language, direct), language, controller.signal)
+      .catch(() => {})
+      .finally(() => {
+        if (controller.signal.aborted) return;
+        loginConversationPending.current = allowLoginConversation.current ? Date.now() + 8000 : 0;
+        setPendingVoiceGreeting(null);
+      });
+    return () => controller.abort();
+  }, [pendingVoiceGreeting, isLoggedIn, isWidgetMode]);
+  // Wait for microphone readiness, then begin the 10-second follow-up window.
+  // If permission is unavailable, retain the existing manual Voice toggle.
+  useEffect(() => {
+    if (!isLoggedIn || isWidgetMode || pendingVoiceGreeting || !isListening || !isEnabled || document.hidden) return;
+    const until = loginConversationPending.current;
+    if (!until) return;
+    loginConversationPending.current = 0;
+    if (Date.now() > until || (lobbyPage === 'app' && effectiveRoute === 'executive_briefing')) return;
+    openCoraWindow(10000);
+  }, [isLoggedIn, isWidgetMode, pendingVoiceGreeting, isListening, isEnabled, lobbyPage, effectiveRoute, openCoraWindow]);
+  useEffect(() => {
+    const onVisibility = () => {
+      if (!document.hidden) return;
+      loginConversationPending.current = 0;
+      allowLoginConversation.current = false;
+      if (!archiveVerification.current) closeCora();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [closeCora]);
   const toggleVoice = useCallback(() => {
-    if (isListening) {
+    if (isEnabled) {
+      allowLoginConversation.current = false;
+      loginConversationPending.current = 0;
       archiveVerification.current?.abort();
       archiveVerification.current = null;
       closeCora();
     }
     toggleListening();
-  }, [isListening, toggleListening, closeCora]);
+  }, [isEnabled, toggleListening, closeCora]);
   const replyAndResume = useCallback(async (english: boolean, messageId: string, messageEn: string) => {
     pauseListening();
     coraReplyUntil.current = Number.POSITIVE_INFINITY;
@@ -750,7 +854,7 @@ function AppContent() {
     }
   }, [pauseListening, resumeListening]);
   useEffect(() => () => window.clearTimeout(coraTimer.current), []);
-  useEffect(() => { if (!isListening && !archiveVerification.current) closeCora(); }, [isListening, closeCora]);
+  useEffect(() => { if (!isEnabled && !archiveVerification.current) closeCora(); }, [isEnabled, closeCora]);
   useEffect(() => () => { archiveVerification.current?.abort(); archiveCapture.current?.controller.abort(); }, []);
 
   // Global voice commands. Commands are resolved from one bounded-phrase registry
@@ -759,58 +863,43 @@ function AppContent() {
     const handleGlobalVoiceCommand = (event: Event) => {
       const rawTranscript = String((event as CustomEvent<string>).detail ?? '');
       let transcript = normalizeVoiceTranscript(rawTranscript);
-      if (!transcript || !isLoggedIn || isWidgetMode) return;
+      if (!transcript || !isLoggedIn || isWidgetMode || pendingVoiceGreeting) return;
       const nowForWake = Date.now();
       if (nowForWake < coraReplyUntil.current) return;
       const wake = isCoraWakePhrase(transcript);
-      if (wake) {
-        coraArchiveFragment.current = '';
-        archiveCapture.current?.controller.abort();
-        const captureController = new AbortController();
-        const recording = startArchiveRecording(captureController.signal);
-        const capture = { controller: captureController, recording, ready: false };
-        archiveCapture.current = capture;
-        coraWakeUntil.current = nowForWake + 12000;
-        setCoraWake('preparing');
-        window.clearTimeout(coraTimer.current);
-        coraTimer.current = window.setTimeout(closeCora, 12000);
-        void recording.then(() => {
-          if (archiveCapture.current === capture && !captureController.signal.aborted) { capture.ready = true; setCoraWake('listening'); }
-        }).catch(() => {
-          if (archiveCapture.current === capture && !captureController.signal.aborted) {
-            archiveCapture.current = null;
-            coraWakeUntil.current = 0;
-            setCoraWake('verification-error');
-            window.clearTimeout(coraTimer.current);
-            coraTimer.current = window.setTimeout(closeCora, 10000);
-          }
-        });
-      }
+      // A combined wake + archive command must not discard a ready fresh recording.
+      if (wake && !(isArchive101Command(transcript) && archiveCapture.current && coraWakeUntil.current > nowForWake)) openCoraWindow(12000);
       if (coraWakeUntil.current > nowForWake && !wake && coraArchiveFragment.current) {
         transcript = `${coraArchiveFragment.current} ${transcript}`;
         coraArchiveFragment.current = '';
       }
+      rememberCoraLanguage(transcript);
       const wakeCommand = resolveVoiceCommand(transcript, GLOBAL_VOICE_COMMANDS);
-      if (coraWakeUntil.current > nowForWake && (isArchive101Command(transcript) || wakeCommand?.id === 'nav_executive_briefing')) {
+      const archiveRequested = isArchive101Command(transcript) || (coraWakeUntil.current > nowForWake && wakeCommand?.id === 'nav_executive_briefing');
+      if (archiveRequested) {
         if (canAccess('executive_briefing')) {
           if (archiveVerification.current) return;
           const capture = archiveCapture.current;
-          archiveCapture.current = null;
-          if (!capture?.ready) {
-            capture?.controller.abort();
-            coraWakeUntil.current = 0;
-            setCoraWake('verification-error');
-            window.clearTimeout(coraTimer.current);
-            coraTimer.current = window.setTimeout(closeCora, 10000);
+          // A standalone or early command cannot authenticate using audio that
+          // has not been recorded. Arm a fresh recording and request repetition.
+          if (!capture || coraWakeUntil.current <= nowForWake) {
+            openCoraWindow(12000);
+            setArchiveRepeatRequired(true);
             return;
           }
+          if (!capture.ready) {
+            setArchiveRepeatRequired(true);
+            return;
+          }
+          setArchiveRepeatRequired(false);
+          archiveCapture.current = null;
           const controller = capture?.controller ?? new AbortController();
           archiveVerification.current = controller;
           coraWakeUntil.current = 0;
           window.clearTimeout(coraTimer.current);
           pauseListening();
           setCoraWake('verifying');
-          const english = getAppLanguage() === 'en';
+          const english = getCoraLanguage() === 'en';
           void (async () => {
             try {
               if (!capture) throw new Error('RECORDING_UNAVAILABLE');
@@ -839,24 +928,30 @@ function AppContent() {
             }
           })();
         } else {
+          setArchiveRepeatRequired(false);
           archiveCapture.current?.controller.abort();
           archiveCapture.current = null;
           coraWakeUntil.current = 0;
           setCoraWake('denied');
           window.clearTimeout(coraTimer.current);
           coraTimer.current = window.setTimeout(closeCora, 4000);
-          const english = getAppLanguage() === 'en';
+          const english = getCoraLanguage() === 'en';
           void replyAndResume(english, 'Anda tidak memiliki akses ke arsip ini.', 'You do not have access to this archive.');
         }
         return;
       }
-      if (coraWakeUntil.current > nowForWake && wakeCommand && ['nav_company_performance', 'nav_daily_tracking', 'nav_iol_usage', 'nav_data_studio'].includes(wakeCommand.id)) {
+      if (coraWakeUntil.current > nowForWake && wakeCommand && ['nav_company_performance', 'nav_daily_tracking', 'nav_iol_usage', 'nav_revenue_composition', 'nav_data_studio'].includes(wakeCommand.id)) {
         const route = wakeCommand.routeKey;
         closeCora();
-        if (route && canAccess(route)) { navigateTo(route); showCoraSuccess(); }
+        if (route && canAccess(route)) { navigateTo(route, transcript); showCoraSuccess(); }
         return;
       }
-      if (wake && (isCoraWakeOnly(transcript) || !/\b(?:buka|bukakan|open|arsip|archive)\b/.test(transcript))) return;
+      const scopedWakeCommand = lobbyPage === 'app' && resolveVoiceCommand(transcript,
+        effectiveRoute === 'company_performance' ? COMPANY_PERFORMANCE_VOICE_COMMANDS :
+        effectiveRoute === 'daily_tracking' ? DAILY_TRACKING_VOICE_COMMANDS : []);
+      if (coraWakeUntil.current > nowForWake && (scopedWakeCommand || (wakeCommand && wakeCommand.id !== 'nav_executive_briefing'))
+          && !/\b(?:arsip|archive)\b/.test(transcript)) closeCora();
+      if (wake && !scopedWakeCommand && (isCoraWakeOnly(transcript) || !/\b(?:buka|bukakan|open|arsip|archive)\b/.test(transcript))) return;
       if (coraWakeUntil.current > nowForWake) {
         // Speech recognition can split “open archive” and the number into
         // separate final results. Keep the first fragment while waiting.
@@ -874,7 +969,7 @@ function AppContent() {
         setCoraWake('not-found');
         window.clearTimeout(coraTimer.current);
         coraTimer.current = window.setTimeout(closeCora, 4000);
-        const english = getAppLanguage() === 'en';
+        const english = getCoraLanguage() === 'en';
         void replyAndResume(english, 'Data arsip tidak ditemukan.', 'Archive not found.');
         return;
       }
@@ -890,8 +985,8 @@ function AppContent() {
       // scoped dashboard resolution. App owns selectedHealthcareId; processing it
       // here makes Company Performance and Daily Tracking follow the same state path
       // as manual healthcare selection, without relying on dashboard-local listeners.
-      const healthcareDashboardActive =
-        effectiveRoute === 'company_performance' || effectiveRoute === 'daily_tracking';
+      const healthcareDashboardActive = lobbyPage === 'app' && (
+        effectiveRoute === 'company_performance' || effectiveRoute === 'daily_tracking');
 
       if (healthcareDashboardActive) {
         const healthcareContext =
@@ -944,7 +1039,7 @@ function AppContent() {
       // This prevents one sentence from executing both a dashboard action and a
       // global action when phrases happen to overlap.
       const activeScopeCommands =
-        effectiveRoute === 'company_performance'
+        lobbyPage !== 'app' ? [] : effectiveRoute === 'company_performance'
           ? COMPANY_PERFORMANCE_VOICE_COMMANDS
           : effectiveRoute === 'daily_tracking'
             ? DAILY_TRACKING_VOICE_COMMANDS
@@ -984,6 +1079,9 @@ function AppContent() {
         case 'nav_iol_usage':
           if (canAccess('iol_usage')) navigateTo('iol_usage');
           return;
+        case 'nav_revenue_composition':
+          if (canAccess('revenue_composition')) navigateTo('revenue_composition', transcript);
+          return;
         case 'nav_data_studio':
           if (canAccess('data_studio')) navigateTo('data_studio');
           return;
@@ -994,7 +1092,7 @@ function AppContent() {
 
     window.addEventListener('coa-voice-command', handleGlobalVoiceCommand as EventListener);
     return () => window.removeEventListener('coa-voice-command', handleGlobalVoiceCommand as EventListener);
-  }, [canAccess, navigateTo, effectiveRoute, healthcareList, isListening, toggleListening, isLoggedIn, isWidgetMode, closeCora, showCoraSuccess, stopListening, pauseListening, resumeListening, replyAndResume]);
+  }, [canAccess, navigateTo, effectiveRoute, lobbyPage, healthcareList, isListening, toggleListening, isLoggedIn, isWidgetMode, closeCora, showCoraSuccess, stopListening, pauseListening, resumeListening, replyAndResume, pendingVoiceGreeting, openCoraWindow]);
 
   useEffect(() => {
     if (isMobileView && !isSidebarPinned) {
@@ -1004,6 +1102,7 @@ function AppContent() {
 
   const logoutInFlight = useRef(false);
   const handleResetToLogin = useCallback(async () => {
+    resetCoraLanguage();
     if (logoutInFlight.current) return;
     logoutInFlight.current = true;
     try {
@@ -1023,6 +1122,9 @@ function AppContent() {
     }
     archiveVerification.current?.abort();
     archiveVerification.current = null;
+    allowLoginConversation.current = false;
+    loginConversationPending.current = 0;
+    setPendingVoiceGreeting(null);
     stopListening();
     closeCora();
     SciFiAudio.playBeep(400, 'sawtooth', 0.15, 0.05);
@@ -1123,10 +1225,11 @@ function AppContent() {
           setIsWidgetMode(false);
           setShowManager(false);
 
+          if (voiceCommand && !requestedRoute) rememberCoraLanguage(voiceCommand.transcript);
           const voiceRoute = voiceCommand && (isArchive101Command(voiceCommand.transcript)
             ? 'executive_briefing'
             : resolveVoiceCommand(voiceCommand.transcript, GLOBAL_VOICE_COMMANDS)?.routeKey);
-          const targetRoute = voiceRoute || requestedRoute;
+          const targetRoute = requestedRoute || voiceRoute || revenueCompositionDeepLink();
           const requestedRouteIsAuthorized = Boolean(
             targetRoute &&
             targetRoute !== 'executive_briefing' &&
@@ -1136,6 +1239,8 @@ function AppContent() {
             )
           );
 
+          setRevenueVoiceRequest(requestedRouteIsAuthorized && targetRoute === 'revenue_composition' && voiceCommand
+            ? { transcript: voiceCommand.transcript } : undefined);
           setLobbyPage(requestedRouteIsAuthorized ? 'app' : 'home');
           if (requestedRouteIsAuthorized && targetRoute) {
             setActiveMenuId(targetRoute);
@@ -1143,13 +1248,20 @@ function AppContent() {
 
           }
 
+          // Only a newly authenticated voice session receives this greeting.
+          // A restored session or a manual login keeps its existing behavior.
+          allowLoginConversation.current = session?.auth_method === 'voice' && targetRoute !== 'executive_briefing';
+          loginConversationPending.current = 0;
+          if (allowLoginConversation.current && session) {
+            setPendingVoiceGreeting({ name: session.display_name || session.username, language: getCoraLanguage(), direct: requestedRouteIsAuthorized });
+          }
           setIsLoggedIn(true);
           if (voiceCommand && targetRoute === 'executive_briefing') {
             const denied = () => {
               setCoraWake('denied');
               window.clearTimeout(coraTimer.current);
               coraTimer.current = window.setTimeout(closeCora, 5000);
-              void replyAndResume(getAppLanguage() === 'en', 'Anda tidak memiliki akses ke arsip ini.', 'You do not have access to this archive.');
+              void replyAndResume(getCoraLanguage() === 'en', 'Anda tidak memiliki akses ke arsip ini.', 'You do not have access to this archive.');
             };
             if (!session?.menus?.some(menu => menu?.route_key === 'executive_briefing')) {
               denied();
@@ -1181,8 +1293,20 @@ function AppContent() {
   // DASHBOARD MANAGER
   // =======================================================
 
+  const archiveVoiceFeedback = <>
+    {coraWake === 'denied' && createPortal(<div className="cora-access-forbidden" role="alert"><span>ACCESS FORBIDDEN</span></div>, document.body)}
+    {archiveRepeatRequired && (coraWake === 'preparing' || coraWake === 'listening') && createPortal(
+      <div role="status" style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', zIndex: 10000, padding: '12px 20px', borderRadius: 12, background: '#132436', color: '#fff', border: '1px solid #4386a6', textAlign: 'center', maxWidth: '90vw', pointerEvents: 'none' }}>
+        {coraWake === 'preparing'
+          ? (getCoraLanguage() === 'en' ? 'Preparing secure voice verification…' : 'Menyiapkan verifikasi suara…')
+          : (getCoraLanguage() === 'en' ? 'Please repeat: Archive 101' : 'Silakan ulangi: Arsip 101')}
+      </div>, document.body)}
+  </>;
+
   if (lobbyPage === 'app' && effectiveRoute === 'dashboard_designer' && canAccess('dashboard_designer')) {
     return (
+      <VoiceControlContext.Provider value={{ isListening, isEnabled, toggleListening: toggleVoice, status: voiceStatus, coraWake }}>
+      {archiveVoiceFeedback}
       <div
         data-active-theme={themeId}
         data-surface-family={getSurfaceFamily(theme)}
@@ -1208,6 +1332,7 @@ function AppContent() {
           <span className="text-xs tracking-widest text-indigo-300 uppercase">
             🛠️ DESIGNER / DASHBOARD MANAGER MODE
           </span>
+          <VoiceCommandToggle />
           <button onClick={handleResetToLogin} className="rounded-lg border border-rose-400/30 px-3 py-2 text-xs text-rose-300">Logout</button>
         </div>
 
@@ -1219,6 +1344,7 @@ function AppContent() {
           />
         </div>
       </div>
+      </VoiceControlContext.Provider>
     );
   }
 
@@ -1231,8 +1357,8 @@ function AppContent() {
   // =======================================================
 
   return (
-    <VoiceControlContext.Provider value={{ isListening, toggleListening: toggleVoice, status: voiceStatus, coraWake }}>
-      {coraWake === 'denied' && createPortal(<div className="cora-access-forbidden" role="alert"><span>ACCESS FORBIDDEN</span></div>, document.body)}
+    <VoiceControlContext.Provider value={{ isListening, isEnabled, toggleListening: toggleVoice, status: voiceStatus, coraWake }}>
+      {archiveVoiceFeedback}
       {universeWarp && createPortal(<div className="universe-warp" aria-hidden="true"><div className="universe-warp-rays"/><div className="universe-warp-core"/></div>, document.body)}
       <MyAccount
         open={showMyAccount}
@@ -1757,10 +1883,11 @@ function AppContent() {
               className={`core-dashboard-route relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden transition-all duration-300${legacyDashboardView ? ' lobby-legacy-view' : ''}`}
             >
               {legacyDashboardView && effectiveRoute !== 'executive_briefing' && <div className="lobby-legacy-toolbar"><button type="button" className="lobby-home-button" onClick={() => {setDashboardFolderOrigin(null); setLobbyPage('dashboards'); setIsSidebarExpanded(false);}}>← Daftar dashboard</button><VoiceCommandToggle /></div>}
-              {!isWidgetMode && lobbyPage === 'home' ? <Lobby name={authenticatedUser?.display_name || authenticatedUser?.username || 'Anda'} canStudio={canAccess('data_studio')} onStudio={() => {setDesignerTarget(undefined); transitionUniverse(() => navigateTo('data_studio'));}} onDashboards={origin => {setDashboardFolderOrigin(origin); setLobbyPage('dashboards');}} user={authenticatedUser} authorizedRoutes={authorizedRouteList} activeRoute={effectiveRoute} onPasswordChanged={handleResetToLogin} onLogout={handleResetToLogin} onUsers={canAccess('user_management') ? openUserManagement : undefined} onGroups={canAccess('group_management') ? openGroupManagement : undefined} onTour={() => setPostLoginTourReplaySignal(value => value + 1)} /> : !isWidgetMode && lobbyPage === 'dashboards' ? <DashboardFolder origin={dashboardFolderOrigin} onClose={() => {setLobbyPage('home');}} legacy={authorizedMenus.flatMap(group => group.children || []).map(item => ({id:item.id,label:item.label}))} onOpenLegacy={navigateTo} canStudio={canAccess('data_studio')} onEdit={id => {setDesignerTarget(id); transitionUniverse(() => navigateTo('data_studio'));}}/> : effectiveRoute === 'data_studio' && !isWidgetMode && canAccess('data_studio') ? <DataStudioWorkspace onManageGroups={canAccess('group_management') ? openGroupManagement : undefined} onManageUsers={canAccess('user_management') ? openUserManagement : undefined} initialDashboardId={designerTarget} tourUserId={authenticatedUser?.user_id} authorizedRoutes={authorizedRouteList} onExit={() => transitionUniverse(() => {setDesignerTarget(undefined); setLobbyPage('home');})}/> : effectiveRoute === 'executive_briefing' && !isWidgetMode && canAccess('executive_briefing') ? createPortal(<div className="ebi5-cinematic-shell" data-active-theme={themeId} data-surface-family={getSurfaceFamily(theme)} data-performance={theme.performance} data-theme-appearance={isLight ? 'light' : 'dark'}><ExecutiveBriefing onExit={() => {setDashboardFolderOrigin(null); setLobbyPage('dashboards'); resumeListening();}} /></div>, document.body) : ActiveDashboardComponent ? (
+              {!isWidgetMode && lobbyPage === 'home' ? <Lobby name={authenticatedUser?.display_name || authenticatedUser?.username || 'Anda'} canStudio={canAccess('data_studio')} onStudio={() => {setDesignerTarget(undefined); transitionUniverse(() => navigateTo('data_studio'));}} onDashboards={origin => {setDashboardFolderOrigin(origin); setLobbyPage('dashboards');}} user={authenticatedUser} authorizedRoutes={authorizedRouteList} activeRoute={effectiveRoute} onPasswordChanged={handleResetToLogin} onLogout={handleResetToLogin} onUsers={canAccess('user_management') ? openUserManagement : undefined} onGroups={canAccess('group_management') ? openGroupManagement : undefined} onTour={() => setPostLoginTourReplaySignal(value => value + 1)} /> : !isWidgetMode && lobbyPage === 'dashboards' ? <DashboardFolder origin={dashboardFolderOrigin} onClose={() => {setLobbyPage('home');}} legacy={authorizedMenus.flatMap(group => group.children || []).map(item => ({id:item.id,label:item.label}))} onOpenLegacy={navigateTo} canStudio={canAccess('data_studio')} onEdit={(id, native) => {setDesignerTarget(id); setDesignerTargetNative(native === true); transitionUniverse(() => navigateTo('data_studio'));}}/> : effectiveRoute === 'data_studio' && !isWidgetMode && canAccess('data_studio') ? <DataStudioWorkspace onManageGroups={canAccess('group_management') ? openGroupManagement : undefined} onManageUsers={canAccess('user_management') ? openUserManagement : undefined} initialDashboardId={designerTarget} initialDashboardNative={designerTargetNative} tourUserId={authenticatedUser?.user_id} authorizedRoutes={authorizedRouteList} onExit={() => transitionUniverse(() => {setDesignerTarget(undefined); setLobbyPage('home');})}/> : effectiveRoute === 'executive_briefing' && !isWidgetMode && canAccess('executive_briefing') ? createPortal(<div className="ebi5-cinematic-shell" data-active-theme={themeId} data-surface-family={getSurfaceFamily(theme)} data-performance={theme.performance} data-theme-appearance={isLight ? 'light' : 'dark'}><ExecutiveBriefing onExit={() => {setDashboardFolderOrigin(null); setLobbyPage('dashboards'); resumeListening();}} /></div>, document.body) : ActiveDashboardComponent ? (
                 <ActiveDashboardComponent
                   selectedHealthcareId={selectedHealthcareId}
                   healthcareList={healthcareList}
+                  revenueVoiceRequest={effectiveRoute === 'revenue_composition' ? revenueVoiceRequest : undefined}
                   onHealthcareChange={setSelectedHealthcareId}
                   onHealthcareRefresh={fetchHealthcareMaster}
                   healthcareLoading={healthcareLoading}

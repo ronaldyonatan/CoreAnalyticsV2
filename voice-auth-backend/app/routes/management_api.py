@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import hmac
+from urllib.parse import urlparse
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -11,10 +13,15 @@ from flask import (
     Blueprint,
     jsonify,
     request,
+    g,
 )
 
 from app.clients.core_api_client import (
     core_api,
+)
+from app.services.management_pg_read_repository import (
+    pg_management_reads,
+    pg_management_reads_enabled,
 )
 from app.services.duplicate_voice_guard import (
     VoiceDuplicateError,
@@ -28,11 +35,257 @@ from app.services.password_service import (
 )
 
 
+from app.services.management_pg_group_candidate import (
+    GroupCandidateDisabled, GroupCandidateDenied, GroupCandidateInvalid,
+)
+
 management_bp = Blueprint(
     "management",
     __name__,
     url_prefix="/api/management",
 )
+
+
+# PG preview security gate; BEAM/default behavior is deliberately unchanged.
+_MANAGEMENT_PG_READ_PERMISSIONS = {
+    'management.list_users': 'USER_MANAGEMENT',
+    'management.get_user_groups': 'USER_MANAGEMENT',
+    'management.get_user_access': 'USER_MANAGEMENT',
+    'management.list_groups': 'GROUP_MANAGEMENT',
+    'management.get_group': 'GROUP_MANAGEMENT',
+    'management.get_group_menus': 'GROUP_MANAGEMENT',
+}
+
+
+# Phase 3G-C1-B is opt-in and localhost only. No frontend write is enabled
+# until a suitable Origin + confidential CSRF header are provided.
+_C1_ENDPOINTS = {
+    'management.update_user_profile',
+    'management.set_user_status',
+    'management.unlock_user',
+}
+
+
+def _c1_http_guard(session):
+    from app.services.management_pg_write_repository import c1_write_enabled
+    if not c1_write_enabled():
+        return jsonify({'success': False, 'code': 'PG_MANAGEMENT_WRITE_DISABLED'}), 503
+    if (
+        request.host not in (
+            '127.0.0.1:5011',
+            'localhost:5173',
+            '127.0.0.1:5173',
+        )
+        or request.remote_addr not in ('127.0.0.1', '::1')
+    ):
+        return jsonify({'success': False, 'code': 'PG_C1_LOCAL_ONLY'}), 403
+    # Reuse normal session-cookie CSRF validation and explicit origin allowlist.
+    # request.host / remote_addr localhost restriction above remains intact.
+    from app.services.session_security import valid_csrf
+    if not valid_csrf():
+        return jsonify({'success': False, 'code': 'PG_C1_CSRF_DENIED'}), 403
+    g.pg_c1_actor_id = str(session['user_id'])
+    g.pg_c1_session_id = str(session.get('session_id') or '')
+    return None
+
+
+def _c1_call(operation, **kwargs):
+    from app.services.management_pg_write_repository import (
+        pg_management_writes, C1InvalidInput, C1WriteDisabled,
+    )
+    try:
+        result = getattr(pg_management_writes, operation)(
+            **kwargs,
+            actor_id=g.pg_c1_actor_id,
+            session_id=g.pg_c1_session_id or None,
+        )
+    except C1WriteDisabled:
+        return {'data': [{'success': False, 'code': 'PG_MANAGEMENT_WRITE_DISABLED'}]}
+    except C1InvalidInput as exc:
+        return {'data': [{'success': False, 'code': str(exc)}]}
+    except Exception as exc:
+        # PostgreSQL unique-violation code, without leaking DB exception details.
+        if getattr(exc, 'sqlstate', None) == '23505':
+            return {'data': [{'success': False, 'code': 'EMAIL_EXISTS'}]}
+        raise RuntimeError('PG_C1_WRITE_FAILED') from None
+    return result
+
+
+# C1 GROUP ROUTING TEST ONLY BEGIN
+# Independent database and session domain. Not a production migration.
+_C1_GROUP_ROUTE_ENDPOINTS = frozenset({
+    'management.save_user_groups', 'management.create_group',
+    'management.update_group', 'management.set_group_status',
+    'management.save_group_menus',
+    'management.list_groups', 'management.get_group',
+    'management.get_group_menus',
+})
+
+
+def _c1_group_test_requested():
+    return (os.getenv('CORE_C1_GROUP_CANDIDATE') == 'YES_LOCAL_TEST_ONLY'
+            and request.method in ('GET', 'POST', 'PUT', 'PATCH')
+            and request.endpoint in _C1_GROUP_ROUTE_ENDPOINTS)
+
+
+def _c1_group_test_guard():
+    from app.services.management_pg_group_candidate import _candidate_enabled
+    from app.services.management_pg_group_test_session_verifier import verify_pg_test_session
+    from app.services.session_security import valid_csrf
+    if not _candidate_enabled():
+        return jsonify({'success': False, 'code': 'C1_GROUP_CANDIDATE_DISABLED'}), 503
+    if (request.host not in ('localhost:5011', '127.0.0.1:5011')
+            or request.remote_addr not in ('127.0.0.1', '::1')):
+        return jsonify({'success': False, 'code': 'C1_GROUP_LOCAL_ONLY'}), 403
+    if request.method != 'GET' and not valid_csrf():
+        return jsonify({'success': False, 'code': 'C1_GROUP_CSRF_DENIED'}), 403
+    cookie = request.cookies.get('core_session', '')
+    if not cookie.startswith('pg.'):
+        return jsonify({'success': False, 'code': 'SESSION_INVALID'}), 401
+    try:
+        identity = verify_pg_test_session(cookie)
+    except Exception:
+        return jsonify({'success': False, 'code': 'SESSION_UNAVAILABLE'}), 503
+    if (not isinstance(identity, dict)
+            or identity.get('database') != os.environ['CORE_C1_GROUP_PG_DATABASE']
+            or not identity.get('user_id') or not identity.get('session_id')):
+        return jsonify({'success': False, 'code': 'SESSION_INVALID'}), 401
+    g.c1_group_test_verified = True
+    g.c1_group_test_actor_id = identity['user_id']
+    g.c1_group_test_session_id = identity['session_id']
+    if request.method == 'GET':
+        from app.services.management_pg_group_read_candidate import can_read_group_management
+        try:
+            allowed = can_read_group_management(identity['user_id'], identity['session_id'])
+        except Exception:
+            return jsonify({'success': False, 'code': 'C1_GROUP_READ_UNAVAILABLE'}), 503
+        if not allowed:
+            return jsonify({'success': False, 'code': 'GROUP_MANAGEMENT_READ_DENIED'}), 403
+    return None
+
+
+def _c1_group_route_call(method, **kwargs):
+    if _c1_group_test_requested():
+        from app.services.management_pg_group_candidate import (
+            GroupCandidateDenied, pg_group_candidate,
+        )
+        if not getattr(g, 'c1_group_test_verified', False):
+            raise GroupCandidateDenied('GROUP_MANAGEMENT_WRITE_DENIED')
+        return getattr(pg_group_candidate, method)(
+            **kwargs, actor_id=g.c1_group_test_actor_id,
+            session_id=g.c1_group_test_session_id,
+        )
+    return getattr(core_api, method)(**kwargs)
+
+
+# C1 GROUP READ ROUTING TEST ONLY (part of C1 GROUP routing guard)
+def _c1_group_read_client():
+    if _c1_group_test_requested():
+        if not getattr(g, 'c1_group_test_verified', False):
+            from app.services.management_pg_group_candidate import GroupCandidateDenied
+            raise GroupCandidateDenied('GROUP_MANAGEMENT_READ_DENIED')
+        from app.services.management_pg_group_read_candidate import GroupPgReadCandidate
+        return GroupPgReadCandidate(g.c1_group_test_actor_id, g.c1_group_test_session_id)
+    return _management_read_client()
+
+
+# C1 GROUP ROUTING TEST ONLY END
+
+
+@management_bp.before_request
+def _guard_pg_management():
+    if _c1_group_test_requested():
+        return _c1_group_test_guard()
+    # Fail closed if PG preview is explicitly requested but misconfigured.
+    if os.getenv('CORE_IDENTITY_PG_MANAGEMENT_READ_PROVIDER', '').strip().lower() != 'postgres':
+        return None
+    if not pg_management_reads_enabled():
+        return jsonify({'success': False, 'code': 'PG_MANAGEMENT_CONFIG_INVALID'}), 503
+
+    from app.services.session_security import current_session
+    from app.services.identity_pg_repository import identity_pg
+
+    if not request.cookies.get('core_session', '').startswith('pg.'):
+        return jsonify({'success': False, 'code': 'SESSION_INVALID'}), 401
+    try:
+        session = current_session()
+    except Exception:
+        return jsonify({'success': False, 'code': 'SESSION_UNAVAILABLE'}), 503
+    if not session or not session.get('user_id'):
+        return jsonify({'success': False, 'code': 'SESSION_INVALID'}), 401
+
+    native_membership_write = request.method == 'PUT' and request.endpoint == 'management.save_user_groups'
+    native_menu_write = request.method == 'PUT' and request.endpoint == 'management.save_group_menus'
+    if native_membership_write or native_menu_write:
+        from app.services.session_security import valid_csrf
+
+        if not valid_csrf():
+            return jsonify(success=False, code='PG_C1_CSRF_DENIED',
+                           message='Sesi tidak dapat diverifikasi. Silakan masuk kembali.'), 403
+        if not session.get('session_id'):
+            return jsonify(success=False, code='SESSION_INVALID'), 401
+        g.pg_group_write_session_id = session['session_id']
+
+    is_c1 = request.method != 'GET' and request.endpoint in globals().get('_C1_ENDPOINTS', ())
+    if request.method != 'GET' and not (is_c1 or native_membership_write or native_menu_write):
+        return jsonify({'success': False, 'code': 'PG_MANAGEMENT_WRITE_DISABLED'}), 503
+    if is_c1:
+        # CSRF and local-only checks must precede permission checks and SQL.
+        check = _c1_http_guard(session)
+        if check is not None:
+            return check
+
+    required = ('USER_MANAGEMENT' if is_c1 or native_membership_write else
+                'GROUP_MANAGEMENT' if native_menu_write else
+                _MANAGEMENT_PG_READ_PERMISSIONS.get(request.endpoint))
+    if required is None:
+        return jsonify({'success': False, 'code': 'PG_MANAGEMENT_ROUTE_NOT_MIGRATED'}), 503
+    try:
+        access = identity_pg.get_user_access(str(session['user_id']))
+        rows = _data_rows(access)
+        row = rows[0] if rows else None
+        if not row or row.get('success') is not True:
+            return jsonify({'success': False, 'code': 'ACCESS_UNAVAILABLE'}), 503
+        raw = row.get('menus_json')
+        menus = json.loads(raw) if isinstance(raw, str) else raw
+        if not isinstance(menus, list):
+            return jsonify({'success': False, 'code': 'ACCESS_UNAVAILABLE'}), 503
+        allowed = any(
+            isinstance(menu, dict) and menu.get('menu_code') == required
+            for menu in menus
+        )
+    except Exception:
+        return jsonify({'success': False, 'code': 'ACCESS_UNAVAILABLE'}), 503
+    if not allowed:
+        return jsonify({'success': False, 'code': 'MANAGEMENT_ACCESS_DENIED'}), 403
+
+    if is_c1:
+        from app.services.management_pg_authorization import (
+            can_edit_user_management,
+        )
+
+        try:
+            permitted = can_edit_user_management(
+                str(session['user_id'])
+            )
+        except Exception:
+            return jsonify({
+                'success': False,
+                'code': 'MANAGEMENT_WRITE_ACCESS_UNAVAILABLE'
+            }), 503
+
+        if not permitted:
+            return jsonify({
+                'success': False,
+                'code': 'MANAGEMENT_WRITE_ACCESS_DENIED'
+            }), 403
+
+    return None
+
+
+def _management_read_client():
+    """Opt-in PG only for six GET methods; all mutations still call core_api."""
+    return pg_management_reads if pg_management_reads_enabled() else core_api
 
 
 def _data_rows(
@@ -166,7 +419,7 @@ def list_users():
             }), 400
 
         result = (
-            core_api.list_users(
+            _management_read_client().list_users(
                 page=page,
                 page_size=page_size,
                 search=search,
@@ -422,11 +675,11 @@ def update_user_profile(
         }), 400
 
     try:
-        result = core_api.update_user_profile(
-            user_id=user_id,
-            display_name=display_name,
-            email=email,
-        )
+        result = (_c1_call('update_user_profile', user_id=user_id,
+                           display_name=display_name, email=email)
+                  if os.getenv('CORE_IDENTITY_PG_MANAGEMENT_READ_PROVIDER', '').lower() == 'postgres'
+                  else core_api.update_user_profile(user_id=user_id,
+                                                    display_name=display_name, email=email))
         row = _first_data_row(result)
 
         if not row:
@@ -543,13 +796,9 @@ def set_user_status(
         }), 400
 
     try:
-        result = (
-            core_api
-            .set_user_active(
-                user_id=user_id,
-                is_active=is_active,
-            )
-        )
+        result = (_c1_call('set_user_active', user_id=user_id, is_active=is_active)
+                  if os.getenv('CORE_IDENTITY_PG_MANAGEMENT_READ_PROVIDER', '').lower() == 'postgres'
+                  else core_api.set_user_active(user_id=user_id, is_active=is_active))
 
         row = _first_data_row(
             result
@@ -676,9 +925,9 @@ def unlock_user(
     user_id: str,
 ):
     try:
-        result = core_api.unlock_user(
-            user_id=user_id,
-        )
+        result = (_c1_call('unlock_user', user_id=user_id)
+                  if os.getenv('CORE_IDENTITY_PG_MANAGEMENT_READ_PROVIDER', '').lower() == 'postgres'
+                  else core_api.unlock_user(user_id=user_id))
         row = _first_data_row(result)
 
         if not row:
@@ -739,7 +988,7 @@ def get_user_groups(
 ):
     try:
         rows = _data_rows(
-            core_api.get_user_groups(user_id)
+            _management_read_client().get_user_groups(user_id)
         )
 
         if rows and rows[0].get("success") is False:
@@ -821,9 +1070,41 @@ def save_user_groups(
         if group_id not in group_ids:
             group_ids.append(group_id)
 
+    if getattr(g, 'pg_group_write_session_id', None):
+        from uuid import UUID
+        from app.services.identity_pg_repository import _connect
+
+        try:
+            target_id = UUID(user_id)
+            groups = list(dict.fromkeys(UUID(group_id) for group_id in group_ids))
+        except ValueError:
+            return jsonify(success=False, code='INVALID_GROUP_IDS',
+                           message='ID pengguna atau grup tidak valid.'), 400
+        try:
+            with _connect(write=True) as conn:
+                row = conn.execute(
+                    'SELECT ca_identity.save_user_group_memberships(%s, %s, %s::uuid[]) AS code',
+                    (UUID(str(g.pg_group_write_session_id)), target_id, groups),
+                ).fetchone()
+        except Exception:
+            return jsonify(success=False, code='PG_GROUP_WRITE_UNAVAILABLE',
+                           message='Penyimpanan Group Access PostgreSQL belum tersedia.'), 503
+
+        code = row['code']
+        if code == 'USER_GROUP_SAVED':
+            return jsonify(success=True, code=code, user_id=user_id, group_count=len(groups))
+        messages = {
+            'GROUP_MANAGEMENT_WRITE_DENIED': (403, 'Akun Anda memerlukan izin edit Group Management.'),
+            'SELF_GROUP_CHANGE_DENIED': (403, 'Minta admin lain untuk mengubah grup akun Anda.'),
+            'USER_NOT_FOUND': (404, 'Pengguna tidak ditemukan.'),
+            'GROUP_INACTIVE_OR_NOT_FOUND': (400, 'Satu atau lebih grup baru sudah tidak aktif atau tidak ditemukan.'),
+        }
+        status, message = messages.get(code, (400, 'Daftar grup tidak valid.'))
+        return jsonify(success=False, code=code, message=message), status
+
     try:
         row = _first_data_row(
-            core_api.save_user_groups(
+            _c1_group_route_call("save_user_groups",
                 user_id=user_id,
                 group_ids=group_ids,
             )
@@ -861,7 +1142,16 @@ def save_user_groups(
             ),
         }), 200
 
+    except GroupCandidateDisabled:
+        return jsonify({'success': False, 'code': 'C1_GROUP_CANDIDATE_DISABLED'}), 503
+    except GroupCandidateDenied:
+        return jsonify({'success': False, 'code': 'GROUP_MANAGEMENT_WRITE_DENIED'}), 403
+    except GroupCandidateInvalid as exc:
+        return jsonify({'success': False, 'code': str(exc)}), 400
+
     except Exception as exc:
+        if _c1_group_test_requested():
+            return jsonify({'success': False, 'code': 'PG_GROUP_WRITE_UNAVAILABLE'}), 503
         return jsonify({
             "success": False,
             "code": "USER_GROUP_SAVE_ERROR",
@@ -904,7 +1194,7 @@ def get_user_access(
 ):
     try:
         row = _first_data_row(
-            core_api.get_user_access(user_id)
+            _management_read_client().get_user_access(user_id)
         )
 
         if not row:
@@ -1402,7 +1692,7 @@ def list_groups():
             }), 400
 
         rows = _data_rows(
-            core_api.list_groups(
+            _c1_group_read_client().list_groups(
                 page=page,
                 page_size=page_size,
                 search=search,
@@ -1477,6 +1767,8 @@ def list_groups():
         }), 200
 
     except Exception as exc:
+        if _c1_group_test_requested():
+            return jsonify({'success': False, 'code': 'PG_GROUP_READ_UNAVAILABLE'}), 503
         return jsonify({
             "success": False,
             "code": "GROUP_LIST_ERROR",
@@ -1493,7 +1785,7 @@ def get_group(
 ):
     try:
         row = _first_data_row(
-            core_api.get_group(group_id)
+            _c1_group_read_client().get_group(group_id)
         )
 
         if not row:
@@ -1529,6 +1821,8 @@ def get_group(
         }), 200
 
     except Exception as exc:
+        if _c1_group_test_requested():
+            return jsonify({'success': False, 'code': 'PG_GROUP_READ_UNAVAILABLE'}), 503
         return jsonify({
             "success": False,
             "code": "GROUP_GET_ERROR",
@@ -1580,7 +1874,7 @@ def create_group():
 
     try:
         row = _first_data_row(
-            core_api.create_group(
+            _c1_group_route_call("create_group",
                 group_code=group_code,
                 group_name=group_name,
                 description=description,
@@ -1623,7 +1917,16 @@ def create_group():
             },
         }), 201
 
+    except GroupCandidateDisabled:
+        return jsonify({'success': False, 'code': 'C1_GROUP_CANDIDATE_DISABLED'}), 503
+    except GroupCandidateDenied:
+        return jsonify({'success': False, 'code': 'GROUP_MANAGEMENT_WRITE_DENIED'}), 403
+    except GroupCandidateInvalid as exc:
+        return jsonify({'success': False, 'code': str(exc)}), 400
+
     except Exception as exc:
+        if _c1_group_test_requested():
+            return jsonify({'success': False, 'code': 'PG_GROUP_WRITE_UNAVAILABLE'}), 503
         return jsonify({
             "success": False,
             "code": "GROUP_CREATE_ERROR",
@@ -1655,7 +1958,7 @@ def update_group(
 
     try:
         row = _first_data_row(
-            core_api.update_group(
+            _c1_group_route_call("update_group",
                 group_id=group_id,
                 group_name=group_name,
                 description=description,
@@ -1698,7 +2001,16 @@ def update_group(
             },
         }), 200
 
+    except GroupCandidateDisabled:
+        return jsonify({'success': False, 'code': 'C1_GROUP_CANDIDATE_DISABLED'}), 503
+    except GroupCandidateDenied:
+        return jsonify({'success': False, 'code': 'GROUP_MANAGEMENT_WRITE_DENIED'}), 403
+    except GroupCandidateInvalid as exc:
+        return jsonify({'success': False, 'code': str(exc)}), 400
+
     except Exception as exc:
+        if _c1_group_test_requested():
+            return jsonify({'success': False, 'code': 'PG_GROUP_WRITE_UNAVAILABLE'}), 503
         return jsonify({
             "success": False,
             "code": "GROUP_UPDATE_ERROR",
@@ -1736,7 +2048,7 @@ def set_group_status(
 
     try:
         row = _first_data_row(
-            core_api.set_group_active(
+            _c1_group_route_call("set_group_active",
                 group_id=group_id,
                 is_active=is_active,
             )
@@ -1770,7 +2082,16 @@ def set_group_status(
             },
         }), 200
 
+    except GroupCandidateDisabled:
+        return jsonify({'success': False, 'code': 'C1_GROUP_CANDIDATE_DISABLED'}), 503
+    except GroupCandidateDenied:
+        return jsonify({'success': False, 'code': 'GROUP_MANAGEMENT_WRITE_DENIED'}), 403
+    except GroupCandidateInvalid as exc:
+        return jsonify({'success': False, 'code': str(exc)}), 400
+
     except Exception as exc:
+        if _c1_group_test_requested():
+            return jsonify({'success': False, 'code': 'PG_GROUP_WRITE_UNAVAILABLE'}), 503
         return jsonify({
             "success": False,
             "code": "GROUP_STATUS_UPDATE_ERROR",
@@ -1790,7 +2111,7 @@ def get_group_menus(
 ):
     try:
         rows = _data_rows(
-            core_api.get_group_menus(group_id)
+            _c1_group_read_client().get_group_menus(group_id)
         )
 
         if not rows:
@@ -1839,6 +2160,8 @@ def get_group_menus(
         }), 200
 
     except Exception as exc:
+        if _c1_group_test_requested():
+            return jsonify({'success': False, 'code': 'PG_GROUP_READ_UNAVAILABLE'}), 503
         return jsonify({
             "success": False,
             "code": "GROUP_MENU_GET_ERROR",
@@ -1888,9 +2211,41 @@ def save_group_menus(
         if menu_id not in menu_ids:
             menu_ids.append(menu_id)
 
+    if getattr(g, 'pg_group_write_session_id', None):
+        from uuid import UUID
+        from app.services.identity_pg_repository import _connect
+
+        try:
+            target_id = UUID(group_id)
+            menus = list(dict.fromkeys(UUID(menu_id) for menu_id in menu_ids))
+        except ValueError:
+            return jsonify(success=False, code='INVALID_MENU_IDS',
+                           message='ID grup atau menu tidak valid.'), 400
+        try:
+            with _connect(write=True) as conn:
+                row = conn.execute(
+                    'SELECT ca_identity.save_group_menu_access(%s, %s, %s::uuid[]) AS code',
+                    (UUID(str(g.pg_group_write_session_id)), target_id, menus),
+                ).fetchone()
+        except Exception:
+            return jsonify(success=False, code='PG_GROUP_WRITE_UNAVAILABLE',
+                           message='Penyimpanan izin menu PostgreSQL belum tersedia.'), 503
+
+        code = row['code']
+        if code == 'GROUP_MENU_SAVED':
+            return jsonify(success=True, code=code, group_id=group_id, menu_count=len(menus))
+        messages = {
+            'GROUP_MANAGEMENT_WRITE_DENIED': (403, 'Akun Anda memerlukan izin edit Group Management.'),
+            'SELF_GROUP_PERMISSION_REMOVAL_DENIED': (403, 'Perubahan ini akan mencabut izin edit Group Management dari akun Anda.'),
+            'ACTIVE_GROUP_NOT_FOUND': (404, 'Grup tidak aktif atau tidak ditemukan.'),
+            'MENU_INACTIVE_OR_NOT_FOUND': (400, 'Salah satu menu tidak aktif atau tidak ditemukan.'),
+        }
+        status, message = messages.get(code, (400, 'Daftar menu tidak valid.'))
+        return jsonify(success=False, code=code, message=message), status
+
     try:
         row = _first_data_row(
-            core_api.save_group_menus(
+            _c1_group_route_call("save_group_menus",
                 group_id=group_id,
                 menu_ids=menu_ids,
             )
@@ -1928,7 +2283,16 @@ def save_group_menus(
             ),
         }), 200
 
+    except GroupCandidateDisabled:
+        return jsonify({'success': False, 'code': 'C1_GROUP_CANDIDATE_DISABLED'}), 503
+    except GroupCandidateDenied:
+        return jsonify({'success': False, 'code': 'GROUP_MANAGEMENT_WRITE_DENIED'}), 403
+    except GroupCandidateInvalid as exc:
+        return jsonify({'success': False, 'code': str(exc)}), 400
+
     except Exception as exc:
+        if _c1_group_test_requested():
+            return jsonify({'success': False, 'code': 'PG_GROUP_WRITE_UNAVAILABLE'}), 503
         return jsonify({
             "success": False,
             "code": "GROUP_MENU_SAVE_ERROR",

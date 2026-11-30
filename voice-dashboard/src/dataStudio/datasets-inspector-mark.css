@@ -1,0 +1,13 @@
+/* Scoped to the selected dataset inspector; no changes to catalog row marks. */
+.studio-window .datasets-page-catalog .deck-inspector-title.dataset-inspector-with-mark {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .deck-inspector-title.dataset-inspector-with-mark::after { content: none; display: none; }
+.studio-window .datasets-page-catalog .dataset-inspector-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .deck-inspector-title.dataset-inspector-with-mark h2 { padding-right: 0; }
+.studio-window .datasets-page-catalog .dataset-inspector-mark { flex: 0 0 62px; width: 62px; height: 62px; display: grid; place-items: center; }
+.studio-window .datasets-page-catalog .dataset-inspector-mark > span { transform: scale(1.45); transform-origin: center; }
+@media (max-width: 480px) {
+  .studio-window .datasets-page-catalog .dataset-inspector-mark { flex-basis: 48px; width: 48px; height: 48px; }
+  .studio-window .datasets-page-catalog .dataset-inspector-mark > span { transform: scale(1.15); }
+}

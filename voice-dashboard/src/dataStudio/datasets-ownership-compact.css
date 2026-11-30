@@ -12,3 +12,23 @@
 @media(max-width:540px){.studio-window-content .datasets-page-catalog .datasets-inspector-storage-actions>summary span{display:none}}
 .datasets-query-dev-probe { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .datasets-query-dev-probe p { margin: 0; font-size: 12px; }
+
+/* Native dataset access badges; preserve the scheduler track. */
+.studio-window-content .datasets-catalog-list > li.datasets-row-shell.datasets-row-shell {grid-template-columns:minmax(0,1fr) 86px 46px}
+.studio-window-content .datasets-row-shell > .studio-ownership-dataset {width:86px;min-width:0}
+.native-access-grid .ownership-trigger {gap:2px;padding:2px;max-width:86px}
+.native-access-grid .ownership-avatar {width:20px;height:20px;min-width:20px;font-size:8px}
+.native-access-owner {background:color-mix(in srgb,var(--studio-accent,#397ca8) 65%,#30475c)}
+.native-access-share {background:#526a93}
+.native-access-unavailable {font-size:10px;opacity:.65;border:1px dashed currentColor;border-radius:50%;min-width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center}
+/* Native ownership uses the same compact picker visual language. */
+.native-access-popup .native-ownership-content {font-size:12px;line-height:1.4}
+.native-access-popup .ownership-entry {gap:6px}
+.native-access-popup .ownership-entry .ownership-person {min-width:0}
+.native-access-popup .ownership-entry select {max-width:88px;font-size:10px}
+.native-access-popup .native-ownership-options {justify-content:space-between}
+.native-access-popup .native-ownership-options select {flex:1;max-width:none}
+.native-access-popup .ownership-remove:disabled {opacity:.4;cursor:not-allowed}
+.native-access-popup .ownership-search {font-size:12px}
+.native-access-grid .ownership-trigger {border:0;background:transparent;padding:2px;min-height:26px}
+.native-access-grid .ownership-stack .ownership-avatar {width:22px;height:22px;min-width:22px}

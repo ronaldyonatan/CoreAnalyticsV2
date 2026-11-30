@@ -1,11 +1,12 @@
 {
   "name": "voice-dashboard",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "node scripts/check-release-version.mjs && tsc -b && vite build",
+    "test:native-dashboard-browser": "node scripts/test-native-dashboard-browser.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "theme:audit": "node scripts/audit-theme-ownership.mjs",

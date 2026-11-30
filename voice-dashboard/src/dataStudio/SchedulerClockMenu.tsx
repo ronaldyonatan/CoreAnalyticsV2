@@ -2,6 +2,7 @@ import { UniverseQuickMenu } from '../design-system/components/universe';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { schedulerApi } from './Scheduler';
+import type { SchedulerCatalog } from './schedulerClient';
 import type { Schedule, ScheduleTarget } from './Scheduler';
 import './scheduler-actions-compact.css';
 
@@ -10,8 +11,8 @@ export function useScheduleIndex(refreshKey = 0) {
   const [error,setError] = useState('');
   useEffect(() => {
     const abort = new AbortController();
-    schedulerApi<Schedule[]>('',undefined,abort.signal).then(value => {
-      if (!abort.signal.aborted) { setItems(value);setError(''); }
+    schedulerApi<SchedulerCatalog<Schedule>>('',undefined,abort.signal).then(value => {
+      if (!abort.signal.aborted) { setItems(value.filter(item=>item.provider!=='snapshot'));setError((value.notices||[]).join(' ')); }
     }).catch(() => { if (!abort.signal.aborted) setError('Status jadwal belum tersedia.'); });
     return () => abort.abort();
   },[refreshKey]);
@@ -81,7 +82,7 @@ export default function SchedulerClockMenu({target,schedule,lastRun,onRun,onSche
   async function pause(){
     if(!schedule||busy)return;
     setBusy(true);setError('');
-    try {await schedulerApi('/'+encodeURIComponent(schedule.schedule_id)+'/toggle',{enabled:!schedule.enabled});setOpen(false);onChange();}
+    try {await schedulerApi('/'+encodeURIComponent(schedule.schedule_id)+'/toggle',{enabled:!schedule.enabled},undefined,schedule.provider==='native');setOpen(false);onChange();}
     catch(e){setError(e instanceof Error?e.message:'SCHEDULER_UPDATE_FAILED');}
     finally{setBusy(false);}
   }

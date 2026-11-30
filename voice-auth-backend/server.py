@@ -10,6 +10,7 @@ from flask import Flask, request, jsonify, send_file
 from flask_cors import CORS
 from speechbrain.inference.speaker import SpeakerRecognition
 from app.routes.management_api import management_bp
+from app.routes.revenue_composition_api import revenue_composition_bp
 from app.routes.voice_auth_api import voice_auth_bp
 from app.services.auth_api import auth_bp
 from app.routes.studio_destinations_api import studio_destinations_bp
@@ -28,6 +29,7 @@ app = Flask(__name__)
 CORS(app)  # Mengizinkan akses dari front-end React/Vite
 
 app.register_blueprint(management_bp)
+app.register_blueprint(revenue_composition_bp)
 app.register_blueprint(voice_auth_bp)
 app.register_blueprint(auth_bp)
 app.register_blueprint(studio_connections_bp)
@@ -41,6 +43,11 @@ app.register_blueprint(studio_charts_bp)
 app.register_blueprint(studio_parquet_storage_bp)
 app.register_blueprint(studio_object_access_bp)
 app.register_blueprint(studio_dashboard_designer_bp)
+
+if os.getenv('C1_STUDIO_NATIVE_PREVIEW_ENABLED') == 'YES_LOCAL_ONLY':
+    from app.studio_native_runtime import register_native_studio
+
+    register_native_studio(app)
 
 # Pastikan folder penyimpanan profil suara tersedia
 os.makedirs("voice-profiles", exist_ok=True)

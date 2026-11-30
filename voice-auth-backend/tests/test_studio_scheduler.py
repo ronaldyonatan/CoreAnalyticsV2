@@ -61,6 +61,43 @@ class SchedulerTests(unittest.TestCase):
             self.assertEqual(rpc.call_args.kwargs['Frequency'], 'DAILY')
             self.assertEqual(rpc.call_args.kwargs['TargetType'], 'STORED')
 
+    def test_cutover_status_counts_enabled_and_rejects_partial_scope(self):
+        from app.services import studio_native_beam_verification as verification
+
+        actor = '397ebb69-2aab-4bb0-89b6-731c1b95ab13'
+        first = '29e16f67-a44e-4c4b-af49-ba2959b9942d'
+        second = '081c22db-b866-41f9-8d56-42233f9174f5'
+        rows = [self.form(schedule_id=first), self.form(schedule_id=second, enabled=False)]
+        definitions = {row['schedule_id']: verification.schedule_metadata({'id': row['schedule_id']}, row)['definition']
+                       for row in rows}
+        with patch.object(verification, 'list_schedules', return_value=rows):
+            self.assertEqual(verification.schedule_handoff_status(actor, definitions),
+                             {'total':2,'enabled':1})
+            with self.assertRaisesRegex(verification.VerificationError, 'BEAM_SCHEDULE_COVERAGE_CHANGED'):
+                verification.schedule_handoff_status(actor, {first: definitions[first]})
+            drifted = {**definitions, first: {**definitions[first], 'schedule_name': 'Changed'}}
+            with self.assertRaisesRegex(verification.VerificationError, 'BEAM_SCHEDULE_DEFINITION_DRIFT'):
+                verification.schedule_handoff_status(actor, drifted)
+
+    def test_cutover_status_observes_stale_queued_jobs_after_pause(self):
+        from app.services import studio_native_beam_verification as verification
+
+        actor = '397ebb69-2aab-4bb0-89b6-731c1b95ab13'
+        schedule = '29e16f67-a44e-4c4b-af49-ba2959b9942d'
+        row = self.form(schedule_id=schedule, enabled=False)
+        definitions = {schedule: verification.schedule_metadata({'id': schedule}, row)['definition']}
+        jobs = [
+            {'dataset_id': row['target_id'], 'status': 'QUEUED', 'created_at': '2026-11-12T00:00:00'},
+            {'dataset_id': row['target_id'], 'status': 'SUCCEEDED'},
+            {'dataset_id': schedule, 'status': 'RUNNING'},
+        ]
+        with patch.object(verification, 'list_schedules', return_value=[row]), \
+             patch.object(verification, 'ingest_jobs', return_value=jobs) as list_jobs:
+            self.assertEqual(verification.schedule_handoff_status(actor, definitions),
+                             {'total': 1, 'enabled': 0, 'jobs_observed': {'PIPELINE': 0, 'STORED': 1}})
+            list_jobs.side_effect = ValueError('INGEST_METADATA_UNAVAILABLE')
+            self.assertEqual(verification.schedule_handoff_status(actor, definitions)['jobs_observed']['STORED'], None)
+
     def test_pipeline_requires_pinned_version(self):
         with self.assertRaises(self.scheduler.SchedulerError):
             self.scheduler.save('397ebb69-2aab-4bb0-89b6-731c1b95ab13',

@@ -13,3 +13,11 @@
 :is(.studio-window[data-aurora-deck],[data-core-ui="unified"]) .u-etl-entry-shell .ca-clock-trigger[aria-expanded="true"]{background:color-mix(in srgb,var(--core-primary,#32c7df) 11%,transparent)!important}
 :is(.studio-window[data-aurora-deck],[data-core-ui="unified"]) .u-etl-entry-shell .ca-clock-trigger:focus-visible{outline:2px solid var(--core-primary,#32c7df)!important;outline-offset:2px!important}
 :is(.studio-window[data-aurora-deck],[data-core-ui="unified"]) .u-etl-entry-shell .ca-clock-caret{display:none!important}
+
+/* Reserve space for the owner and up to two shared-user avatars. */
+.u-etl-entry-shell > .studio-ownership-grid-cell {
+  box-sizing: border-box;
+  flex: 0 0 84px;
+  min-width: 0;
+  padding-inline: 4px;
+}

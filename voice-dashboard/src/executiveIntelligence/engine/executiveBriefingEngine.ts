@@ -44,7 +44,7 @@ export class ExecutiveBriefingEngine {
     options: RunBriefingOptions = {}
   ): Promise<void> {
     const audio = options.audio ?? true;
-    const gapAfterSceneMs = options.gapAfterSceneMs ?? 650;
+    const gapAfterSceneMs = options.gapAfterSceneMs ?? 800;
 
     this.runToken += 1;
     const token = this.runToken;
@@ -66,7 +66,7 @@ export class ExecutiveBriefingEngine {
         this.callbacks.onProgress?.(index / scenes.length);
 
         // Let the new scene arrive before its first narrated point appears.
-        await sleep(index === 0 ? 500 : 1550);
+        await sleep(index === 0 ? 900 : 1200);
         if (token !== this.runToken) return;
 
         if (audio) {
@@ -76,6 +76,7 @@ export class ExecutiveBriefingEngine {
             const segment = segments[segmentIndex];
             await speakFriday(segment.text, {
               lang: options.language === 'en' ? 'en-US' : 'id-ID',
+              rate: 0.95,
               cancelExisting: segmentIndex === 0,
               onStart: () => {
                 if (token !== this.runToken) return;
@@ -86,6 +87,8 @@ export class ExecutiveBriefingEngine {
                 );
               },
             });
+            if (token !== this.runToken) return;
+            if (segmentIndex < segments.length - 1) await sleep(250);
           }
         } else {
           this.callbacks.onNarrationHighlightChange?.(

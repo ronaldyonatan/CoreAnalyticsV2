@@ -3,6 +3,46 @@ import type { ReleaseNote } from './release-notes';
 type Translation = Omit<ReleaseNote, 'version' | 'date'>;
 
 export const ENGLISH_RELEASES: Record<string, Translation> = {
+  '1.2.0': {
+  "title": "Native Data Intelligence",
+  "summary": "Native PostgreSQL and Parquet Data Studio with an expanded connector catalog and a consistent workspace experience.",
+  "sections": [
+    {
+      "title": "New features",
+      "items": [
+        "Data Studio metadata uses native PostgreSQL paths and Parquet outputs, with native worker, scheduler and reader services.",
+        "The connector catalog expands to BigQuery, Azure SQL, MySQL, MariaDB and enterprise connector previews.",
+        "Connection Universe presents categorized connectors, logos and theme-aware orbital visuals."
+      ]
+    },
+    {
+      "title": "Improvements",
+      "items": [
+        "Connections, Datasets and ETL inspectors share a consistent layout and compact catalog headers.",
+        "Owner avatars and ACL management are restored for STORED datasets and pipelines; ETL output displays the originating pipeline owner.",
+        "Include/Exclude column filters and multi-value selection return to STORED and ETL previews."
+      ]
+    },
+    {
+      "title": "Usage notes",
+      "items": [
+        "STORED and ETL filters apply to the current preview page, not the entire Parquet dataset.",
+        "Independent ETL output sharing and shared-recipient STORED snapshot access are not confirmed complete; source permissions and PDP remain enforced.",
+        "Enterprise connection validation, Viewer/Editor permissions, migrations and production smoke tests remain required.",
+        "The notes date is not proof of Harbor publication or production deployment."
+      ]
+    }
+  ],
+  "evidence": {
+    "label": "Release preparation",
+    "references": [
+      "Native handoff 2026-11-25",
+      "Migration 097 / 098",
+      "Data Studio patches 2026-11-26"
+    ],
+    "description": "Prepared from source handoff and local trial changes; publication and production deployment are not verified."
+  }
+},
   '1.1.0': {
     title: 'From data to dashboards in one workspace',
     summary: 'A new Lobby, data and access management, chart creation, and Dashboard Designer bring the CoreAnalytics analytics journey together.',

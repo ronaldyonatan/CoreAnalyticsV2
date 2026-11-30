@@ -1,0 +1,64 @@
+/* Connector picker only. Keep the existing Connection List and shared primitives intact. */
+.studio-window .connections-page .connector-icon-catalog {
+  container-type:inline-size;
+  display:flex; flex-direction:column; min-width:0; min-height:0;
+}
+.studio-window .connections-page .connector-icon-grid {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px; padding:6px 12px 14px; align-content:start; align-items:stretch;
+  min-width:0; min-height:0; box-sizing:border-box;
+}
+@container (min-width:560px) { .studio-window .connections-page .connector-icon-grid {grid-template-columns:repeat(3,minmax(0,1fr));} }
+@container (min-width:740px) { .studio-window .connections-page .connector-icon-grid {grid-template-columns:repeat(4,minmax(0,1fr));} }
+@container (min-width:940px) { .studio-window .connections-page .connector-icon-grid {grid-template-columns:repeat(5,minmax(0,1fr));} }
+@container (min-width:1160px) { .studio-window .connections-page .connector-icon-grid {grid-template-columns:repeat(6,minmax(0,1fr));} }
+.studio-window .connections-page .connector-icon-grid > .connection-catalog-item {
+  display:flex; flex-direction:column; align-items:center; justify-content:flex-start;
+  text-align:center; gap:7px; min-width:0; min-height:148px; width:100%;
+  padding:12px 8px 10px; box-sizing:border-box; border-radius:12px;
+  border:1px solid var(--core-border); background:var(--core-control);
+  color:var(--core-text); transition:none; box-shadow:none;
+}
+.studio-window .connections-page .connector-icon-grid > .connection-catalog-item:not(:disabled):hover {
+  border-color:var(--core-primary-strong); background:var(--core-panel-hover,var(--core-panel));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--core-primary-strong) 24%,transparent);
+}
+.studio-window .connections-page .connector-icon-grid .connection-catalog-icon {
+  width:48px; height:48px; flex:0 0 48px; display:grid; place-items:center; border-radius:12px;
+}
+.studio-window .connections-page .connector-icon-grid .connection-catalog-icon svg {width:32px;height:32px;}
+.studio-window .connections-page .connector-icon-grid .connection-catalog-text {
+  display:flex; flex-direction:column; gap:3px; align-self:stretch; align-items:center; min-width:0; flex:1 1 auto;
+}
+.studio-window .connections-page .connector-icon-grid .connection-catalog-text strong {font-size:13px;line-height:1.25;overflow-wrap:anywhere;}
+.studio-window .connections-page .connector-icon-grid .connection-catalog-text small {font-size:10px;line-height:1.3;color:var(--core-text-secondary);overflow-wrap:anywhere;}
+.studio-window .connections-page .connector-icon-grid .connection-catalog-status {
+  align-self:center; margin-top:auto; font-size:10px; line-height:1.3; white-space:normal; overflow-wrap:anywhere;
+}
+.studio-window .connections-page .connector-icon-catalog > :is(.connection-catalog-header,.connection-catalog-toolbar,.connection-catalog-note) {flex:none;}
+@media(min-width:901px) and (min-height:550px) {
+ .studio-window .studio-window-content:has(> .studio-connections:not([hidden]) > .connections-page.is-connector-catalog) {overflow:hidden;}
+ .studio-window .studio-connections:not([hidden]):has(> .connections-page.is-connector-catalog) {height:100%;min-height:0;overflow:hidden;}
+ .studio-window .studio-connections > .connections-page.is-connector-catalog {height:100%;min-height:0;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;}
+ .studio-window .connections-page.is-connector-catalog > .connections-wrap {display:flex;flex-direction:column;flex:1 1 0;min-height:0;width:100%;}
+ .studio-window .connections-page.is-connector-catalog > .connections-wrap > .u-dataset-header {flex:none;}
+ .studio-window .connections-page.is-connector-catalog .connector-icon-catalog {flex:1 1 0;min-height:0;margin-bottom:0;overflow:hidden;}
+ .studio-window .connections-page.is-connector-catalog .connector-group-scroll {flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;}
+ .studio-window .connections-page.is-connector-catalog .connector-icon-catalog > .connections-empty {flex:none;max-height:30%;overflow-y:auto;}
+}
+.studio-window .connections-page .connector-icon-grid:empty {display:none;}
+
+/* Shared Connection Universe categories; no nested scroll regions. */
+.studio-window .connections-page .connector-group-scroll {min-width:0;min-height:0;}
+.studio-window .connections-page .connector-category-section {margin:0 0 12px;min-width:0;}
+.studio-window .connections-page .connector-category-heading {display:flex;align-items:center;gap:9px;margin:8px 12px 5px;padding:7px 0;border-bottom:1px solid var(--core-border);font-size:13px;line-height:1.4;color:var(--core-text);font-weight:650;}
+.studio-window .connections-page .connector-category-dot {width:7px;height:7px;border-radius:50%;flex:none;}
+.studio-window .connections-page .connector-category-count {font-size:11px;color:var(--core-text-secondary);font-weight:400;}
+.studio-window .connections-page .connector-icon-catalog .connection-catalog-toolbar {flex-wrap:wrap;}
+.studio-window .connections-page .connector-icon-catalog .connection-catalog-categories {display:flex;flex-wrap:wrap;gap:6px;min-width:0;}
+.studio-window .connections-page .connector-icon-grid > .connection-catalog-item {min-height:120px;padding:9px 8px 8px;gap:4px;}
+.studio-window .connections-page .connector-icon-grid .connection-catalog-icon {width:42px;height:42px;flex:0 0 42px;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0;padding:0;}
+.studio-window .connections-page .connector-icon-grid .connection-catalog-icon::before,
+.studio-window .connections-page .connector-icon-grid .connection-catalog-icon::after {content:none;}
+.studio-window .connections-page .connector-icon-grid .connection-catalog-icon svg {width:34px;height:34px;}
+.studio-window .connections-page .connector-group-scroll:empty {display:none;}

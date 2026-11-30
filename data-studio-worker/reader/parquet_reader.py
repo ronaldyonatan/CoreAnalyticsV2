@@ -66,8 +66,7 @@ def safe_file(root, path):
     return path
 
 
-@functools.lru_cache(maxsize=8)
-def output_index(root_name, run_id, node_id):
+def build_output_index(root_name, run_id, node_id):
     import pyarrow.parquet as pq
     root = Path(root_name).resolve()
     run = safe_file(root, root / run_id)
@@ -115,6 +114,9 @@ def output_index(root_name, run_id, node_id):
     if count != output['row_count']:
         raise OutputError('PARQUET_ARTIFACT_INVALID')
     return schema, tuple(groups), count
+
+
+output_index = functools.lru_cache(maxsize=8)(build_output_index)
 
 
 def read_page(root, value):

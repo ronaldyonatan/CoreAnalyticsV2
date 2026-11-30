@@ -1,0 +1,105 @@
+# Supply environment-specific paths and image tags via --env-file.
+x-parquet: &parquet
+  type: bind
+  source: ${STUDIO_PARQUET_HOST_PATH:?Set the existing Parquet directory}
+  target: /var/lib/coreanalytics/parquet
+  bind:
+    create_host_path: false
+
+x-worker: &worker
+  image: ${CORE_STUDIO_WORKER_IMAGE:-coreanalytics-studio-worker:native}
+  platform: ${CORE_PLATFORM:-linux/amd64}
+  entrypoint: ["python", "-m", "app.services.studio_worker_entrypoint"]
+  init: true
+  restart: unless-stopped
+  env_file: ${CORE_STUDIO_WORKER_ENV_FILE:?Set the private worker env file}
+  environment: &worker-environment
+    CORE_STUDIO_UID: ${CORE_STUDIO_UID:-185}
+    CORE_STUDIO_GID: ${CORE_STUDIO_GID:-185}
+    CORE_STUDIO_RUNTIME_ROLE: native-worker
+    C1_PIPELINE_WORKER_HOST: ${CORE_STUDIO_DOCKER_PG_HOST:-host.docker.internal}
+    C1_PIPELINE_WORKER_PORT: ${CORE_STUDIO_DOCKER_PG_PORT:-5433}
+    C1_PIPELINE_WORKER_ENABLED: YES_LOCAL_ONLY
+    C1_PIPELINE_DIRECT_SOURCES: YES_LOCAL_ONLY
+    C1_SCHEDULER_ENABLED: YES_LOCAL_ONLY
+    C1_PIPELINE_WORKER_SSLROOTCERT: /run/studio/pg-ca.crt
+    C1_STUDIO_CONNECTION_VAULT_KEY_FILE: /run/studio/vault.key
+    STUDIO_BATCH_STORAGE_ROOT: /var/lib/coreanalytics/parquet
+  volumes:
+    - *parquet
+    - ${CORE_STUDIO_PG_CA_FILE:?Set the PostgreSQL CA}:/run/studio/pg-ca.crt:ro
+    - ${CORE_STUDIO_VAULT_KEY_FILE:?Set the existing vault key}:/run/studio/vault.key:ro
+
+services:
+  voice-auth:
+    image: ${CORE_STUDIO_WORKER_IMAGE:-coreanalytics-studio-worker:native}
+    command: ["python", "server.py"]
+    platform: ${CORE_PLATFORM:-linux/amd64}
+    restart: unless-stopped
+    env_file: ${CORE_STUDIO_APP_ENV_FILE:?Set the private application env file}
+    environment:
+      CORE_IDENTITY_PG_HOST: ${CORE_STUDIO_DOCKER_PG_HOST:-host.docker.internal}
+      CORE_IDENTITY_PG_PORT: ${CORE_STUDIO_DOCKER_PG_PORT:-5433}
+      CORE_IDENTITY_PASSWORD_PROVIDER: postgres
+      CORE_IDENTITY_PG_ENABLE_WRITES: YES_LOCAL_ONLY
+      CORE_IDENTITY_PG_MANAGEMENT_READ_PROVIDER: postgres
+      CORE_IDENTITY_PG_SSLROOTCERT: /run/studio/pg-ca.crt
+      C1_STUDIO_NATIVE_PREVIEW_ENABLED: YES_LOCAL_ONLY
+      C1_STUDIO_NATIVE_ACCESS_ENABLED: YES_LOCAL_ONLY
+      C1_STUDIO_NATIVE_CONNECTIONS_ENABLED: YES_LOCAL_ONLY
+      C1_STUDIO_NATIVE_PIPELINE_DRAFTS: YES_LOCAL_ONLY
+      C1_STUDIO_NATIVE_PIPELINE_RUNTIME: YES_LOCAL_ONLY
+      C1_STUDIO_NATIVE_PIPELINE_OUTPUTS: YES_LOCAL_ONLY
+      C1_STUDIO_NATIVE_PIPELINE_DIRECT: YES_LOCAL_ONLY
+      C1_STUDIO_NATIVE_SCHEDULE_DRAFTS: YES_LOCAL_ONLY
+      C1_STUDIO_NATIVE_SCHEDULER_RUNTIME: YES_LOCAL_ONLY
+      C1_STUDIO_NATIVE_CHART_QUERY: YES_LOCAL_ONLY
+      C1_STUDIO_NATIVE_CHARTS: YES_LOCAL_ONLY
+      C1_STUDIO_NATIVE_DASHBOARD_DRAFTS: YES_LOCAL_ONLY
+      C1_STUDIO_PREVIEW_KEY_FILE: /run/studio/preview.key
+      C1_STUDIO_CONNECTION_VAULT_KEY_FILE: /run/studio/vault.key
+      STUDIO_PARQUET_READER_URL: http://parquet-reader:8090
+      STUDIO_PARQUET_ALLOW_HTTP: "true"
+      STUDIO_PARQUET_READER_TOKEN_FILE: /run/secrets/parquet_reader_secret
+      STUDIO_PIPELINE_PROGRESS_ROOT: /var/lib/coreanalytics/parquet
+      VOICE_STORAGE_ROOT: /app/voice-profiles
+    volumes:
+      - <<: *parquet
+        read_only: true
+      - voice_profiles:/app/voice-profiles
+      - ${CORE_STUDIO_PG_CA_FILE}:/run/studio/pg-ca.crt:ro
+      - ${CORE_STUDIO_VAULT_KEY_FILE}:/run/studio/vault.key:ro
+      - ${CORE_STUDIO_PREVIEW_KEY_FILE:?Set the existing signing key}:/run/studio/preview.key:ro
+    secrets: [parquet_reader_secret]
+  voice-dashboard:
+    image: ${CORE_VOICE_DASHBOARD_IMAGE:-coreanalytics-dashboard:native}
+    platform: ${CORE_PLATFORM:-linux/amd64}
+    depends_on: [voice-auth]
+    ports: ["${CORE_DASHBOARD_BIND:-127.0.0.1}:${CORE_DASHBOARD_PORT:-8080}:80"]
+    restart: unless-stopped
+  studio-worker:
+    <<: *worker
+    environment:
+      <<: *worker-environment
+      STUDIO_PIPELINE_PROGRESS: YES_LOCAL_ONLY
+    command: ["python", "-m", "app.services.studio_native_pipeline_worker_main"]
+  studio-scheduler:
+    <<: *worker
+    depends_on: [studio-worker]
+    command: ["python", "-m", "app.services.studio_native_scheduler_worker", "serve"]
+  parquet-reader:
+    image: ${CORE_PARQUET_READER_IMAGE:-coreanalytics-parquet-reader:native}
+    platform: ${CORE_PLATFORM:-linux/amd64}
+    restart: unless-stopped
+    environment:
+      STUDIO_READER_UID: ${CORE_STUDIO_UID:-185}
+      STUDIO_READER_GID: ${CORE_STUDIO_GID:-185}
+    volumes:
+      - <<: *parquet
+        read_only: true
+    secrets: [parquet_reader_secret]
+volumes:
+  voice_profiles:
+secrets:
+  parquet_reader_secret:
+    file: ${STUDIO_PARQUET_READER_SECRET_FILE:?Set the reader token file}

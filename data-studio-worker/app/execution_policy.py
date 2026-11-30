@@ -25,6 +25,15 @@ def bound_text(value):
 
 
 @contextmanager
+def graph_preview_execution():
+    token = _POLICY.set(ExecutionPolicy(column_limit=120))
+    try:
+        yield
+    finally:
+        _POLICY.reset(token)
+
+
+@contextmanager
 def batch_execution():
     token = _POLICY.set(ExecutionPolicy(mode='batch', text_limit=None, row_parameter_limit=2_147_483_647, column_limit=2048))
     try: yield

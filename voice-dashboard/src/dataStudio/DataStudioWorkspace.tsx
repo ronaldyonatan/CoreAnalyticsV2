@@ -25,12 +25,13 @@ import './data-studio-executive.css';
 import './data-universe-unified-v6.css';
 import './data-universe-guide-link.css';
 import '../design-system/components/universe/universe.css';
+import './studio-catalog-header-standard.css';
 
 function ComingSoon({ module }: { module: StudioModule }) {
   return <div className="studio-placeholder"><span className="studio-placeholder-icon"><StudioIcon module={module} /></span><span className="studio-placeholder-badge">COMING SOON</span><h1>{module.label}</h1><p>{module.description}. This module is planned for a future Data Studio release.</p></div>;
 }
 
-export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUsers, initialDashboardId, tourUserId, authorizedRoutes = [] }: { onExit?: () => void; onManageGroups?: () => void; onManageUsers?: () => void; initialDashboardId?: string; tourUserId?: string; authorizedRoutes?: string[] } = {}) {
+export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUsers, initialDashboardId, initialDashboardNative = false, tourUserId, authorizedRoutes = [] }: { onExit?: () => void; onManageGroups?: () => void; onManageUsers?: () => void; initialDashboardId?: string; initialDashboardNative?: boolean; tourUserId?: string; authorizedRoutes?: string[] } = {}) {
   const { language } = useSpotlightLanguage();
   const en = language === 'en';
   const [selected, setSelected] = useState<StudioModuleId>(initialDashboardId ? 'designer' : 'overview');
@@ -161,7 +162,7 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
         <div className="studio-window-content">
           {connectionsOpened && <div className="studio-connections" hidden={selected !== 'connections'}><Connections active={selected === 'connections'} /></div>}
           {selected === 'charts' && <ChartLibrary />}
-          {selected === 'designer' && <DashboardCatalog onDirtyChange={setDesignerDirty} initialDashboardId={openingDashboard} />}
+          {selected === 'designer' && <DashboardCatalog onDirtyChange={setDesignerDirty} initialDashboardId={openingDashboard} initialDashboardNative={initialDashboardNative} />}
           {selected === 'datasets' && <Datasets onDirtyChange={setDatasetDirty} onExplore={(datasetId,parquet=false) => { setExplorerDataset(datasetId);setExplorerParquet(parquet); originRectRef.current = null; setSelected('explorer'); }} onSchedulerDetails={target=>{setSchedulerFocus(target);originRectRef.current=null;setSelected('scheduler');}} />}
           {selected === 'explorer' && <DataExplorer initialDatasetId={explorerDataset} initialParquet={explorerParquet} onBackToDatasets={() => { originRectRef.current = null; setExplorerDataset(''); setExplorerParquet(false); setSelected('datasets'); }} />}
           {selected === 'pipelines' && <ETLWorkspace onSchedulerDetails={target=>{setSchedulerFocus(target);originRectRef.current=null;setSelected('scheduler');}} onExplore={id=>{setExplorerDataset(id);setExplorerParquet(true);originRectRef.current=null;setSelected('explorer');}} onExploreSource={(id,isParquet)=>{setExplorerDataset(id);setExplorerParquet(isParquet);originRectRef.current=null;setSelected('explorer');}} />}

@@ -1,152 +1,206 @@
+import { coraLocale, rememberCoraLanguage } from '../voiceCommand/coraLanguage';
 import { useState, useRef, useCallback, useEffect } from 'react';
-import useSpotlightLanguage from '../onboarding/spotlightLanguage';
 import { selectCoraTranscript } from '../voiceCommand/specialArchive';
 
 interface UseVoiceCommandProps {
   onStatusChange?: (status: string) => void;
+  active?: boolean;
+  suspended?: boolean;
 }
 
-export function useVoiceCommand({ onStatusChange }: UseVoiceCommandProps = {}) {
-  const { language } = useSpotlightLanguage();
+// One recognizer per authenticated application session, not per dashboard.
+export function useVoiceCommand({ onStatusChange, active = true, suspended = false }: UseVoiceCommandProps = {}) {
   const [isListening, setIsListening] = useState(false);
+  const [isEnabled, setIsEnabled] = useState(false);
   const recognitionRef = useRef<any>(null);
-  const shouldListenRef = useRef<boolean>(false);
-  const enabledRef = useRef<boolean>(false);
-  const onStatusChangeRef = useRef(onStatusChange);
+  const enabledRef = useRef(false);
+  const pausedRef = useRef(false);
+  const automaticRef = useRef(true);
+  const activeRef = useRef(active);
+  const suspendedRef = useRef(suspended);
+  const permissionRef = useRef<PermissionStatus | undefined>(undefined);
+  const retryAtRef = useRef(0);
+  const failuresRef = useRef(0);
+  const startingAtRef = useRef(0);
+  const statusRef = useRef(onStatusChange);
+  activeRef.current = active;
+  suspendedRef.current = suspended;
+  statusRef.current = onStatusChange;
 
-  useEffect(() => {
-    onStatusChangeRef.current = onStatusChange;
-  }, [onStatusChange]);
+  const status = useCallback((value: string) => statusRef.current?.(value), []);
+  const setEnabled = useCallback((value: boolean) => {
+    enabledRef.current = value;
+    setIsEnabled(value);
+  }, []);
+  const release = useCallback(() => {
+    const recognition = recognitionRef.current;
+    recognitionRef.current = null;
+    startingAtRef.current = 0;
+    if (recognition) {
+      recognition.onstart = recognition.onend = recognition.onerror = recognition.onresult = null;
+      try { recognition.abort(); } catch { /* Already stopped. */ }
+    }
+    setIsListening(false);
+  }, []);
+  const retry = useCallback(() => {
+    failuresRef.current += 1;
+    retryAtRef.current = Date.now() + Math.min(30000, 1000 * 2 ** Math.min(failuresRef.current - 1, 5));
+    release();
+    status('reconnecting');
+  }, [release, status]);
 
-  const startListening = useCallback(() => {
+  const begin = useCallback(() => {
+    if (!activeRef.current || suspendedRef.current || pausedRef.current || document.hidden || recognitionRef.current) return;
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      enabledRef.current = false;
-      onStatusChangeRef.current?.('unsupported');
-      return;
-    }
-
-    if (recognitionRef.current) {
-      recognitionRef.current.onend = null;
-      recognitionRef.current.onstart = null;
-      try { recognitionRef.current.abort(); } catch (e) {}
-    }
-
+    if (!SpeechRecognition) { setEnabled(false); automaticRef.current = false; status('unsupported'); return; }
+    if (!window.isSecureContext) { setEnabled(false); automaticRef.current = false; status('not-allowed'); return; }
+    if (window.speechSynthesis?.speaking) return;
     const recognition = new SpeechRecognition();
-    recognition.lang = language === 'id' ? 'id-ID' : 'en-US';
+    recognition.lang = coraLocale();
     recognition.interimResults = false;
     recognition.continuous = true;
     recognition.maxAlternatives = 5;
-
     recognition.onstart = () => {
-      if (recognitionRef.current !== recognition || !shouldListenRef.current) return;
+      if (recognitionRef.current !== recognition || !activeRef.current || !enabledRef.current) return;
+      startingAtRef.current = 0;
       setIsListening(true);
-      onStatusChangeRef.current?.('listening');
+      status('listening');
     };
-
     recognition.onresult = (event: any) => {
-      if (recognitionRef.current !== recognition || !shouldListenRef.current) return;
+      if (recognitionRef.current !== recognition || !activeRef.current || !enabledRef.current || pausedRef.current || suspendedRef.current || document.hidden || window.speechSynthesis?.speaking) return;
+      failuresRef.current = 0;
       const results = event.results;
       for (let index = event.resultIndex ?? results.length - 1; index < results.length; index++) {
+        if (recognitionRef.current !== recognition || pausedRef.current || suspendedRef.current || !enabledRef.current) break;
         const result = results[index];
         if (!result || !result[0] || result.isFinal === false) continue;
-        const alternatives = Array.from(result as ArrayLike<{ transcript?: string }>)
-          .map(item => String(item?.transcript || '').trim()).filter(Boolean);
+        const alternatives = Array.from(result as ArrayLike<{ transcript?: string }>).map(item => String(item?.transcript || '').trim()).filter(Boolean);
         const transcript = selectCoraTranscript(alternatives);
-        if (!transcript) continue;
-
-        // Hanya pancarkan via CustomEvent agar tidak terjadi eksekusi ganda
-        window.dispatchEvent(new CustomEvent('coa-voice-command', { detail: transcript }));
+        if (transcript) {
+          rememberCoraLanguage(transcript);
+          window.dispatchEvent(new CustomEvent('coa-voice-command', { detail: transcript }));
+          if (recognitionRef.current === recognition && recognition.lang !== coraLocale()) {
+            release(); retryAtRef.current = Date.now() + 500; status('reconnecting'); break;
+          }
+        }
       }
     };
-
     recognition.onerror = (event: any) => {
       if (recognitionRef.current !== recognition) return;
-      if (event.error === 'aborted' && !shouldListenRef.current) return;
-      console.error('🎤 Speech Recognition Error:', event.error);
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed' || event.error === 'audio-capture') {
-        shouldListenRef.current = false;
-        enabledRef.current = false;
-        setIsListening(false);
-        onStatusChangeRef.current?.(event.error);
+      const error = String(event.error || 'start-failed');
+      if (['not-allowed', 'service-not-allowed', 'language-not-supported'].includes(error)) {
+        release(); setEnabled(false); automaticRef.current = false; status(error); return;
       }
+      if (error === 'no-speech') { release(); retryAtRef.current = Date.now() + 500; status('reconnecting'); return; }
+      retry();
+      if (error === 'audio-capture') status(error);
     };
-
     recognition.onend = () => {
       if (recognitionRef.current !== recognition) return;
-      if (shouldListenRef.current) {
-        try {
-          recognition.start();
-        } catch (e) {}
-      } else {
-        setIsListening(false);
-      }
+      release();
+      retryAtRef.current = Date.now() + 500;
+      status('reconnecting');
     };
-
     recognitionRef.current = recognition;
+    startingAtRef.current = Date.now();
+    status('starting');
+    try { recognition.start(); } catch { retry(); }
+  }, [release, retry, setEnabled, status]);
 
-    try {
-      enabledRef.current = true;
-      shouldListenRef.current = true;
-      recognition.start();
-    } catch (e) { enabledRef.current = false; shouldListenRef.current = false; setIsListening(false); onStatusChangeRef.current?.('start-failed'); }
-  }, [language]);
+  const tick = useCallback(() => {
+    if (!activeRef.current || suspendedRef.current || pausedRef.current || document.hidden) return;
+    if (recognitionRef.current) {
+      if (startingAtRef.current && Date.now() - startingAtRef.current > 10000) retry();
+      return;
+    }
+    if (Date.now() < retryAtRef.current) return;
+    if (!enabledRef.current) {
+      if (!automaticRef.current) return;
+      if (permissionRef.current?.state !== 'granted') return; // Never repeatedly prompt for permission.
+      setEnabled(true);
+    }
+    begin();
+  }, [begin, retry, setEnabled]);
 
-  // Keep the user's enabled preference while the microphone is temporarily
-  // released for speaker verification or CORA's response.
+  const startListening = useCallback(() => {
+    if (!activeRef.current) return;
+    automaticRef.current = true;
+    pausedRef.current = false;
+    failuresRef.current = 0;
+    retryAtRef.current = 0;
+    setEnabled(true);
+    begin(); // User gesture: browser may request permission.
+  }, [begin, setEnabled]);
   const pauseListening = useCallback(() => {
-    shouldListenRef.current = false;
-    const recognition = recognitionRef.current;
-    recognitionRef.current = null;
-    if (recognition) {
-      recognition.onend = null;
-      recognition.onstart = null;
-      try { recognition.abort(); } catch (e) {}
-    }
-  }, []);
-
+    pausedRef.current = true;
+    release();
+    if (enabledRef.current) status('paused');
+  }, [release, status]);
   const resumeListening = useCallback(() => {
-    if (enabledRef.current && !recognitionRef.current) startListening();
-  }, [startListening]);
-
+    pausedRef.current = false;
+    retryAtRef.current = Date.now() + 500;
+    // The session monitor resumes only if the user has not explicitly switched OFF.
+    if (enabledRef.current) status('reconnecting');
+  }, [status]);
   const stopListening = useCallback(() => {
-    enabledRef.current = false;
-    pauseListening();
-    setIsListening(false);
-    onStatusChangeRef.current?.('idle');
-  }, [pauseListening]);
-
-  useEffect(() => {
-    if (!shouldListenRef.current) return;
-    shouldListenRef.current = false;
-    try { if (recognitionRef.current) { recognitionRef.current.onend = null; recognitionRef.current.abort(); } } catch (e) {}
-    startListening();
-  }, [language, startListening]);
-
+    automaticRef.current = false;
+    pausedRef.current = false;
+    setEnabled(false);
+    release();
+    status('idle');
+  }, [release, setEnabled, status]);
   const toggleListening = useCallback(() => {
-    if (isListening) {
-      stopListening();
-    } else {
-      startListening();
-    }
-  }, [isListening, startListening, stopListening]);
+    if (enabledRef.current) stopListening(); else startListening();
+  }, [startListening, stopListening]);
 
   useEffect(() => {
-    return () => {
-      shouldListenRef.current = false;
-      enabledRef.current = false;
-      if (recognitionRef.current) {
-        try { recognitionRef.current.abort(); } catch (e) {}
-      }
+    if (!active) { stopListening(); return; }
+    automaticRef.current = true;
+    failuresRef.current = 0;
+    retryAtRef.current = Date.now() + 800; // Allow the login recorder to release the microphone.
+    let disposed = false;
+    let permission: PermissionStatus | undefined;
+    const permissionChanged = () => {
+      if (disposed) return;
+      if (permission?.state !== 'granted') {
+        release(); setEnabled(false);
+        if (automaticRef.current) status(permission?.state === 'denied' ? 'not-allowed' : 'permission-required');
+      } else tick();
     };
-  }, []);
+    const visibilityChanged = () => {
+      if (document.hidden) { release(); if (enabledRef.current) status('paused'); }
+      else tick();
+    };
+    if (!(window as any).SpeechRecognition && !(window as any).webkitSpeechRecognition) status('unsupported');
+    else if (!window.isSecureContext) status('not-allowed');
+    else {
+      status('permission-required');
+      navigator.permissions?.query({ name: 'microphone' as PermissionName }).then(result => {
+        if (disposed) return;
+        permission = result;
+        permissionRef.current = result;
+        result.addEventListener('change', permissionChanged);
+        permissionChanged();
+      }).catch(() => { /* Manual enable remains available. */ });
+    }
+    const timer = window.setInterval(tick, 500);
+    document.addEventListener('visibilitychange', visibilityChanged);
+    window.addEventListener('focus', tick);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      permission?.removeEventListener('change', permissionChanged);
+      permissionRef.current = undefined;
+      document.removeEventListener('visibilitychange', visibilityChanged);
+      window.removeEventListener('focus', tick);
+      release();
+    };
+  }, [active, release, setEnabled, status, stopListening, tick]);
 
-  return {
-    isListening,
-    toggleListening,
-    startListening,
-    stopListening,
-    pauseListening,
-    resumeListening,
-  };
+  useEffect(() => {
+    if (suspended) { release(); if (enabledRef.current) status('paused'); }
+    else tick();
+  }, [suspended, release, status, tick]);
+
+  return { isListening, isEnabled, toggleListening, startListening, stopListening, pauseListening, resumeListening };
 }

@@ -1,11 +1,13 @@
 """Private Parquet reader. Output preview and full-dataset chart aggregation."""
+import hashlib
 import hmac
+import json
 import os
 import re
 from pathlib import Path
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
-from parquet_reader import OutputError, read_page, output_index, safe_file
+from parquet_reader import OutputError, read_page, output_index, build_output_index, safe_file
 from chart_aggregate_duckdb import aggregate_parquet
 
 
@@ -45,7 +47,7 @@ def create_app(root, token):
             return jsonify(success=False, code='PARQUET_READER_AUTH_REQUIRED'), 403
         try:
             payload = request.get_json(silent=True)
-            if not isinstance(payload, dict) or not {'run_id','node_id','spec'}.issubset(payload) or set(payload)-{'run_id','node_id','spec','row_access'}:
+            if not isinstance(payload, dict) or not {'run_id','node_id','spec'}.issubset(payload) or set(payload)-{'run_id','node_id','spec','row_access','expected_output'}:
                 raise OutputError('PARQUET_REQUEST_INVALID',400)
             run_id, node_id = payload['run_id'], payload['node_id']
             # Validate IDs through the existing immutable-output validation contract.
@@ -56,17 +58,31 @@ def create_app(root, token):
                 raise OutputError('CHART_QUERY_INVALID',400)
             if 'row_access' in payload and not isinstance(payload['row_access'], dict):
                 raise OutputError('CHART_ROW_ACCESS_INVALID',400)
-            schema, groups, row_count = output_index(str(Path(root).resolve()),run_id,node_id)
+            index = output_index
+            if 'expected_output' in payload:
+                expected = payload['expected_output']
+                if (not isinstance(expected,dict) or set(expected)!={'schema_digest','row_count'}
+                        or not isinstance(expected['schema_digest'],str)
+                        or not re.fullmatch(r'[0-9a-f]{64}',expected['schema_digest'])
+                        or type(expected['row_count']) is not int or expected['row_count']<0):
+                    raise OutputError('PARQUET_REQUEST_INVALID',400)
+                index = build_output_index
+            schema, _, row_count = index(str(Path(root).resolve()),run_id,node_id)
+            if 'expected_output' in payload:
+                canonical = json.dumps(schema,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
+                if row_count!=expected['row_count'] or hashlib.sha256(canonical).hexdigest()!=expected['schema_digest']:
+                    raise OutputError('PARQUET_VERSION_MISMATCH')
             # output_index verified manifest, row count, _SUCCESS, and part files.
             artifact_dir=Path(root).resolve()/run_id
             manifest=artifact_dir/'manifest.json'
-            import json
             outputs=json.loads(manifest.read_text(encoding='utf-8'))['outputs']
             matches=[(i,o) for i,o in enumerate(outputs) if o.get('id')==node_id]
             if len(matches)!=1:
                 raise OutputError('PARQUET_OUTPUT_NOT_FOUND',404)
             directory=safe_file(Path(root).resolve(),artifact_dir/('output-'+str(matches[0][0])))
             result=aggregate_parquet(directory,spec,payload.get('row_access')) if 'row_access' in payload else aggregate_parquet(directory,spec)
+            if 'expected_output' in payload:
+                result['output_identity_verified'] = True
             return jsonify(success=True,data=result)
         except OutputError as exc:
             return jsonify(success=False,code=str(exc)),exc.http_status
@@ -87,7 +103,11 @@ if __name__ == '__main__':
         raise SystemExit('Reader secret is invalid.')
     token=secret_path.read_text().strip()
     if hasattr(os,'geteuid') and os.geteuid()==0:
-        os.setgroups([]);os.setgid(185);os.setuid(185)
+        uid=int(os.getenv('STUDIO_READER_UID','185'))
+        gid=int(os.getenv('STUDIO_READER_GID','185'))
+        if not (1 <= uid <= 65534 and 1 <= gid <= 65534):
+            raise SystemExit('Reader requires an unprivileged UID and GID.')
+        os.setgroups([]);os.setgid(gid);os.setuid(uid)
     app=create_app(os.environ['STUDIO_BATCH_STORAGE_ROOT'],token)
     from gunicorn.app.base import BaseApplication
     class Server(BaseApplication):

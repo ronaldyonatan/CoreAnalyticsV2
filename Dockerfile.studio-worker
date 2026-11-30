@@ -1,0 +1,24 @@
+FROM backend_image
+RUN apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 update \
+    && apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 install -y --no-install-recommends openjdk-17-jre-headless \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip install --retries 2 --timeout 30 pyspark==3.5.8 pyarrow==26.0.1 \
+    && python -m pip cache purge
+COPY data-studio-worker/app /opt/studio-worker/app
+COPY data-studio-worker/run_batch.py /opt/studio-worker/run_batch.py
+COPY data-studio-worker/run_preview.py /opt/studio-worker/run_preview.py
+COPY data-studio-worker/drivers/*.jar /opt/studio-worker/drivers/
+RUN chmod -R a+rX /opt/studio-worker /app/app
+ENV STUDIO_BATCH_DRIVER_MODE=local \
+    SPARK_SUBMIT_OPTS=-Duser.home=/tmp \
+    STUDIO_BATCH_LOCAL_PYTHON=/usr/local/bin/python \
+    STUDIO_BATCH_LOCAL_SCRIPT=/opt/studio-worker/run_batch.py \
+    STUDIO_SPARK_PREVIEW_PYTHON=/usr/local/bin/python \
+    STUDIO_SPARK_PREVIEW_RUNNER=/opt/studio-worker/run_preview.py \
+    STUDIO_SPARK_MASTER=local[2] \
+    STUDIO_SQLSERVER_JDBC_JAR=/opt/studio-worker/drivers/mssql-jdbc-12.4.1.jre11.jar \
+    STUDIO_POSTGRESQL_JDBC_JAR=/opt/studio-worker/drivers/postgresql-42.7.14.jar
+CMD ["python", "-m", "app.services.studio_native_pipeline_worker_main"]
+
+# Stage 3-5: shared integration runtime
+COPY --from=backend_image /app/app/integration_runtime/ /opt/studio-worker/integration_runtime/

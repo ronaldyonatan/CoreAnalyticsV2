@@ -6,8 +6,9 @@ export type ChartFilter = { column: string; operator: ChartFilterOperator; value
 export type ChartProperties = {
   showXAxis: boolean; showYAxis: boolean; showGrid: boolean; showLegend: boolean;
   showTooltip: boolean; showDataLabels: boolean; showTitle: boolean;
-  xAxisLabel: string; yAxisLabel: string; legendPosition: 'top' | 'bottom';
-  numberFormat: 'standard' | 'compact' | 'currency' | 'percent';
+  xAxisLabel: string; yAxisLabel: string; legendPosition: 'top' | 'bottom' | 'left' | 'right';
+  numberFormat: 'standard' | 'compact' | 'million' | 'billion' | 'currency' | 'percent';
+  tableTextAlign: 'left' | 'center' | 'right';
   currencySymbol: string; decimals: number; divideBy: number;
   negativeParentheses: boolean; fontSize: number; chartHeight: number;
   gaugeTarget: number; noDataMessage: string; colorDirection: 'normal' | 'reverse';
@@ -23,17 +24,19 @@ export const defaultChartProperties = (): ChartProperties => ({
   showXAxis:true,showYAxis:true,showGrid:true,showLegend:true,
   showTooltip:true,showDataLabels:false,showTitle:true,
   xAxisLabel:'',yAxisLabel:'',legendPosition:'bottom',
-  numberFormat:'standard',currencySymbol:'Rp',decimals:2,divideBy:1,
+  numberFormat:'standard',tableTextAlign:'left',currencySymbol:'Rp',decimals:2,divideBy:1,
   negativeParentheses:false,fontSize:11,chartHeight:410,
   gaugeTarget:0,noDataMessage:'Belum ada hasil query.',colorDirection:'normal',
   fullscreen3d:true,
   orientation:'vertical',trendStyle:'linear',trendMarkers:false,
   varianceMode:'absolute',comboLineSeries:'',slopeStart:'',slopeEnd:'',
 });
+export type CalculatedColumn = { name: string; sql: string; type: 'text' | 'number' };
 export type ChartConfig = {
+  custom_columns?: CalculatedColumn[];
   properties?: ChartProperties;
   dataset_id: string;
-  dataset_kind: 'DIRECT' | 'PARQUET';
+  dataset_kind: 'DIRECT' | 'PARQUET' | 'STORED';
   dimension: string;
   measure: string;
   series: string;
@@ -43,6 +46,13 @@ export type ChartConfig = {
   sort: 'value_desc' | 'value_asc' | 'dimension_asc' | 'dimension_desc';
   limit: number;
 };
+export function chartColumns(config: ChartConfig, source: { name: string; type: string }[]) {
+  return [...source, ...(config.custom_columns ?? []).map(column => ({
+    name: column.name,
+    type: column.type === 'number' ? 'double' : 'varchar',
+  }))];
+}
+
 export type ChartResultRow = { dimension: string; series: string | null; value: number | null };
 export type ChartResult = {
   rows: ChartResultRow[];
@@ -52,6 +62,7 @@ export type ChartResult = {
   is_sample: boolean;
 };
 export type SavedChart = {
+  provider?: 'native' | 'legacy';
   chart_id: string;
   name: string;
   version: number;

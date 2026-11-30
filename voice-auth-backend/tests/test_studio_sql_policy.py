@@ -159,6 +159,7 @@ class PolicyTests(unittest.TestCase):
     def test_driver_errors_are_classified_and_sanitized(self):
         cases = [('28000', 'Login failed 18456 demo-secret', 'SQL_LOGIN_FAILED'),
                  ('HYT00', 'login timeout expired demo-secret', 'SQL_CONNECTION_TIMEOUT'),
+                 ('08001', 'SSL Provider: OpenSSL library could not be loaded demo-secret', 'SQL_OPENSSL_UNAVAILABLE'),
                  ('08001', 'certificate verify failed demo-secret', 'SQL_TLS_CERTIFICATE_UNTRUSTED'),
                  ('08001', 'connection refused demo-secret', 'SQL_HOST_UNREACHABLE'),
                  ('42000', 'cannot open database 4060 demo-secret', 'SQL_DATABASE_UNAVAILABLE'),

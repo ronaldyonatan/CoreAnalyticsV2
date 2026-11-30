@@ -2,33 +2,41 @@ import { useStudioRuns } from './StudioRunStatus';
 import { typesenseDatasetError } from './typesenseDatasetErrors';
 import { activeRun, currentRun, trackStudioRun } from './studioRunState';
 import OwnershipGrid from './OwnershipGrid';
+import { Avatar } from './OwnershipPicker';
+import NativeObjectSharing from './NativeObjectSharing';
+import { NativeDatasetArchiveButton } from './NativeDatasetSettings';
 import './ownership-all-modules.css';
 import { UniverseHeader, UniverseToolbar, UniverseInspector } from '../design-system/components/universe';
 import { UniverseDatabaseMark, UniverseDatabaseSourceIcon } from '../design-system/components/universe/UniverseDatabaseMark';
 import './dataset-overview.css';
 import './datasets-compact.css';
 import './datasets-detail-layout-fix.css';
-import { loadDatasetCatalog, datasetSource, datasetKind, isQueryDataset, DATASET_KIND_INFO } from './datasetCatalog';
+import { loadDatasetCatalog, loadArchivedNativeDatasets, datasetSource, datasetKind, isQueryDataset, isDatasetSnapshot, isNativeDataset, isNativeStoredDataset, nativeStoredTrial, nativeStoredUrl, isNativePipelineOutput, nativeConnectionsBase, nativeConnectionsTrial, nativeProviderTrial, DATASET_KIND_INFO } from './datasetCatalog';
 import type { DatasetKind } from './datasetCatalog';
 import type { CatalogDataset as Dataset } from './datasetCatalog';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import SearchPicker from './SearchPicker';
 import Scheduler from './Scheduler';
 import type { ScheduleTarget } from './Scheduler';
+import { nativeSchedulerTrial } from './schedulerClient';
 import { pipelineApi, pipelineUuid } from './pipelineMetadata';
 import './datasets-scheduler.css';
 import SchedulerClockMenu, {useScheduleIndex} from './SchedulerClockMenu';
 import CompactCatalogFilters from './CompactCatalogFilters';
 import './datasets-ownership-compact.css';
+import './datasets-inspector-mark.css';
 import './datasets-query-editor.css';
 import SqlQueryWorkbench from './SqlQueryWorkbench';
 import DatasetDetails from './DatasetDetails';
 
-type Connection = { connection_id: string; connection_name: string; database_name: string; is_active: boolean; connector_type?: string; connection_type?: string };
+type Connection = { connection_id: string; connection_name: string; database_name: string; is_active: boolean; connector_type?: string; connection_type?: string; provider?: "native"; effective_role?: string };
 type Source = { schema: string; name: string; type: string };
 type IngestJob = {dataset_id:string;run_id:string;status:string;created_at?:string|null;started_at?:string|null;finished_at?:string|null};
 type Mode = 'DIRECT' | 'STORED';
 const BASE = '/voice-api/api/studio/datasets';
+function nativeStoredRefreshActive(item: Dataset) {
+  return item.refresh_status === 'QUEUED' || item.refresh_status === 'RUNNING';
+}
 const DEV_QUERY_PROBE_CONNECTION = '4a8e1bd8-41fb-47ff-b1e9-310ca46a83b3';
 function csrf() { const item = document.cookie.split('; ').find(value => value.startsWith('core_csrf=')); return item ? decodeURIComponent(item.slice(10)) : ''; }
 function datasetErrorMessage(error: string) {
@@ -52,6 +60,46 @@ async function api(url: string, signal?: AbortSignal, body?: unknown) {
   }
   return result.data;
 }
+const supportsSavedDatasets = (row: Connection) => !['azure_sql','mysql','mariadb','redshift'].includes((row.connector_type || row.connection_type || '').toLowerCase());
+async function loadDatasetConnections(signal: AbortSignal): Promise<Connection[]> {
+  if (nativeProviderTrial) {
+    const rows:Connection[] = await api(nativeConnectionsBase, signal);
+    if (!Array.isArray(rows)) throw Error('DATASET_METADATA_UNAVAILABLE');
+    return rows.filter(row => supportsSavedDatasets(row) && row.is_active && (row.effective_role === 'OWNER' || row.effective_role === 'ADMIN'))
+      .map(row => ({ ...row, provider: 'native' }));
+  }
+  const [legacy, native] = await Promise.allSettled([
+    api('/voice-api/api/studio/connections', signal),
+    nativeConnectionsTrial ? api(nativeConnectionsBase, signal) : Promise.resolve([]),
+  ]);
+  for (const result of [legacy, native]) {
+    if (result.status === 'rejected' && /AUTH_REQUIRED|DATA_STUDIO_FORBIDDEN/.test(String(result.reason))) {
+      throw result.reason;
+    }
+  }
+  if (legacy.status === 'rejected' && (native.status === 'rejected' || !nativeConnectionsTrial)) {
+    throw legacy.reason;
+  }
+  const legacyRows = legacy.status === 'fulfilled' ? legacy.value : null;
+  const rows: Connection[] = Array.isArray(legacyRows) ? legacyRows : (Array.isArray(legacyRows?.data) ? legacyRows.data : []);
+  const active = new Map(rows.filter(row => row.is_active).map(row => [row.connection_id, row]));
+  if (native.status === 'fulfilled' && Array.isArray(native.value)) {
+    for (const row of native.value as Connection[]) {
+      if (supportsSavedDatasets(row) && row.is_active && (row.effective_role === 'OWNER' || row.effective_role === 'ADMIN')) {
+        active.set(row.connection_id, { ...row, provider: 'native' });
+      }
+    }
+  }
+  return [...active.values()];
+}
+
+function datasetSourcesUrl(connectionId: string, native: boolean, query: string, offset: number) {
+  const params = new URLSearchParams({q: query, offset: String(offset)});
+  if (!native) params.set('limit', '50');
+  const id = encodeURIComponent(connectionId);
+  return `${native ? `${nativeConnectionsBase}/${id}/sources` : `${BASE}/sources/${id}`}?${params}`;
+}
+
 // Use distinct icon silhouettes; colors inherit existing theme tokens with fallbacks.
 const kindAppearance: Record<DatasetKind, { color: string; background: string }> = {
   direct: { color: 'var(--studio-info, var(--color-info, #35b8e6))', background: 'color-mix(in srgb, var(--studio-info, var(--color-info, #35b8e6)) 12%, transparent)' },
@@ -104,6 +152,7 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
   const {items:schedules}=useScheduleIndex(scheduleRevision);
 
   const [selectedDataset, setSelectedDataset] = useState<Dataset | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
   const [detailTab, setDetailTab] = useState<'overview' | 'pdp' | null>(null);
   const [connection, setConnection] = useState('');
   const [queryProbeAvailable, setQueryProbeAvailable] = useState(false);
@@ -127,8 +176,12 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
   const [description, setDescription] = useState('');
   const [mode, setMode] = useState<Mode>('DIRECT');
   const typesenseSource = (connections.find(item => item.connection_id === connection)?.connector_type || connections.find(item => item.connection_id === connection)?.connection_type || '').toLowerCase() === 'typesense';
-  useEffect(() => { if (typesenseSource) { setMode('DIRECT'); setSourceKind('table'); } }, [typesenseSource]);
+  const nativeSource = connections.find(item => item.connection_id === connection)?.provider === 'native';
+  const nativeStoredAllowed = nativeSource && nativeStoredTrial && !typesenseSource;
+  useEffect(() => { if (typesenseSource || nativeSource) { setMode('DIRECT'); setSourceKind('table'); } }, [typesenseSource, nativeSource]);
   const [loading, setLoading] = useState(true);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  const initialCatalogLoading = loading && !catalogLoaded;
   const [sourceLoading, setSourceLoading] = useState(false);
   const [sourceError, setSourceError] = useState('');
   const [sourceAttempt, setSourceAttempt] = useState(0);
@@ -152,13 +205,13 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
   }, [connection, sqlScriptDevAvailable]);
   useEffect(() => {
     setQueryFeatureAvailable(false); setSourceKind('table'); setSqlPreview(null); setSqlKnownColumns([]); setSqlSourceColumns({}); sqlPreviewRevision.current++;
-    if (!creating || !connection) return;
+    if (!creating || !connection || nativeSource) return;
     const controller = new AbortController();
     api(`${BASE}/query-feature/status?connection_id=${encodeURIComponent(connection)}`, controller.signal)
       .then(result => { if (!controller.signal.aborted) setQueryFeatureAvailable(result?.available === true); })
       .catch(() => {});
     return () => controller.abort();
-  }, [creating, connection]);
+  }, [creating, connection, nativeSource]);
 
   useEffect(() => {
     if (!creating || sourceKind !== 'query' || !sqlScriptDevAvailable || !connection || !sourceSql.trim()) return;
@@ -186,14 +239,14 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
     setSqlScriptDevAvailable(false); setSqlScriptSaveAvailable(false); setSqlScriptDevStatus('');
     // The backend decides which connections have the DEV editor enabled.
     // Do not hard-code the original SQL Server connection in the UI.
-    if (!creating || !connection) return;
+    if (!creating || !connection || nativeSource) return;
     setSqlScriptDevStatus('loading');
     const controller = new AbortController();
     api(`${BASE}/query-script-dev/status?connection_id=${encodeURIComponent(connection)}`, controller.signal)
       .then(result => { if (!controller.signal.aborted) { setSqlScriptDevAvailable(result?.available === true); setSqlScriptSaveAvailable(result?.save_available === true); setSqlScriptDevStatus(result?.available === true ? 'available' : 'unavailable'); } })
       .catch(() => { if (!controller.signal.aborted) setSqlScriptDevStatus('unavailable'); });
     return () => controller.abort();
-  }, [creating, connection]);
+  }, [creating, connection, nativeSource]);
 
   async function previewSql() {
     if (!connection || !sourceSql.trim() || sqlPreviewBusy) return;
@@ -240,61 +293,81 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
         : `Uji akses baca gagal (${code}).` });
     } finally { setQueryProbeBusy(false); }
   }
-  const reload = useCallback(async (signal?: AbortSignal) => {
+  const catalogRequest = useRef<AbortController | null>(null);
+  const reload = useCallback(async () => {
+    catalogRequest.current?.abort();
+    const controller = new AbortController();
+    catalogRequest.current = controller;
     setLoading(true);
     try {
-      const [connectionRows, datasetRows] = await Promise.all([api('/voice-api/api/studio/connections', signal), loadDatasetCatalog(signal)]);
-      if (signal?.aborted) return;
-      const rows = Array.isArray(connectionRows) ? connectionRows : connectionRows?.data;
-      setConnections(Array.isArray(rows) ? rows.filter((row: Connection) => row.is_active) : []);
-      const activeConnections = Array.isArray(rows) ? rows : [];
-      const typesByConnection = new Map<string, string>(activeConnections.map((item: Connection) => [String(item.connection_id).toLowerCase(), item.connector_type || item.connection_type || '']));
-      setDatasets(datasetRows.items.map(item => ({ ...item, connector_type: item.connector_type || item.connection_type || typesByConnection.get(String(item.connection_id || '').toLowerCase()) || '' })));setCatalogNotices(datasetRows.notices);
-      setCatalogError('');setConnectionError('');
-    } finally { if (!signal?.aborted) setLoading(false); }
-  }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    Promise.allSettled([api('/voice-api/api/studio/connections', controller.signal), loadDatasetCatalog(controller.signal)]).then(([connectionsResult, datasetsResult]) => {
+      const [connectionsResult, datasetsResult] = await Promise.allSettled([
+        loadDatasetConnections(controller.signal),
+        showArchived ? loadArchivedNativeDatasets(controller.signal) : loadDatasetCatalog(controller.signal, true, { fallbackToSnapshot: true }),
+      ]);
       if (controller.signal.aborted) return;
-      if (connectionsResult.status === 'fulfilled') {
-        const connectionRows = connectionsResult.value;
-        const rows = Array.isArray(connectionRows) ? connectionRows : connectionRows?.data;
-        setConnections(Array.isArray(rows) ? rows.filter((row: Connection) => row.is_active) : []);
-      } else setConnectionError('Daftar koneksi tidak dapat dimuat. Periksa layanan Connections dan sesi login.');
+      const rows = connectionsResult.status === 'fulfilled' ? connectionsResult.value : [];
+      if (connectionsResult.status === 'fulfilled') setConnections(rows);
+      setConnectionError(connectionsResult.status === 'rejected'
+        ? 'Daftar koneksi tidak dapat dimuat. Periksa layanan Connections dan sesi login.' : '');
       if (datasetsResult.status === 'fulfilled') {
-        const connectionRows = connectionsResult.status === 'fulfilled' ? connectionsResult.value : [];
-        const availableConnections: Connection[] = Array.isArray(connectionRows) ? connectionRows : (Array.isArray(connectionRows?.data) ? connectionRows.data : []);
-        const typesByConnection = new Map<string, string>(availableConnections.map(item => [String(item.connection_id).toLowerCase(), item.connector_type || item.connection_type || '']));
-        setDatasets(datasetsResult.value.items.map(item => ({ ...item, connector_type: item.connector_type || item.connection_type || typesByConnection.get(String(item.connection_id || '').toLowerCase()) || '' })));setCatalogNotices(datasetsResult.value.notices);
-      } else setCatalogError('Katalog dataset belum dapat dimuat. Periksa backend, migrasi dataset, dan mode BEAM.');
-    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+        const typesByConnection = new Map(rows.map(item => [
+          String(item.connection_id).toLowerCase(), item.connector_type || item.connection_type || '',
+        ]));
+        setDatasets(datasetsResult.value.items.map(item => ({
+          ...item, connector_type: item.connector_type || item.connection_type ||
+            typesByConnection.get(String(item.connection_id || '').toLowerCase()) || '',
+        })));
+        setCatalogLoaded(true);
+        setCatalogNotices(datasetsResult.value.notices);
+        setCatalogError('');
+        return;
+      }
+      const code = datasetsResult.reason instanceof Error ? datasetsResult.reason.message : '';
+      if (/AUTH_REQUIRED|DATA_STUDIO_FORBIDDEN/.test(code)) {
+        setDatasets([]);
+        setSelectedDataset(null);
+        setDetailTab(null);
+        setCatalogNotices([]);
+        setCatalogError('Akses ke katalog dataset tidak tersedia. Periksa sesi login dan izin Data Studio.');
+      } else {
+        setCatalogError('Katalog dataset belum dapat diperbarui. Coba muat ulang.');
+      }
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }, [showArchived]);
+  useEffect(() => {
+    void reload();
+    return () => catalogRequest.current?.abort();
   }, [reload]);
   const completedRuns=[...ingestLive.jobs,...pipelineLive.jobs].filter(job=>!activeRun(job)).map(job=>job.run_id+':'+job.status).sort().join('|');
   const priorCompletedRuns=useRef<string|null>(null);
   useEffect(()=>{
     if(!ingestLive.checkedAt&&!pipelineLive.checkedAt)return;
-    if(priorCompletedRuns.current!==null&&priorCompletedRuns.current!==completedRuns)void reload().catch(()=>setCatalogError('Job selesai, tetapi katalog belum dapat diperbarui. Muat ulang katalog.'));
+    if(priorCompletedRuns.current!==null&&priorCompletedRuns.current!==completedRuns)void reload();
     priorCompletedRuns.current=completedRuns;
   },[completedRuns,ingestLive.checkedAt,pipelineLive.checkedAt,reload]);
+  const refreshingStored = datasets.some(item => isNativeStoredDataset(item) && nativeStoredRefreshActive(item));
+  useEffect(() => {
+    if (!refreshingStored || loading) return;
+    const timer = window.setTimeout(() => { void reload(); }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [refreshingStored, loading, reload]);
   useEffect(() => {
     const controller = new AbortController();
     if (!connection) return () => controller.abort();
     const timer = window.setTimeout(() => {
-      const params = new URLSearchParams({ q: sourceSearch, offset: '0', limit: '50' });
-      api(`${BASE}/sources/${encodeURIComponent(connection)}?${params}`, controller.signal).then(result => { setSources(Array.isArray(result?.items) ? result.items : []); setSourceHasMore(result?.has_more === true); }).catch(err => { if (!controller.signal.aborted) setSourceError(err instanceof Error ? err.message : 'DATASET_SOURCE_UNAVAILABLE'); }).finally(() => { if (!controller.signal.aborted) setSourceLoading(false); });
+      api(datasetSourcesUrl(connection, nativeSource, sourceSearch, 0), controller.signal).then(result => { setSources(Array.isArray(result?.items) ? result.items : []); setSourceHasMore(result?.has_more === true); }).catch(err => { if (!controller.signal.aborted) setSourceError(err instanceof Error ? err.message : 'DATASET_SOURCE_UNAVAILABLE'); }).finally(() => { if (!controller.signal.aborted) setSourceLoading(false); });
     }, 250);
     return () => { window.clearTimeout(timer); controller.abort(); moreController.current?.abort(); };
-  }, [connection, sourceAttempt, sourceSearch]);
+  }, [connection, nativeSource, sourceAttempt, sourceSearch]);
   async function loadMoreSources() {
     if (!connection || sourceLoading || !sourceHasMore) return;
     setSourceLoading(true);
     const controller = new AbortController();
     moreController.current = controller;
     try {
-      const params = new URLSearchParams({ q: sourceSearch, offset: String(sources.length), limit: '50' });
-      const result = await api(`${BASE}/sources/${encodeURIComponent(connection)}?${params}`, controller.signal);
+      const result = await api(datasetSourcesUrl(connection, nativeSource, sourceSearch, sources.length), controller.signal);
       if (controller.signal.aborted) return;
       setSources(previous => [...previous, ...(Array.isArray(result?.items) ? result.items : [])]);
       setSourceHasMore(result?.has_more === true);
@@ -303,13 +376,33 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
   }
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    const source = sources[Number(sourceIndex)];
+    const source = sourceIndex === '' ? undefined : sources[Number(sourceIndex)];
     if (!name.trim() || (sourceKind === 'table' && !source) || (sourceKind === 'query' && (!(queryFeatureAvailable || sqlScriptSaveAvailable) || !sourceSql.trim()))) return;
     setBusy(true); setError(''); setNotice('');
     try {
+      if (nativeSource) {
+        if (!source || sourceKind !== 'table' || (mode === 'STORED' && !nativeStoredAllowed)) throw new Error('DATASET_STORAGE_NOT_AVAILABLE');
+        const kind = mode === 'STORED' ? 'stored-datasets' : 'direct-datasets';
+        const created = await api(`${nativeConnectionsBase}/${encodeURIComponent(connection)}/${kind}`, undefined, {
+          dataset_name: name.trim(), description: description.trim(), source,
+        });
+        let message = 'Dataset Direct berhasil disimpan.';
+        if (mode === 'STORED') {
+          try {
+            await api(`${nativeStoredUrl(created.dataset_id)}/refresh`, undefined, { request_id: pipelineRequestId() });
+            message = 'Dataset tersimpan. Ingest masuk antrean.';
+          } catch {
+            message = 'Dataset tersimpan. Antrean ingest belum dapat dikonfirmasi. Gunakan Refresh data di Overview.';
+          }
+        }
+        await reload();
+        setName(''); setDescription(''); setSourceIndex(''); setCreating(false);
+        setNotice(message);
+        return;
+      }
       const created = sourceKind === 'query'
         ? await api(`${BASE}/${sqlScriptSaveAvailable ? 'query-script-dev' : 'query-feature'}`, undefined, {connection_id:connection, dataset_name:name.trim(), description:description.trim(), query:sourceSql})
-        : await api(BASE, undefined, { connection_id: connection, dataset_name: name.trim(), description: description.trim(), source_schema: source.schema, source_name: source.name, source_type: source.type, access_mode: mode });
+        : await api(BASE, undefined, { connection_id: connection, dataset_name: name.trim(), description: description.trim(), source_schema: source!.schema, source_name: source!.name, source_type: source!.type, access_mode: mode });
       if (sourceKind === 'query' || mode === 'STORED') {
         try { const accepted=await api(`${BASE}/${encodeURIComponent(created.dataset_id)}/ingest`, undefined, {});if(accepted?.run_id)trackStudioRun('ingest',{...accepted,dataset_id:created.dataset_id,status:accepted.status||'QUEUED'}); }
         catch { await reload(); setCreating(false); setNotice('Dataset tersimpan, tetapi ingest belum masuk antrean. Jalankan ulang dari katalog.'); return; }
@@ -319,6 +412,8 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
     finally { setBusy(false); }
   }
   function resolveScheduleTarget(item: Dataset): ScheduleTarget | null {
+    if (isNativePipelineOutput(item) || isDatasetSnapshot(item)) return null;
+    if (isNativeStoredDataset(item) && !nativeSchedulerTrial) return null;
     if(item.access_mode==='STORED') return {type:'STORED',id:item.dataset_id,name:item.dataset_name};
     // Multiple Parquet outputs may share a pipeline. Never schedule an output_version_id.
     if(item.access_mode==='PARQUET' && item.pipeline_id) return {type:'PIPELINE',id:item.pipeline_id,name:item.connection_name||item.dataset_name};
@@ -333,7 +428,27 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
     const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
     return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;
   }
+  async function refreshNativeStored(item: Dataset) {
+    if (busy || nativeStoredRefreshActive(item)) return;
+    setBusy(true);
+    try {
+      await api(`${nativeStoredUrl(item.dataset_id)}/refresh`, undefined, { request_id: pipelineRequestId() });
+      await reload();
+    } finally {
+      setBusy(false);
+    }
+  }
   async function runNow(item: Dataset) {
+    if (isNativeStoredDataset(item)) {
+      setError(''); setNotice('');
+      try {
+        await refreshNativeStored(item);
+        setNotice(`Refresh ${item.dataset_name} masuk antrean.`);
+      } catch (error) {
+        setError(error instanceof Error ? error.message : 'DATASET_REFRESH_UNAVAILABLE');
+      }
+      return;
+    }
     const target=resolveScheduleTarget(item);
     if(!target || busy || activeRun(datasetJob(item)))return;
     setBusy(true);setError('');setNotice('');
@@ -380,7 +495,24 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
     {id:'run',label:'Last run',value:runFilter,onChange:setRunFilter,options:[{value:'ever',label:'Pernah run'},{value:'never',label:'Never run'}]},
     {id:'created',label:'Created date',value:createdFilter,onChange:setCreatedFilter,options:[{value:'7d',label:'7 hari terakhir'},{value:'30d',label:'30 hari terakhir'}]},
   ];
-  if (detailTab && currentDataset) return <DatasetDetails key={currentDataset.dataset_id} dataset={currentDataset} initialTab={detailTab} onDirtyChange={onDirtyChange} onBack={() => { setDetailTab(null); onDirtyChange?.(false); }} onArchived={async () => { await reload(); setDetailTab(null); setSelectedDataset(null); setNotice('Dataset dihapus dari daftar. Data sumber tetap tersedia.'); }} onStorageDeleted={async () => { await reload(); setDetailTab(null); setSelectedDataset(null); setNotice('Storage Parquet target berhasil dihapus. Definisi dataset tetap tersedia.'); }}/>;
+  async function nativeDatasetChanged(datasetId: string, action: 'UPDATE' | 'ARCHIVE' | 'RESTORE') {
+    if (action !== 'UPDATE') {
+      setDatasets(items => items.filter(item => item.dataset_id !== datasetId));
+      setDetailTab(null);
+      setSelectedDataset(item => item?.dataset_id === datasetId ? null : item);
+      setNotice(action === 'ARCHIVE' ? 'Dataset dipindahkan ke arsip.' : 'Dataset dipulihkan ke katalog.');
+    }
+    await reload();
+  }
+  if (detailTab && currentDataset) return <DatasetDetails
+    key={currentDataset.dataset_id} dataset={currentDataset} initialTab={detailTab} onDirtyChange={onDirtyChange}
+    onBack={() => { setDetailTab(null); onDirtyChange?.(false); }}
+    onRefreshStored={isNativeStoredDataset(currentDataset) ? () => refreshNativeStored(currentDataset) : undefined}
+    refreshBusy={busy}
+    onNativeChanged={action => nativeDatasetChanged(currentDataset.dataset_id, action)}
+    onArchived={async () => { await reload(); setDetailTab(null); setSelectedDataset(null); setNotice('Dataset dihapus dari daftar. Data sumber tetap tersedia.'); }}
+    onStorageDeleted={async () => { await reload(); setDetailTab(null); setSelectedDataset(null); setNotice('Storage Parquet target berhasil dihapus. Definisi dataset tetap tersedia.'); }}
+  />;
   return <section className={`datasets-page${creating ? ' datasets-page-create' : ' datasets-page-catalog'}`} aria-labelledby="datasets-title">
     {creating && <UniverseHeader className="datasets-catalog-heading datasets-create-header datasets-create-command-heading">
       <div className="datasets-catalog-identity"><h1 id="datasets-title">Datasets <span className="datasets-count">CREATE</span></h1><span className="datasets-catalog-hint">Katalog sumber data / Dataset baru</span></div>
@@ -393,27 +525,39 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
     {notice && <p className="datasets-message" role="status">{notice}</p>}
     {!creating ? <div className="datasets-catalog">
       <UniverseToolbar className="datasets-catalog-heading datasets-catalog-heading-compact">
-        <div className="datasets-catalog-identity"><h1 id="datasets-title">Datasets <span className="datasets-count">{loading ? '—' : datasets.length}</span></h1></div>
+        <div className="datasets-catalog-identity"><h1 id="datasets-title">{showArchived ? 'Arsip dataset' : 'Datasets'} <span className="datasets-count">{initialCatalogLoading ? '—' : datasets.length}</span></h1></div>
 
         <div className="datasets-catalog-actions">
           <button type="button" className="universe-refresh-icon datasets-action datasets-catalog-refresh" disabled={loading || busy} onClick={() => { setError(''); void reload().catch(err => setError(err instanceof Error ? err.message : 'DATASET_METADATA_UNAVAILABLE')); }} aria-label="Muat ulang" data-tooltip="Muat ulang">↻</button>
-          <button type="button" className="datasets-action datasets-catalog-create" onClick={() => { setCreating(true); setSelectedDataset(null); setError(''); setNotice(''); }}>+ <span>Dataset baru</span></button>
+          {nativeConnectionsTrial && <button type="button" className="datasets-action" aria-pressed={showArchived} onClick={() => {
+            catalogRequest.current?.abort();
+            setDatasets([]); setSelectedDataset(null); setCatalogError(''); setCatalogNotices([]); setError(''); setNotice('');
+            setQuery(''); setTypeFilter(''); setConnectionFilter(''); setOwnerFilter(''); setRowsFilter(''); setRunFilter(''); setCreatedFilter('');
+            setCatalogLoaded(false); setLoading(true); setShowArchived(value => !value);
+          }}>{showArchived ? '← Katalog dataset' : 'Arsip'}</button>}
+          {!showArchived && <button type="button" className="datasets-action datasets-catalog-create" onClick={() => { setCreating(true); setSelectedDataset(null); setError(''); setNotice(''); }}>+ <span>Dataset baru</span></button>}
         </div>
       </UniverseToolbar>
       <CompactCatalogFilters query={query} onQuery={setQuery} placeholder="Cari dataset, koneksi, atau tabel…" filters={filterOptions}/>
-      {loading ? <div className="studio-loading" role="status" aria-live="polite"><span className="studio-loading-spinner" aria-hidden="true" /><strong>Memuat dataset…</strong><span>Mengambil katalog dataset dan daftar koneksi.</span></div> : catalogError ? <div className="datasets-empty" role="alert">{catalogError}</div> : !datasets.length ? <div className="datasets-empty"><strong>Belum ada dataset</strong><p>Buat dataset pertama dari koneksi yang sudah tersedia.</p><button type="button" className="datasets-action" onClick={() => setCreating(true)}>+ Create dataset</button></div> : !filtered.length ? <div className="datasets-empty">Tidak ada dataset yang cocok dengan pencarian.</div> : <div className="datasets-catalog-grid"><ul className="datasets-catalog-list">{filtered.map(item => {
+      {catalogError && <p className="datasets-message" role="alert">{catalogError}{datasets.length > 0 && ' Daftar terakhir masih ditampilkan.'}</p>}
+      {initialCatalogLoading ? <div className="studio-loading" role="status" aria-live="polite"><span className="studio-loading-spinner" aria-hidden="true" /><strong>Memuat dataset…</strong><span>Mengambil katalog dataset dan daftar koneksi.</span></div> : catalogError && !datasets.length ? null : !datasets.length && showArchived ? <div className="datasets-empty">Arsip dataset kosong.</div> : !datasets.length ? <div className="datasets-empty"><strong>Belum ada dataset</strong><p>Buat dataset pertama dari koneksi yang sudah tersedia.</p><button type="button" className="datasets-action" onClick={() => setCreating(true)}>+ Create dataset</button></div> : !filtered.length ? <div className="datasets-empty">Tidak ada dataset yang cocok dengan pencarian.</div> : <div className="datasets-catalog-grid"><ul className="datasets-catalog-list">{filtered.map(item => {
         const action=resolveScheduleTarget(item);
+        const nativeStored = isNativeStoredDataset(item);
         return <li key={item.dataset_id} className="datasets-row-shell">
           <button type="button" className={`datasets-catalog-row${selectedDataset?.dataset_id === item.dataset_id ? ' is-selected' : ''}`} onClick={() => setSelectedDataset(item)} onDoubleClick={() => { setSelectedDataset(item); setDetailTab('overview'); }} aria-pressed={selectedDataset?.dataset_id === item.dataset_id}>
             <DatasetKindMark dataset={item}/>
-            <span className="datasets-catalog-name"><strong>{item.dataset_name}</strong><small>{datasetSource(item)}</small></span>
+            <span className="datasets-catalog-name"><strong>{item.dataset_name}</strong><small>{datasetSource(item)}{isDatasetSnapshot(item) ? ' · Snapshot' : ''}</small></span>
             <span className="ca-catalog-metadata"><small>Rows</small><strong>{catalogRowCount(item)}</strong></span>
             <span className="ca-catalog-metadata"><small>Dibuat pada</small><strong>{item.created_at ? new Date(item.created_at).toLocaleDateString('id-ID') : '—'}</strong></span>
             <DatasetKindBadge dataset={item}/>
           </button>
-          <div className="studio-ownership-dataset">{item.access_mode === 'PARQUET' ? (item.pipeline_id ? <OwnershipGrid objectType="PIPELINE" objectId={item.pipeline_id}/> : <span title="Pipeline ID belum tersedia">—</span>) : <OwnershipGrid objectType="DATASET" objectId={item.dataset_id} fallbackOwner={item.owner_name}/>}</div><div className="datasets-row-actions">{action && <SchedulerClockMenu target={action} schedule={schedules.find(s=>s.target_type===action.type&&s.target_id.toLowerCase()===action.id.toLowerCase())} lastRun={item.access_mode==='STORED'?(()=>{const job=lastIngestByDataset.get(item.dataset_id.toLowerCase());return job?(job.started_at||job.finished_at||job.created_at||null):(item.run_id?'completed':null);})():(item.run_id?'completed':null)} disabled={busy} runDisabled={activeRun(datasetJob(item))} statusUnavailable={!!(action.type==='PIPELINE'?pipelineLive.error:ingestLive.error)} onRun={()=>runNow(item)} onSchedule={()=>setScheduleTarget(action)} onDetails={()=>onSchedulerDetails?.(action)} onChange={()=>setScheduleRevision(v=>v+1)}/>}</div>
+          <div className="studio-ownership-dataset">{(isNativeDataset(item) || isNativeStoredDataset(item)) && !showArchived ? <NativeObjectSharing key={item.dataset_id} kind="DATASET" id={item.dataset_id} compact fallbackOwner={item.owner_name} metadataOnly={isNativeStoredDataset(item)}/> : isNativePipelineOutput(item) && item.owner_name && !showArchived ? <span className="ownership-stack" title={`Inherited pipeline owner: ${item.owner_name}. Output sharing not available yet.`}><Avatar id={item.pipeline_id || item.dataset_id} name={item.owner_name}/></span> : isNativePipelineOutput(item) || isNativeStoredDataset(item) || isDatasetSnapshot(item) || showArchived ? <span className="native-access-unavailable" title="Ownership / sharing management unavailable for this dataset type">{item.owner_name ? item.owner_name.split(/\s+/).filter(Boolean).slice(0,2).map(v=>v[0].toUpperCase()).join('') : '—'}</span> : item.access_mode === 'PARQUET' ? (item.pipeline_id ? <OwnershipGrid objectType="PIPELINE" objectId={item.pipeline_id}/> : <span title="Pipeline ID belum tersedia">—</span>) : !isNativeDataset(item) && !isNativeStoredDataset(item) && !isDatasetSnapshot(item) && <OwnershipGrid objectType="DATASET" objectId={item.dataset_id} fallbackOwner={item.owner_name}/>}</div><div className="datasets-row-actions">{action && <SchedulerClockMenu target={action} schedule={schedules.find(s=>s.target_type===action.type&&s.target_id.toLowerCase()===action.id.toLowerCase()&&(!nativeStored || s.provider==='native'))} lastRun={nativeStored ? item.last_ingested_at : item.access_mode==='STORED'?(()=>{const job=lastIngestByDataset.get(item.dataset_id.toLowerCase());return job?(job.started_at||job.finished_at||job.created_at||null):(item.run_id?'completed':null);})():(item.run_id?'completed':null)} disabled={busy} runDisabled={nativeStored ? nativeStoredRefreshActive(item) : activeRun(datasetJob(item))} statusUnavailable={!nativeStored && !!(action.type==='PIPELINE'?pipelineLive.error:ingestLive.error)} onRun={()=>runNow(item)} onSchedule={()=>setScheduleTarget(action)} onDetails={()=>onSchedulerDetails?.(action)} onChange={()=>setScheduleRevision(v=>v+1)}/>}</div>
         </li>;
-      })}</ul><UniverseInspector className="datasets-detail">{currentDataset ? <><div className="ca-dataset-detail-header"><div className="ca-dataset-detail-actions"><span className="datasets-eyebrow">DATASET DETAILS</span><button type="button" className="datasets-action datasets-open-explorer" onClick={() => setDetailTab('overview')}>Buka dataset</button><button type="button" className="datasets-action" disabled={!resolveScheduleTarget(currentDataset)} title={!resolveScheduleTarget(currentDataset) ? 'Schedule tersedia untuk dataset STORED atau pipeline.' : undefined} onClick={()=>{const t=resolveScheduleTarget(currentDataset);if(t)onSchedulerDetails?.(t);}}>◷ Schedule</button></div></div><div className="ca-dataset-detail-body"><div className="deck-inspector-kicker">DATA INTELLIGENCE / INSPECTOR</div><div className="deck-inspector-title"><span className="deck-inspector-symbol" aria-hidden="true">◈</span><div><h2>{currentDataset.dataset_name}</h2><small>{currentDataset.connection_name || 'Data Studio'} · {DATASET_KIND_INFO[datasetKind(currentDataset)].label}</small></div></div><div className="deck-metrics"><div className="deck-metric"><span>ROWS</span><strong>{catalogRowCount(currentDataset)}</strong></div><div className="deck-metric"><span>DATA MODE</span><strong className="deck-status">{currentDataset.access_mode === 'PARQUET' ? 'ETL OUTPUT' : currentDataset.access_mode}</strong></div><div className="deck-metric"><span>STORAGE STATUS</span><strong className="deck-status">{currentDataset.storage_status || '—'}</strong></div><div className="deck-metric"><span>CONNECTION</span><strong style={{fontSize: '13px'}}>{currentDataset.connection_name || '—'}</strong></div></div><div className="deck-inspector-section">TECHNICAL DETAILS</div><dl><dt>{currentDataset.access_mode==='PARQUET' ? 'Pipeline':'Connection'}</dt><dd>{currentDataset.connection_name}</dd><dt>Source</dt><dd>{isQueryDataset(currentDataset) ? 'SQL Query' : currentDataset.access_mode==='PARQUET' ? currentDataset.source_name:`${currentDataset.source_schema}.${currentDataset.source_name}`}</dd><dt>Jenis dataset</dt><dd>{DATASET_KIND_INFO[datasetKind(currentDataset)].label} · {DATASET_KIND_INFO[datasetKind(currentDataset)].detail}</dd><dt>Access mode</dt><dd>{currentDataset.access_mode === 'DIRECT' ? 'Direct access' : currentDataset.access_mode}</dd><dt>Status</dt><dd>{currentDataset.storage_status}</dd>{currentDataset.access_mode === 'STORED' && currentDataset.refresh_status && <><dt>Refresh terakhir</dt><dd>{currentDataset.refresh_status}</dd></>}<dt>Owner</dt><dd>{currentDataset.owner_name || 'Belum tersedia'}</dd><dt>Cards</dt><dd>Belum tersedia</dd><dt>Tags</dt><dd>Belum tersedia</dd>{currentDataset.run_id && <><dt>Run ID</dt><dd className="ca-id">{currentDataset.run_id}</dd></>}{datasetKind(currentDataset) !== 'direct' && catalogRowCount(currentDataset) !== '—' && <><dt>Jumlah baris</dt><dd>{catalogRowCount(currentDataset)}</dd></>}</dl></div></> : <div className="deck-empty"><span className="deck-empty-symbol" aria-hidden="true">◎</span><span className="deck-inspector-kicker">DATA INTELLIGENCE</span><h2>Explore your data</h2><p>Pilih dataset di sebelah kiri untuk melihat metrik, koneksi, status, dan tindakan yang tersedia.</p></div>}</UniverseInspector></div>}
+      })}</ul><UniverseInspector className="datasets-detail">{currentDataset ? <><div className="ca-dataset-detail-header"><div className="ca-dataset-detail-actions"><span className="datasets-eyebrow">DATASET DETAILS</span><button type="button" className="datasets-action datasets-open-explorer" onClick={() => setDetailTab('overview')}>Buka dataset</button><button type="button" className="datasets-action" disabled={!resolveScheduleTarget(currentDataset)} title={!resolveScheduleTarget(currentDataset) ? 'Schedule tersedia untuk dataset STORED atau pipeline.' : undefined} onClick={()=>{const t=resolveScheduleTarget(currentDataset);if(t)onSchedulerDetails?.(t);}}>◷ Schedule</button>{currentDataset.effective_role === 'OWNER' &&
+      (isNativeDataset(currentDataset) || isNativeStoredDataset(currentDataset) || isNativePipelineOutput(currentDataset)) &&
+      <NativeDatasetArchiveButton key={currentDataset.dataset_id} datasetId={currentDataset.dataset_id}
+        name={currentDataset.dataset_name} archived={Boolean(currentDataset.archived)} pipelineOutput={isNativePipelineOutput(currentDataset)}
+        onChanged={action => nativeDatasetChanged(currentDataset.dataset_id, action)}/>}</div></div><div className="ca-dataset-detail-body"><div className="deck-inspector-kicker">DATA INTELLIGENCE / INSPECTOR</div><div className="deck-inspector-title dataset-inspector-with-mark"><div className="dataset-inspector-name"><h2>{currentDataset.dataset_name}</h2><small>{currentDataset.connection_name || 'Data Studio'} · {DATASET_KIND_INFO[datasetKind(currentDataset)].label}</small></div><div className="dataset-inspector-mark" aria-hidden="true"><DatasetKindMark dataset={currentDataset}/></div></div><div className="deck-metrics"><div className="deck-metric"><span>ROWS</span><strong>{catalogRowCount(currentDataset)}</strong></div><div className="deck-metric"><span>DATA MODE</span><strong className="deck-status">{currentDataset.access_mode === 'PARQUET' ? 'ETL OUTPUT' : currentDataset.access_mode}</strong></div><div className="deck-metric"><span>STORAGE STATUS</span><strong className="deck-status">{currentDataset.storage_status || '—'}</strong></div><div className="deck-metric"><span>CONNECTION</span><strong style={{fontSize: '13px'}}>{currentDataset.connection_name || '—'}</strong></div></div><div className="deck-inspector-section">TECHNICAL DETAILS</div><dl><dt>{currentDataset.access_mode==='PARQUET' ? 'Pipeline':'Connection'}</dt><dd>{currentDataset.connection_name}</dd><dt>Source</dt><dd>{isQueryDataset(currentDataset) ? 'SQL Query' : currentDataset.access_mode==='PARQUET' ? currentDataset.source_name:`${currentDataset.source_schema}.${currentDataset.source_name}`}</dd><dt>Jenis dataset</dt><dd>{DATASET_KIND_INFO[datasetKind(currentDataset)].label} · {DATASET_KIND_INFO[datasetKind(currentDataset)].detail}</dd><dt>Access mode</dt><dd>{currentDataset.access_mode === 'DIRECT' ? 'Direct access' : currentDataset.access_mode}</dd><dt>Status</dt><dd>{currentDataset.storage_status}</dd>{currentDataset.access_mode === 'STORED' && currentDataset.refresh_status && <><dt>Refresh terakhir</dt><dd>{currentDataset.refresh_status}</dd></>}<dt>Owner</dt><dd>{currentDataset.owner_name || 'Belum tersedia'}</dd><dt>Cards</dt><dd>Belum tersedia</dd><dt>Tags</dt><dd>Belum tersedia</dd>{currentDataset.run_id && <><dt>Run ID</dt><dd className="ca-id">{currentDataset.run_id}</dd></>}{datasetKind(currentDataset) !== 'direct' && catalogRowCount(currentDataset) !== '—' && <><dt>Jumlah baris</dt><dd>{catalogRowCount(currentDataset)}</dd></>}</dl></div></> : <div className="deck-empty"><span className="deck-empty-symbol" aria-hidden="true">◎</span><span className="deck-inspector-kicker">DATA INTELLIGENCE</span><h2>Explore your data</h2><p>Pilih dataset di sebelah kiri untuk melihat metrik, koneksi, status, dan tindakan yang tersedia.</p></div>}</UniverseInspector></div>}
     </div> : <form onSubmit={save} className="datasets-layout datasets-create-layout">
       <div className="datasets-main datasets-create-main">
         <section className="datasets-create-step datasets-create-step-source" aria-labelledby="ds52-source">
@@ -422,7 +566,7 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
             <SearchPicker label="Connection" placeholder={loading ? 'Memuat koneksi…' : 'Cari koneksi aktif'} value={connection} options={connections.map(item => ({ value: item.connection_id, label: `${item.connection_name} · ${item.database_name}` }))} onSelect={value => { setConnection(value); setSourceLoading(Boolean(value)); setSources([]); setSourceIndex(''); setSourceSearch(''); setSourceHasMore(false); setSourceError(''); setError(''); }} disabled={loading} />
             {sourceKind === 'table' && <SearchPicker key={connection} label={typesenseSource ? 'Collection' : 'Tabel atau view'} placeholder={!connection ? 'Pilih koneksi terlebih dahulu' : typesenseSource ? 'Cari collection Typesense' : 'Cari schema, tabel, atau view'} value={sourceIndex} options={sources.map((item, index) => ({ value: String(index), label: typesenseSource ? item.name : `${item.schema}.${item.name}`, detail: typesenseSource ? 'Collection' : item.type === 'VIEW' ? 'View' : 'Table' }))} onSelect={setSourceIndex} onSearch={value => { if (value !== sourceSearch) { setSourceSearch(value); setSources([]); setSourceHasMore(false); setSourceError(''); setSourceLoading(true); } }} disabled={!connection || !!sourceError} loading={sourceLoading} hasMore={sourceHasMore} onMore={() => void loadMoreSources()} />}
           </div>
-          {(queryFeatureAvailable || sqlScriptDevAvailable) && <div className="datasets-query-editor">
+          {!nativeSource && (queryFeatureAvailable || sqlScriptDevAvailable) && <div className="datasets-query-editor">
             <div className="datasets-query-choice" role="group" aria-label="Jenis sumber">
               <button type="button" aria-pressed={sourceKind === 'table'} onClick={() => setSourceKind('table')}>Tabel / View</button>
               <button type="button" aria-pressed={sourceKind === 'query'} onClick={() => {setSourceKind('query');setMode('STORED');}}>SQL Query</button>
@@ -430,7 +574,7 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
             {sourceKind === 'query' && <SqlQueryWorkbench value={sourceSql} onChange={value => {sqlPreviewRevision.current++; setSourceSql(value); setSqlPreview(null); setError('');}} onRun={() => void previewSql()} busy={sqlPreviewBusy} preview={sqlPreview} knownColumns={sqlKnownColumns} sourceColumns={sqlSourceColumns} sources={sources} searchColumns={searchSqlColumns} connectionType={connections.find(item => item.connection_id.toLowerCase() === connection.toLowerCase())?.connector_type || connections.find(item => item.connection_id.toLowerCase() === connection.toLowerCase())?.connection_type || (connection.toLowerCase() === DEV_QUERY_PROBE_CONNECTION ? 'sqlserver' : '')} error={error ? datasetErrorMessage(error) : ''} usesConnectionCredentials={!queryFeatureAvailable && sqlScriptDevAvailable} saveAvailable={sqlScriptSaveAvailable}/>}
           </div>}
           {typesenseSource && <p className="datasets-message" role="status">Baca collection melalui Direct access. Maksimal 10.000 dokumen atau respons 4 MiB per pembacaan; field scalar ditampilkan hingga 30 kolom.</p>}
-          {!typesenseSource && sqlScriptDevStatus === 'unavailable' && !queryFeatureAvailable && <p className="datasets-message" role="status">Editor SQL Query DEV belum aktif untuk koneksi ini atau akses edit tidak tersedia.</p>}
+          {!nativeSource && !typesenseSource && sqlScriptDevStatus === 'unavailable' && !queryFeatureAvailable && <p className="datasets-message" role="status">Editor SQL Query DEV belum aktif untuk koneksi ini atau akses edit tidak tersedia.</p>}
           {import.meta.env.DEV && !sqlScriptDevAvailable && connection.toLowerCase() === DEV_QUERY_PROBE_CONNECTION && queryProbeStatus && <div className="datasets-query-dev-probe">
             {queryProbeAvailable ? <>
               <button type="button" className="datasets-action" disabled={queryProbeBusy} onClick={() => void runQueryProbe()}>{queryProbeBusy ? 'Menguji akses baca…' : 'Uji akses BI dengan query tetap (DEV)'}</button>
@@ -455,7 +599,7 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
           <div className="datasets-create-step-header"><span className="datasets-create-step-number">03</span><div><h2 id="ds52-mode">Access mode</h2><p>Pilih cara CoreAnalytics membaca data.</p></div></div>
           <div className={`datasets-modes${sourceKind === 'query' ? ' datasets-modes--single' : ''}`} role="radiogroup" aria-label="Mode akses dataset">
           {sourceKind !== 'query' && <label className={`datasets-mode ${mode === 'DIRECT' ? 'is-selected' : ''}`}><input type="radio" name="dataset-mode" checked={mode === 'DIRECT'} onChange={() => setMode('DIRECT')} /><span className="datasets-mode-icon" aria-hidden="true">↗</span><span><strong>Direct access</strong><small>Mengakses sumber saat data dibutuhkan.</small></span></label>}
-          {!typesenseSource && <label className={`datasets-mode ${mode === 'STORED' ? 'is-selected' : ''}`}><input type="radio" name="dataset-mode" checked={mode === 'STORED'} onChange={() => setMode('STORED')} /><span className="datasets-mode-icon" aria-hidden="true">◈</span><span><strong>Store in CoreAnalytics</strong><small>{sourceKind === 'query' ? 'Simpan hasil query sebagai Parquet melalui worker.' : 'Salin seluruh tabel/view ke Parquet melalui worker.'}</small></span></label>}
+          {!typesenseSource && (!nativeSource || nativeStoredAllowed) && <label className={`datasets-mode ${mode === 'STORED' ? 'is-selected' : ''}`}><input type="radio" name="dataset-mode" checked={mode === 'STORED'} onChange={() => setMode('STORED')} /><span className="datasets-mode-icon" aria-hidden="true">◈</span><span><strong>Store in CoreAnalytics</strong><small>{sourceKind === 'query' ? 'Simpan hasil query sebagai Parquet melalui worker.' : 'Salin seluruh tabel/view ke Parquet melalui worker.'}</small></span></label>}
         </div>
         </section>
       </div>

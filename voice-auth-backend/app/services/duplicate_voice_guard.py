@@ -53,8 +53,10 @@ def find_duplicate_voice(
     enrolling_user_id: str,
     candidate_centroid: np.ndarray,
     sample_embeddings: list[np.ndarray],
+    profiles: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
-    profiles = _rows(core_api.get_active_voice_profiles())
+    if profiles is None:
+        profiles = _rows(core_api.get_active_voice_profiles())
     best_conflict: dict[str, Any] | None = None
 
     for profile in profiles:
@@ -64,14 +66,15 @@ def find_duplicate_voice(
         if existing_user_id.lower() == str(enrolling_user_id).lower():
             continue
 
-        encoded = profile.get("centroid_embedding_base64")
-        if not encoded:
-            continue
-
-        try:
-            existing_centroid = _decode_embedding(encoded)
-        except Exception:
-            continue
+        existing_centroid = profile.get("vector")
+        if existing_centroid is None:
+            encoded = profile.get("centroid_embedding_base64")
+            if not encoded:
+                continue
+            try:
+                existing_centroid = _decode_embedding(encoded)
+            except Exception:
+                continue
 
         centroid_similarity = speaker_engine.cosine_similarity(
             candidate_centroid,
@@ -128,11 +131,13 @@ def ensure_voice_is_unique(
     enrolling_user_id: str,
     candidate_centroid: np.ndarray,
     sample_embeddings: list[np.ndarray],
+    profiles: list[dict[str, Any]] | None = None,
 ) -> None:
     conflict = find_duplicate_voice(
         enrolling_user_id=enrolling_user_id,
         candidate_centroid=candidate_centroid,
         sample_embeddings=sample_embeddings,
+        profiles=profiles,
     )
 
     if conflict:

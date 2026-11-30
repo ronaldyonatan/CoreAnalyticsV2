@@ -15,8 +15,8 @@ async function request(url: string, body?: Record<string, string>, signal?: Abor
 }
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(s => s[0]?.toUpperCase()).join('') || '?';
 const badgeColor = (id: string) => { let value = 0; for (const ch of id) value = (value * 33 + ch.charCodeAt(0)) >>> 0; return `hsl(${value % 360} 48% 37%)`; };
-function Avatar({ name, id }: { name: string; id: string }) { return <span className="ownership-avatar" style={{ backgroundColor: badgeColor(id) }} title={name} aria-label={name}>{initials(name)}</span>; }
-function ShareIcon() {
+export function Avatar({ name, id }: { name: string; id: string }) { return <span className="ownership-avatar" style={{ backgroundColor: badgeColor(id) }} title={name} aria-label={name}>{initials(name)}</span>; }
+export function ShareIcon() {
   return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M20 8v6m-3-3h6"/></svg>;
 }
 /** Ownership metadata is fetched server-side; all mutations are authenticated and rechecked by BEAM/SQL. */

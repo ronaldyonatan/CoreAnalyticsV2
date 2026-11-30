@@ -1,0 +1,21 @@
+# Build overlay for docker-compose.native.yml. Activate the build profile.
+services:
+  voice-auth-base:
+    profiles: [build]
+    image: ${CORE_VOICE_AUTH_BASE_IMAGE:-coreanalytics-voice-auth:native-base}
+    platform: ${CORE_PLATFORM:-linux/amd64}
+    build: ./voice-auth-backend
+    command: ["true"]
+  studio-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.studio-worker
+      additional_contexts:
+        backend_image: service:voice-auth-base
+  voice-dashboard:
+    build:
+      context: ./voice-dashboard
+      args:
+        STUDIO_PROVIDER: postgres
+  parquet-reader:
+    build: ./data-studio-worker/reader

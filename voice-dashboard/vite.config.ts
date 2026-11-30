@@ -20,7 +20,8 @@ export default defineConfig({
   server: {
     proxy: {
       '/voice-api': {
-        target: 'http://127.0.0.1:5001',
+        //target: 'http://127.0.0.1:5001',
+        target: process.env.CORE_DEV_API_TARGET || 'http://127.0.0.1:5001',
         // Preserve the browser Host (including port) so same-origin CSRF
         // validation sees the same origin through the development proxy.
         changeOrigin: false,

@@ -25,16 +25,33 @@ class ChartQueryError(ValueError):
         self.http_status = status
 
 
-def parse_chart_spec(value):
+def parse_chart_spec(value, *, allow_stored=False):
     if not isinstance(value, dict) or set(value) - {
         'dataset_id','dataset_kind','dimension','measure','series','aggregation',
-        'filters','sort','limit','chart_type','properties'
+        'filters','sort','limit','chart_type','properties','custom_columns'
     } or not {'dataset_id','dataset_kind','dimension','aggregation','chart_type'} <= set(value):
         raise ChartQueryError('CHART_QUERY_INVALID')
     for field in ('dataset_id','dataset_kind','dimension','aggregation','chart_type'):
         if not isinstance(value[field],str):
             raise ChartQueryError('CHART_QUERY_INVALID')
-    if value['dataset_kind'] not in ('DIRECT','PARQUET') or value['aggregation'] not in AGGREGATIONS or value['chart_type'] not in CHART_TYPES:
+    dataset_kinds = ('DIRECT', 'PARQUET', 'STORED') if allow_stored else ('DIRECT', 'PARQUET')
+    custom = value.get('custom_columns', [])
+    if not isinstance(custom, list) or len(custom) > 8 or (
+        custom and (not allow_stored or value['dataset_kind'] not in ('PARQUET', 'STORED'))
+    ):
+        raise ChartQueryError('CHART_CUSTOM_SQL_UNSUPPORTED')
+    names = set()
+    for column in custom:
+        if not isinstance(column, dict) or set(column) != {'name', 'sql', 'type'}:
+            raise ChartQueryError('CHART_CUSTOM_SQL_INVALID')
+        name, sql = column['name'], column['sql']
+        if (not isinstance(name, str) or not 1 <= len(name) <= 64 or name != name.strip()
+                or any(ord(character) < 32 for character in name) or name.casefold() in names
+                or not isinstance(sql, str) or not 1 <= len(sql.strip()) <= 1500 or len(sql) > 1500
+                or column['type'] not in ('text', 'number')):
+            raise ChartQueryError('CHART_CUSTOM_SQL_INVALID')
+        names.add(name.casefold())
+    if value['dataset_kind'] not in dataset_kinds or value['aggregation'] not in AGGREGATIONS or value['chart_type'] not in CHART_TYPES:
         raise ChartQueryError('CHART_QUERY_INVALID')
     if any(not isinstance(value.get(field,''),str) or len(value.get(field,''))>128 for field in ('dimension','measure','series')):
         raise ChartQueryError('CHART_QUERY_INVALID')
@@ -74,11 +91,11 @@ def parse_chart_spec(value):
         clean.append(f)
     properties=value.get('properties')
     if properties is not None:
-        allowed={'showXAxis','showYAxis','showGrid','showLegend','showTooltip','showDataLabels','showTitle','xAxisLabel','yAxisLabel','legendPosition','numberFormat','currencySymbol','decimals','divideBy','negativeParentheses','fontSize','chartHeight','noDataMessage','colorDirection','gaugeTarget','fullscreen3d','orientation','trendStyle','trendMarkers','varianceMode','comboLineSeries','slopeStart','slopeEnd'}
+        allowed={'showXAxis','showYAxis','showGrid','showLegend','showTooltip','showDataLabels','showTitle','xAxisLabel','yAxisLabel','legendPosition','numberFormat','tableTextAlign','currencySymbol','decimals','divideBy','negativeParentheses','fontSize','chartHeight','noDataMessage','colorDirection','gaugeTarget','fullscreen3d','orientation','trendStyle','trendMarkers','varianceMode','comboLineSeries','slopeStart','slopeEnd'}
         if not isinstance(properties,dict) or len(properties)>len(allowed) or set(properties)-allowed:
             raise ChartQueryError('CHART_PROPERTIES_INVALID')
         enums={'orientation':{'vertical','horizontal'},'trendStyle':{'linear','smooth','step'},
-               'varianceMode':{'absolute','percent'}}
+               'varianceMode':{'absolute','percent'},'tableTextAlign':{'left','center','right'}}
         for key,val in properties.items():
             if key.startswith('show') or key in ('negativeParentheses','fullscreen3d','trendMarkers'):
                 valid=type(val) is bool

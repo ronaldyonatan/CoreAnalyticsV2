@@ -11,6 +11,7 @@ from flask import (
 )
 
 from app.services.auth_service import get_user_access_profile
+from app.services.identity_provider import beam_voice_allowed, pg_voice_enabled
 from app.services.session_security import issue_session
 from app.services.session_security import current_session, valid_csrf
 from app.services.identification_service import (
@@ -25,9 +26,25 @@ voice_auth_bp = Blueprint(
 )
 
 
+@voice_auth_bp.before_request
+def _prevent_cross_provider_voice():
+    # BEAM voice identity is never authoritative in PostgreSQL password preview.
+    try:
+        if request.endpoint in ('voice_auth.identify_voice', 'voice_auth.verify_archive_voice') and pg_voice_enabled():
+            return None
+        if not beam_voice_allowed():
+            return jsonify(success=False, code='PG_VOICE_NOT_MIGRATED'), 503
+    except RuntimeError:
+        return jsonify(success=False, code='IDENTITY_CONFIG_ERROR'), 503
+    return None
+
+
 @voice_auth_bp.route('/verify-archive', methods=['POST'])
 def verify_archive_voice():
     """Recheck the speaker against the current session without issuing a session."""
+    if pg_voice_enabled():
+        from app.services.native_voice_trial import native_identify
+        return native_identify(archive=True)
     session = current_session()
     if not session or not session.get('user_id'):
         return jsonify(success=False, code='AUTH_REQUIRED'), 401
@@ -78,6 +95,9 @@ def verify_archive_voice():
     methods=["POST"],
 )
 def identify_voice():
+    if pg_voice_enabled():
+        from app.services.native_voice_trial import native_identify
+        return native_identify()
     audio_file = request.files.get(
         "audio"
     )

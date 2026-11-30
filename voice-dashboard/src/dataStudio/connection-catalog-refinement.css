@@ -1,0 +1,12 @@
+/* Scoped catalog refinement; preserves existing theme variables and interaction. */
+.connection-catalog .connection-catalog-item { display:grid; grid-template-columns:44px minmax(0,1fr); column-gap:12px; row-gap:5px; align-items:center; padding:14px; min-height:88px; transition:none; }
+.connection-catalog .connection-catalog-icon { grid-row:1 / span 2; width:44px; height:44px; border-radius:11px; }
+.connection-catalog .connection-catalog-icon svg { width:28px; height:28px; }
+.connection-catalog .connection-catalog-text { align-self:end; gap:3px; }
+.connection-catalog .connection-catalog-text strong { font-size:13px; line-height:1.3; overflow-wrap:anywhere; }
+.connection-catalog .connection-catalog-text small { font-size:11px; line-height:1.35; overflow-wrap:anywhere; }
+.connection-catalog .connection-catalog-status { grid-column:2; justify-self:start; align-self:start; white-space:normal; font-size:10px; line-height:1.3; }
+.connection-catalog .connection-catalog-status.is-pending { color:var(--core-text-secondary); font-weight:650; display:inline-flex; align-items:center; gap:5px; }
+.connection-catalog .connection-catalog-status.is-pending::before { content:""; width:6px; height:6px; border-radius:50%; background:#D99A31; flex:none; }
+.connection-catalog .connection-catalog-item:not(:disabled):focus-visible { outline:2px solid var(--core-primary-strong); }
+.connection-form-heading .connection-icon svg { width:28px; height:28px; }

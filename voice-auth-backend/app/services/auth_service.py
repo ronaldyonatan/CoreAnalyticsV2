@@ -14,6 +14,7 @@ import html
 from pathlib import Path
 
 from app.clients.core_api_client import core_api
+from app.services.identity_provider import password_backend, pg_password_enabled
 from app.services.password_service import (
     hash_password,
     validate_password_policy,
@@ -93,22 +94,36 @@ def _json_object_list(value: Any) -> list[Dict[str, Any]]:
     return [item for item in parsed if isinstance(item, dict)]
 
 
-def get_user_access_profile(user_id: str) -> Dict[str, Any]:
-    response = core_api.get_user_access(str(user_id))
+def normalize_user_access_response(response: Any) -> Dict[str, Any]:
+    """Normalize both BEAM and PostgreSQL access envelopes consistently."""
     row = _first_data_row(response)
-
     if not row:
-        raise RuntimeError("Core API tidak mengembalikan access profile.")
-
+        raise RuntimeError("User access profile tidak tersedia.")
     if row.get("success") is False:
-        raise RuntimeError(
-            str(row.get("message") or "User access tidak dapat dibaca.")
-        )
+        raise RuntimeError(str(row.get("message") or "User access tidak dapat dibaca."))
+    # Missing/malformed grant payloads fail closed instead of becoming [] silently.
+    groups_raw, menus_raw = row.get("groups_json"), row.get("menus_json")
+    if not isinstance(groups_raw, (str, list)) or not isinstance(menus_raw, (str, list)):
+        raise RuntimeError("User access payload tidak valid.")
+    groups, menus = _json_object_list(groups_raw), _json_object_list(menus_raw)
+    # An empty JSON list is valid (users can have no grants); invalid JSON is not.
+    for raw in (groups_raw, menus_raw):
+        if isinstance(raw, str):
+            try:
+                parsed = json.loads(raw)
+            except (TypeError, ValueError) as exc:
+                raise RuntimeError("User access JSON tidak valid.") from exc
+            if not isinstance(parsed, list) or any(not isinstance(item, dict) for item in parsed):
+                raise RuntimeError("User access JSON tidak valid.")
+        elif any(not isinstance(item, dict) for item in raw):
+            raise RuntimeError("User access payload tidak valid.")
+    return {"groups": groups, "menus": menus}
 
-    return {
-        "groups": _json_object_list(row.get("groups_json")),
-        "menus": _json_object_list(row.get("menus_json")),
-    }
+
+def get_user_access_profile(user_id: str, *, backend=None) -> Dict[str, Any]:
+    # VOICE remains on BEAM in this phase; PASSWORD passes its own backend.
+    response = (backend or core_api).get_user_access(str(user_id))
+    return normalize_user_access_response(response)
 
 
 def _safe_login_log(
@@ -123,7 +138,7 @@ def _safe_login_log(
 ) -> None:
     """Audit must never expose password/token and should not crash auth."""
     try:
-        core_api.add_login_log(
+        password_backend().add_login_log(
             username=username,
             auth_method="PASSWORD",
             is_success=is_success,
@@ -176,7 +191,7 @@ def login_with_password(
             "Password wajib diisi.",
         )
 
-    response = core_api.get_user_auth(username)
+    response = password_backend().get_user_auth(username)
     row = _first_data_row(response)
 
     if not row:
@@ -264,7 +279,7 @@ def login_with_password(
         )
 
     if not verify_password(password, password_hash):
-        state_response = core_api.record_login_failure(
+        state_response = password_backend().record_login_failure(
             user_id=str(user_id),
         )
         state = _first_data_row(state_response) or {}
@@ -306,7 +321,7 @@ def login_with_password(
         )
 
     # Successful password login resets consecutive failures.
-    state_response = core_api.record_login_success(
+    state_response = password_backend().record_login_success(
         user_id=str(user_id),
     )
     state = _first_data_row(state_response) or {}
@@ -321,7 +336,7 @@ def login_with_password(
     # Load effective RBAC only after credentials are verified.
     # Empty groups/menus are valid; an API failure is not.
     try:
-        access = get_user_access_profile(str(user_id))
+        access = get_user_access_profile(str(user_id), backend=password_backend())
     except Exception as exc:
         _safe_login_log(
             username=username,
@@ -402,7 +417,8 @@ def change_password(
         )
 
     try:
-        response = core_api.get_user_auth(username)
+        backend = password_backend()
+        response = backend.get_user_auth(username)
         row = _first_data_row(response)
     except Exception:
         return ChangePasswordResult(
@@ -459,10 +475,18 @@ def change_password(
 
     try:
         new_password_hash = hash_password(new_password)
-        change_response = core_api.change_user_password(
-            user_id=str(user_id),
-            password_hash=new_password_hash,
-        )
+        from app.services.identity_provider import pg_password_enabled
+        if pg_password_enabled():
+            change_response = backend.change_user_password(
+                user_id=str(user_id),
+                password_hash=new_password_hash,
+                expected_password_hash=str(password_hash),
+            )
+        else:
+            change_response = backend.change_user_password(
+                user_id=str(user_id),
+                password_hash=new_password_hash,
+            )
         change_row = _first_data_row(change_response)
     except Exception:
         return ChangePasswordResult(
@@ -1522,7 +1546,7 @@ def request_password_reset(
 
     # Always use a generic public response for unknown/inactive/locked accounts.
     try:
-        lookup = core_api.lookup_password_reset(identifier)
+        lookup = password_backend().lookup_password_reset(identifier)
         user = _first_data_row(lookup)
     except Exception as exc:
         print("PASSWORD RESET LOOKUP ERROR:", exc)
@@ -1539,6 +1563,7 @@ def request_password_reset(
         or not user.get("email")
         or not bool(user.get("is_active", False))
         or bool(user.get("is_locked", False))
+        or (pg_password_enabled() and str(user.get("username") or "").casefold() != "ca_phase3f_test")
     ):
         return PasswordResetResult(
             True,
@@ -1558,7 +1583,7 @@ def request_password_reset(
         otp = _generate_otp()
         otp_hash = _reset_digest("otp", otp, user_id)
 
-        issue_response = core_api.issue_password_reset(
+        issue_response = password_backend().issue_password_reset(
             user_id=user_id,
             token_hash=otp_hash,
             ip_address=ip_address,
@@ -1595,7 +1620,7 @@ def request_password_reset(
         except Exception:
             if reset_id:
                 try:
-                    core_api.revoke_password_reset(reset_token_id=reset_id)
+                    password_backend().revoke_password_reset(reset_token_id=reset_id)
                 except Exception:
                     pass
             raise
@@ -1635,7 +1660,7 @@ def verify_password_reset_code(
         )
 
     try:
-        lookup = core_api.lookup_password_reset(identifier)
+        lookup = password_backend().lookup_password_reset(identifier)
         user = _first_data_row(lookup)
     except Exception:
         user = None
@@ -1646,6 +1671,7 @@ def verify_password_reset_code(
         or not user.get("user_id")
         or not bool(user.get("is_active", False))
         or bool(user.get("is_locked", False))
+        or (pg_password_enabled() and str(user.get("username") or "").casefold() != "ca_phase3f_test")
     ):
         return PasswordResetResult(
             False,
@@ -1660,7 +1686,7 @@ def verify_password_reset_code(
         raw_reset_token = secrets.token_urlsafe(32)
         reset_token_hash = _reset_digest("reset", raw_reset_token)
 
-        verify_response = core_api.verify_password_reset(
+        verify_response = password_backend().verify_password_reset(
             user_id=user_id,
             token_hash=otp_hash,
             reset_token_hash=reset_token_hash,
@@ -1710,7 +1736,7 @@ def reset_password_with_token(
     try:
         reset_token_hash = _reset_digest("reset", reset_token)
         new_password_hash = hash_password(new_password)
-        response = core_api.apply_password_reset(
+        response = password_backend().apply_password_reset(
             reset_token_hash=reset_token_hash,
             password_hash=new_password_hash,
         )

@@ -1,18 +1,25 @@
 import { useEffect, useState } from 'react';
 import { grantValues } from './rowAccessDraft';
 import RowAccessPickerDialog from './RowAccessPickerDialog';
+import { managementCsrfHeaders } from '../management/managementCsrf';
 
 export type DatasetColumn = { name: string; type: string };
 export type DatasetPreview = { columns: DatasetColumn[]; preview_columns: DatasetColumn[]; rows: (string | null)[][]; has_more: boolean; truncated_cells?: boolean };
-export async function rowAccessPreview(datasetId: string, page: number, signal: AbortSignal): Promise<DatasetPreview> {
-  const response = await fetch(`/voice-api/api/studio/datasets/${encodeURIComponent(datasetId)}/preview?page=${page}`, { credentials: 'include', cache: 'no-store', signal });
+export async function rowAccessPreview(datasetId: string, page: number, signal: AbortSignal, nativeUrl?: string): Promise<DatasetPreview> {
+  const response = await fetch(nativeUrl ? `${nativeUrl}/preview` : `/voice-api/api/studio/datasets/${encodeURIComponent(datasetId)}/preview?page=${page}`, {
+    credentials: 'include', cache: 'no-store', signal,
+    ...(nativeUrl ? {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...managementCsrfHeaders() }, body: JSON.stringify({ page }),
+    } : {}),
+  });
   const result = await response.json();
   if (!response.ok || result.success !== true) throw Error('Data dataset belum dapat dimuat.');
   return result.data;
 }
 
-export default function RowAccessValuePicker({ datasetId, column, stored, text, onChange, compact = false, disabled = false }: {
+export default function RowAccessValuePicker({ datasetId, column, stored, text, onChange, compact = false, disabled = false, nativeUrl }: {
   datasetId: string; column: string; stored: boolean; text: string; onChange: (text: string) => void; compact?: boolean; disabled?: boolean;
+  nativeUrl?: string;
 }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -35,10 +42,10 @@ export default function RowAccessValuePicker({ datasetId, column, stored, text, 
           if (preview.truncated_cells) throw Error('Preview berisi nilai terpotong. Pilihan nilai lengkap belum tersedia untuk dataset ini.');
           candidates = preview.rows.map(row => row[index]); hasMore = preview.has_more;
         } else {
-          const cookie = document.cookie.split('; ').find(item => item.startsWith('core_csrf='));
-          const response = await fetch(`/voice-api/api/studio/datasets/${encodeURIComponent(datasetId)}/filter-values`, {
+          const base = nativeUrl ?? `/voice-api/api/studio/datasets/${encodeURIComponent(datasetId)}`;
+          const response = await fetch(`${base}/filter-values`, {
             method: 'POST', credentials: 'include', cache: 'no-store', signal: controller.signal,
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': cookie ? decodeURIComponent(cookie.slice(10)) : '' },
+            headers: { 'Content-Type': 'application/json', ...managementCsrfHeaders() },
             body: JSON.stringify({ column, search, offset: (page - 1) * 50, filters: {} }),
           });
           const result = await response.json();
@@ -52,7 +59,7 @@ export default function RowAccessValuePicker({ datasetId, column, stored, text, 
       finally { if (!controller.signal.aborted) setBusy(false); }
     }, 250);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [datasetId, column, stored, search, page]);
+  }, [datasetId, column, stored, search, page, nativeUrl]);
   const shown = stored ? values.filter(value => value.toLowerCase().includes(search.toLowerCase())) : values;
   const picker = <div className="dataset-pdp-value-picker">
     <label>Cari nilai {column}<input type="search" value={search} disabled={!column} onChange={event => { setSearch(event.target.value); setPage(1); setValues([]); }}/></label>

@@ -25,7 +25,7 @@ class LogoutSessionTests(unittest.TestCase):
             return {'data': [{'success': True, 'code': 'SESSION_VALID', 'user_id': 'user-id'}]} if state['active'] else {'data': []}
         with patch.object(session_security.core_api, 'revoke_user_session', side_effect=revoke), \
              patch.object(session_security.core_api, 'validate_user_session', side_effect=validate), \
-             patch.object(auth_api.core_api, 'get_user_access', return_value={'data': [{'success': True}]}):
+             patch.object(auth_api.core_api, 'get_user_access', return_value={'data': [{'success': True, 'groups_json': '[]', 'menus_json': '[]'}]}):
             self.assertEqual(self.client.get('/api/auth/session', base_url='http://localhost:5173').status_code, 200)
             response = self.post_logout()
             self.assertEqual(response.status_code, 200)

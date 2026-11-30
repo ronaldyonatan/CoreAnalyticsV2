@@ -1,9 +1,14 @@
 """Build a guarded DEV-only draft installer; does not connect to SQL Server."""
 from pathlib import Path
+from c1_row_access_source_guard import validate_row_access_rpc
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = (ROOT / 'data-studio-backend/row-access/schema.draft.sql').read_text(encoding='utf-8')
 RPC = (ROOT / 'data-studio-backend/row-access/spDatasetRowAccessRpc.sql').read_text(encoding='utf-8')
+try:
+    validate_row_access_rpc(RPC)
+except ValueError:
+    raise SystemExit('BLOCKED ROW_ACCESS_RPC_SOURCE_INVALID; installer was not written') from None
 # Keep the older draft installer incapable of activating policies.
 RPC = RPC.replace("@Action NOT IN ('RESOLVE','GET','SET','ENABLE','DISABLE','PIPELINE_SOURCE_STATUS')",
                   "@Action NOT IN ('RESOLVE','GET','SET','PIPELINE_SOURCE_STATUS')")

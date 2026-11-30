@@ -1,5 +1,6 @@
 import datetime
 import decimal
+import hashlib
 import json
 import sys
 import tempfile
@@ -128,6 +129,24 @@ class ReaderTests(unittest.TestCase):
             response=client.post('/internal/output-aggregate',json={'run_id':self.run,'node_id':self.node,'spec':{},'row_access':None},headers={'X-Studio-Reader-Token':'a'*64})
         self.assertEqual(response.status_code,400)
         index.assert_not_called()
+
+    def test_aggregate_checks_checkpoint_against_current_artifact(self):
+        self.seed(10)
+        self.page()
+        client=create_app(self.root,'a'*64).test_client()
+        schema = json.dumps(self.schema,sort_keys=True,separators=(',',':')).encode()
+        payload = {'run_id':self.run,'node_id':self.node,
+            'spec':{'dimension':'Literal.Dot','aggregation':'count','chart_type':'column','limit':30,'sort':'dimension_asc'},
+            'expected_output':{'row_count':10,'schema_digest':hashlib.sha256(schema).hexdigest()}}
+        headers={'X-Studio-Reader-Token':'a'*64}
+        response=client.post('/internal/output-aggregate',json=payload,headers=headers)
+        self.assertEqual(response.status_code,200)
+        self.assertTrue(response.json['data']['output_identity_verified'])
+        self.assertEqual(response.json['data']['rows'][0]['value'],10)
+        self.seed(11)
+        response=client.post('/internal/output-aggregate',json=payload,headers=headers)
+        self.assertEqual(response.status_code,409)
+        self.assertEqual(response.json['code'],'PARQUET_VERSION_MISMATCH')
 
     def test_http_serves_real_parquet_page(self):
         self.seed();client=create_app(self.root,'a'*64).test_client()

@@ -5,6 +5,7 @@ import tempfile
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import numpy as np
 
@@ -110,6 +111,9 @@ class EnrollmentService:
         user_id: str,
         audio_paths: list[str],
         threshold: float = DEFAULT_THRESHOLD,
+        self_service: bool = False,
+        postgres: bool = False,
+        replace_profile_id: str | None = None,
     ) -> dict[str, Any]:
 
         if len(audio_paths) < MIN_ENROLLMENT_SAMPLES:
@@ -168,7 +172,7 @@ class EnrollmentService:
                 )
 
                 if not quality.is_valid:
-                    raise RuntimeError(
+                    raise ValueError(
                         f"Sample {sample_no} "
                         "ditolak: "
                         f"{quality.reason}"
@@ -271,15 +275,51 @@ class EnrollmentService:
             # This runs BEFORE CoreVoiceProfileCreate,
             # so rejected voices do not create empty DB profiles.
             # =================================================
-            ensure_voice_is_unique(
-                enrolling_user_id=user_id,
-                candidate_centroid=(
-                    candidate_centroid
-                ),
-                sample_embeddings=(
-                    sample_embeddings
-                ),
-            )
+            if not postgres:
+                ensure_voice_is_unique(
+                    enrolling_user_id=user_id,
+                    candidate_centroid=candidate_centroid,
+                    sample_embeddings=sample_embeddings,
+                )
+
+            if self_service:
+                enrollment_id = uuid4()
+                def save_sample_files():
+                    samples = []
+                    for item in prepared_samples:
+                        quality = item["quality"]
+                        samples.append({
+                            "SampleNo": item["sample_no"],
+                            "StoragePath": voice_storage.save_enrollment_sample(
+                                user_id=user_id,
+                                sample_no=item["sample_no"],
+                                audio_bytes=Path(item["wav_path"]).read_bytes(),
+                                enrollment_id=enrollment_id,
+                            ),
+                            "DurationMs": round(quality.duration_seconds * 1000),
+                            "QualityScore": _quality_to_score(quality),
+                            "EmbeddingBase64": embedding_to_base64(item["embedding"]),
+                        })
+                    return samples
+
+                payload = {
+                    "UserID": user_id,
+                    "ModelName": speaker_engine.model_name,
+                    "ModelVersion": speaker_engine.model_version,
+                    "EmbeddingDimension": embedding_dimension,
+                    "CentroidEmbeddingBase64": embedding_to_base64(candidate_centroid),
+                    "Threshold": threshold,
+                    "ReplaceProfileID": replace_profile_id,
+                }
+                if postgres:
+                    from app.services.voice_pg_enrollment import save_voice_profile
+
+                    return save_voice_profile(payload, candidate_centroid, sample_embeddings, save_sample_files)
+                response = core_api.save_self_voice_profile({**payload, "Samples": save_sample_files()})
+                row = _first_data_row(response)
+                if row and row.get("code") == "VOICE_PROFILE_CHANGED":
+                    return row
+                return _require_success_row(response, "CoreVoiceProfileSaveSelf")
 
             # =================================================
             # F. CREATE VOICE PROFILE

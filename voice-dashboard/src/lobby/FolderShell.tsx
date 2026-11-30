@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import VoiceCommandToggle from '../components/VoiceCommandToggle';
 import type { KeyboardEvent, MutableRefObject, ReactNode } from 'react';
 
 type Props = { title:string; glyph:string; onClose:()=>void; children:ReactNode; origin?:DOMRect | null; originRef?:MutableRefObject<DOMRect | null>; busy?:boolean; closeRequestRef?:MutableRefObject<(() => void) | null> };
@@ -49,5 +50,5 @@ export default function FolderShell({title,glyph,onClose,children,origin,originR
     if(!controls.length){event.preventDefault();return;}const first=controls[0],last=controls[controls.length-1];
     if(event.shiftKey&&(document.activeElement===first||!dialog.current?.contains(document.activeElement))){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
   };
-  return <div className="studio-window-overlay"><div ref={dialog} className="studio-window" data-aurora-deck="v5" role="dialog" aria-modal="true" aria-label={title} onKeyDown={onKeyDown}><header className="studio-window-header"><div className="studio-window-heading"><span className="studio-window-glyph lobby-folder-glyph" aria-hidden="true">{glyph}</span><h2>{title}</h2></div><button ref={close} type="button" className="studio-window-close" aria-label="Tutup dan kembali ke Lobby" disabled={busy} onClick={requestClose}>×</button></header><div className="studio-window-content lobby-folder-content">{children}</div></div></div>;
+  return <div className="studio-window-overlay"><div ref={dialog} className="studio-window" data-aurora-deck="v5" role="dialog" aria-modal="true" aria-label={title} onKeyDown={onKeyDown}><header className="studio-window-header"><div className="studio-window-heading"><span className="studio-window-glyph lobby-folder-glyph" aria-hidden="true">{glyph}</span><h2>{title}</h2></div><VoiceCommandToggle/><button ref={close} type="button" className="studio-window-close" aria-label="Tutup dan kembali ke Lobby" disabled={busy} onClick={requestClose}>×</button></header><div className="studio-window-content lobby-folder-content">{children}</div></div></div>;
 }

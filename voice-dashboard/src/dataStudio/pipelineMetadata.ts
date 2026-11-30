@@ -23,13 +23,14 @@ export function pipelineUuid(value:unknown):string {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) throw Error('PIPELINE_UUID_TRANSPORT_REQUIRED');
   return value.toLowerCase();
 }
-export async function pipelineApi<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const cookie=document.cookie.split('; ').find(item => item.startsWith('core_csrf='));
-  const response=await fetch('/voice-api/api/studio/pipelines'+path,{method:body === undefined ? 'GET':'POST',credentials:'include',cache:'no-store',signal,headers:body === undefined ? {} : {'Content-Type':'application/json','X-CSRF-Token':cookie ? decodeURIComponent(cookie.slice(10)) : ''},body:body === undefined ? undefined:JSON.stringify(body)});
-  let result;
-  try { result=await response.json(); } catch { throw Error(response.status===404 ? 'PIPELINE_ENDPOINT_NOT_FOUND':'PIPELINE_RESPONSE_INVALID'); }
-  if (!response.ok || result.success !== true) throw Error(result.code || 'PIPELINE_METADATA_UNAVAILABLE');
-  return result.data as T;
+import { nativePipelineRuntime, nativePipelineDirect } from './pipelineClient';
+export { pipelineApi, nativePipelineRuntime } from './pipelineClient';
+
+export function nativeBatchReadiness(document: PipelineDocument) {
+  if (!nativePipelineRuntime || !document.graph) return '';
+  if (document.graph.sources.some(source => source.kind !== 'fixed' && !(nativePipelineDirect && source.kind === 'dataset')) || (!nativePipelineDirect && document.graph.outputs.some(output => 'destination' in output)))
+    return nativePipelineDirect ? 'Gunakan Fixed Input atau dataset native yang didukung.' : 'Pipeline native saat ini mendukung Fixed Input tanpa tujuan eksternal.';
+  return '';
 }
 export function pipelineMessage(error: unknown) {
   const code=error instanceof Error ? error.message : 'PIPELINE_METADATA_UNAVAILABLE';
@@ -37,6 +38,13 @@ export function pipelineMessage(error: unknown) {
   if (code==='PIPELINE_ENDPOINT_NOT_FOUND') return 'Pipeline tidak dapat dibuka melalui alamat ini. Buka kembali dari daftar pipeline.';
   if (code==='PIPELINE_RESPONSE_INVALID') return 'Respons layanan pipeline tidak valid. Coba lagi.';
   if (/SCHEMA_REQUIRED|METADATA_UNAVAILABLE/.test(code)) return 'Penyimpanan pipeline belum terhubung. Konfigurasi layanan metadata perlu diaktifkan; preview tetap tersedia.';
+  if (code==='PIPELINE_NATIVE_SOURCE_UNAVAILABLE') return 'Trial native mendukung Fixed Input tanpa tujuan eksternal.';
+  if (code==='PIPELINE_DRAFT_ONLY') return 'Penyimpanan native saat ini mendukung draft yang graph-nya belum lengkap.';
+  if (code==='PIPELINE_LEGACY_TRIAL_READ_ONLY') return 'Pipeline lama dapat dilihat; perubahan dan eksekusinya belum tersedia dalam mode native percobaan.';
+  if (code==='PIPELINE_NATIVE_RUNTIME_UNAVAILABLE') return 'Eksekusi pipeline native belum tersedia.';
+  if (code==='PIPELINE_ARCHIVED') return 'Pipeline ini diarsipkan. Pulihkan dari Arsip untuk mengedit atau menjalankannya.';
+  if (code==='PIPELINE_ARCHIVE_ACTIVE_RUN') return 'Tunggu hingga run selesai atau batalkan run sebelum mengarsipkan pipeline.';
+  if (code==='PIPELINE_ARCHIVE_ACTIVE_SCHEDULE') return 'Jeda jadwal pipeline sebelum mengarsipkannya.';
   if (code==='PIPELINE_VERSION_CONFLICT') return 'Pipeline sudah diperbarui. Muat versi terbaru atau simpan sebagai pipeline baru.';
   return code;
 }

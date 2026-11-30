@@ -8,12 +8,15 @@ from typing import Any
 from flask import Blueprint, jsonify, request
 
 from app.clients.core_api_client import core_api
-from app.services.session_security import (issue_session, current_session, clear_session, valid_csrf, revoke_current_session)
+from app.services.identity_provider import pg_password_enabled, pg_reset_enabled, pg_voice_enabled
+from app.services.identity_pg_repository import identity_pg
+from app.services.session_security import (issue_session, current_session, clear_session, valid_csrf, revoke_current_session, SESSION_COOKIE)
 from app.services.duplicate_voice_guard import VoiceDuplicateError
 from app.services.enrollment_service import enrollment_service
 
 from app.services.auth_service import (
     change_password,
+    normalize_user_access_response,
     login_with_password,
     request_password_reset,
     reset_password_with_token,
@@ -26,6 +29,29 @@ auth_bp = Blueprint(
     __name__,
     url_prefix="/api/auth",
 )
+
+
+@auth_bp.before_request
+def _guard_unported_pg_identity_routes():
+    # Stay on the configured identity provider for every identity operation.
+    if request.endpoint in {'auth.password_login', 'auth.session_status', 'auth.session_logout', 'auth.password_change'}:
+        return None
+    if request.endpoint in {'auth.forgot_password_request', 'auth.forgot_password_verify', 'auth.forgot_password_reset'}:
+        try:
+            if pg_password_enabled() and not pg_reset_enabled():
+                return jsonify({'success': False, 'code': 'PG_PASSWORD_RESET_DISABLED'}), 503
+        except RuntimeError:
+            return jsonify({'success': False, 'code': 'IDENTITY_CONFIG_ERROR'}), 503
+        return None
+    try:
+        if pg_password_enabled():
+            if request.endpoint in {'auth.voice_profile_self', 'auth.voice_enroll_self'} and pg_voice_enabled():
+                return None
+            return jsonify({'success': False, 'code': 'PG_IDENTITY_ROUTE_NOT_MIGRATED',
+                            'message': 'This identity operation is not yet available in PostgreSQL preview.'}), 503
+    except RuntimeError:
+        return jsonify({'success': False, 'code': 'IDENTITY_CONFIG_ERROR'}), 503
+    return None
 
 
 def _client_ip() -> str | None:
@@ -84,7 +110,29 @@ def _credential_error_response(result):
     return jsonify(payload), 503
 
 
+def _voice_session_or_error():
+    if not valid_csrf():
+        return jsonify(success=False, code="CSRF_INVALID",
+                       message="Sesi tidak dapat diverifikasi. Silakan masuk kembali."), 403
+    if pg_password_enabled() and not request.cookies.get(SESSION_COOKIE, "").startswith("pg."):
+        return jsonify(success=False, code="SESSION_INVALID",
+                       message="Silakan masuk kembali untuk mengelola profil suara."), 401
+    try:
+        session = current_session()
+    except Exception:
+        return jsonify(success=False, code="SESSION_UNAVAILABLE",
+                       message="Sesi tidak dapat diperiksa saat ini."), 503
+    if not session or not session.get("user_id"):
+        return jsonify(success=False, code="SESSION_INVALID",
+                       message="Silakan masuk kembali untuk mengelola profil suara."), 401
+    return session
+
+
 def _safe_voice_profile(user_id: str) -> dict[str, Any] | None:
+    if pg_password_enabled():
+        from app.services.voice_pg_enrollment import get_voice_profile
+
+        return get_voice_profile(user_id)
     result = core_api.get_voice_profile(str(user_id))
     row = _first_data_row(result)
     if not row:
@@ -108,15 +156,14 @@ def password_login():
     username = str(body.get("username") or "").strip()
     password = str(body.get("password") or "")
 
-    result = login_with_password(
-        username,
-        password,
-        ip_address=_client_ip(),
-        user_agent=(
-            str(request.headers.get("User-Agent") or "")[:1000]
-            or None
-        ),
-    )
+    try:
+        result = login_with_password(
+            username, password,
+            ip_address=_client_ip(),
+            user_agent=(str(request.headers.get("User-Agent") or "")[:1000] or None),
+        )
+    except Exception:
+        return jsonify({'success': False, 'code': 'IDENTITY_BACKEND_UNAVAILABLE'}), 503
 
     payload = {
         "success": result.success,
@@ -156,7 +203,28 @@ def password_login():
 
 @auth_bp.route("/change-password", methods=["POST"])
 def password_change():
+    # Native PostgreSQL change-password requires a valid PG browser session,
+    # matching identity and double-submit CSRF. BEAM behavior is unchanged.
+    pg_preview = pg_password_enabled()
+    session_identity = None
+    if pg_preview:
+        if os.getenv('CORE_IDENTITY_PG_CHANGE_PASSWORD_ENABLED') != 'YES_LOCAL_ONLY':
+            return jsonify({'success': False, 'code': 'PG_PASSWORD_CHANGE_DISABLED'}), 503
+        if not request.cookies.get('core_session', '').startswith('pg.'):
+            return jsonify({'success': False, 'code': 'SESSION_INVALID'}), 401
+        if not valid_csrf():
+            return jsonify({'success': False, 'code': 'CSRF_INVALID'}), 403
+        try:
+            session_identity = current_session()
+        except Exception:
+            return jsonify({'success': False, 'code': 'SESSION_UNAVAILABLE'}), 503
+        if not session_identity:
+            return jsonify({'success': False, 'code': 'SESSION_INVALID'}), 401
     body = request.get_json(silent=True) or {}
+    if pg_preview:
+        # Session identity is authoritative. Never let body.username choose another user.
+        if str(body.get('username') or '').strip().casefold() != str(session_identity.get('username') or '').casefold():
+            return jsonify({'success': False, 'code': 'SESSION_USER_MISMATCH'}), 403
 
     username = str(body.get("username") or "").strip()
     current_password = str(body.get("current_password") or "")
@@ -175,7 +243,11 @@ def password_change():
     }
 
     if result.success:
-        return jsonify(payload), 200
+        response = jsonify(payload)
+        if pg_preview:
+            # The repository revoked all PG sessions atomically with the hash update.
+            clear_session(response)
+        return response, 200
 
     if result.code == "ACCOUNT_LOCKED":
         return jsonify(payload), 423
@@ -213,9 +285,19 @@ def voice_profile_self():
     username = str(body.get("username") or "").strip()
     current_password = str(body.get("current_password") or "")
 
+    session = _voice_session_or_error()
+    if not isinstance(session, dict):
+        return session
+    if username.casefold() != str(session.get("username") or "").casefold():
+        return jsonify(success=False, code="SESSION_USER_MISMATCH",
+                       message="Profil suara hanya dapat dikelola dari akun sendiri."), 403
+
     verified = _self_service_login(username, current_password)
     if not verified.success or not verified.user:
         return _credential_error_response(verified)
+    if str(verified.user["user_id"]).casefold() != str(session["user_id"]).casefold():
+        return jsonify(success=False, code="SESSION_USER_MISMATCH",
+                       message="Profil suara hanya dapat dikelola dari akun sendiri."), 403
 
     try:
         profile = _safe_voice_profile(str(verified.user["user_id"]))
@@ -239,9 +321,19 @@ def voice_enroll_self():
     current_password = str(request.form.get("current_password") or "")
     files = request.files.getlist("samples")
 
+    session = _voice_session_or_error()
+    if not isinstance(session, dict):
+        return session
+    if username.casefold() != str(session.get("username") or "").casefold():
+        return jsonify(success=False, code="SESSION_USER_MISMATCH",
+                       message="Profil suara hanya dapat dikelola dari akun sendiri."), 403
+
     verified = _self_service_login(username, current_password)
     if not verified.success or not verified.user:
         return _credential_error_response(verified)
+    if str(verified.user["user_id"]).casefold() != str(session["user_id"]).casefold():
+        return jsonify(success=False, code="SESSION_USER_MISMATCH",
+                       message="Profil suara hanya dapat dikelola dari akun sendiri."), 403
 
     if len(files) != 5:
         return jsonify({
@@ -252,24 +344,7 @@ def voice_enroll_self():
 
     user_id = str(verified.user["user_id"])
 
-    try:
-        existing = _safe_voice_profile(user_id)
-    except Exception:
-        return jsonify({
-            "success": False,
-            "code": "VOICE_PROFILE_GET_ERROR",
-            "message": "Status voice profile tidak dapat diperiksa saat ini.",
-        }), 503
-
-    if existing and existing.get("voice_profile_id"):
-        return jsonify({
-            "success": False,
-            "code": "VOICE_PROFILE_ALREADY_EXISTS",
-            "message": (
-                "Voice profile aktif sudah tersedia. "
-                "Self-service re-enrollment belum diaktifkan."
-            ),
-        }), 409
+    replace_profile_id = request.form.get("replace_profile_id") or None
 
     temp_paths: list[str] = []
 
@@ -282,33 +357,27 @@ def voice_enroll_self():
                 suffix=suffix,
             )
             os.close(fd)
-            audio_file.save(temp_path)
             temp_paths.append(temp_path)
+            audio_file.save(temp_path)
 
         result = enrollment_service.enroll_from_files(
             user_id=user_id,
             audio_paths=temp_paths,
+            self_service=True,
+            postgres=pg_password_enabled(),
+            replace_profile_id=replace_profile_id,
         )
 
-        if not isinstance(result, dict):
-            result = {
-                "success": True,
-                "code": "VOICE_ENROLLED",
-                "message": "Voice profile berhasil didaftarkan.",
-            }
-
         if result.get("success") is False:
-            return jsonify(result), 400
+            return jsonify(result), 409
 
-        try:
-            profile = _safe_voice_profile(user_id)
-        except Exception:
-            profile = None
-
-        payload = dict(result)
-        payload["success"] = True
-        payload["voice_profile"] = profile
-        return jsonify(payload), 200
+        profile = {
+            key: result[key]
+            for key in ("voice_profile_id", "model_name", "model_version",
+                        "sample_count", "updated_at", "is_active")
+            if key in result
+        }
+        return jsonify(success=True, code="VOICE_ENROLLED", voice_profile=profile), 200
 
     except VoiceDuplicateError:
         # Do not expose another user's identity in self-service responses.
@@ -437,15 +506,22 @@ def session_status():
         session = current_session()
         if not session:
             return jsonify({"success": False, "code": "SESSION_INVALID"}), 401
-        access_response = core_api.get_user_access(str(session["user_id"]))
+        source_token = request.cookies.get("core_session", "")
+        backend = identity_pg if source_token.startswith("pg.") else core_api
+        access_response = backend.get_user_access(str(session["user_id"]))
         access_row = _first_data_row(access_response)
-        # Access shape depends on existing BEAM adapter; do not invent permissions.
+        # Fail closed when an access profile is missing or explicitly rejected.
         if not access_row or access_row.get("success") is False:
+            return jsonify({"success": False, "code": "ACCESS_UNAVAILABLE"}), 503
+        # Reuse exactly the same normalization as POST /api/auth/login.
+        # Keep access_raw temporarily for backward compatibility during preview.
+        access = normalize_user_access_response(access_response)
+        if not isinstance(access.get("groups"), list) or not isinstance(access.get("menus"), list):
             return jsonify({"success": False, "code": "ACCESS_UNAVAILABLE"}), 503
         return jsonify({"success": True, "code": "SESSION_VALID", "user": {
             "user_id": session["user_id"], "username": session.get("username"),
             "display_name": session.get("display_name"), "email": session.get("email"),
-        }, "access_raw": access_response}), 200
+        }, "access": access, "access_raw": access_response}), 200
     except Exception:
         return jsonify({"success": False, "code": "SESSION_UNAVAILABLE"}), 503
 

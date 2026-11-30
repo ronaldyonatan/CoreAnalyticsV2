@@ -1,16 +1,68 @@
 """Trusted source bindings produced by the server; never accepted directly from a browser."""
 import ipaddress
 import os
+import re
 import uuid
 from pathlib import Path
+from pyspark.sql import functions as F
 from pyspark.sql.types import StructType,StructField,StringType
 from app.batch_graph import BatchError
 from app.batch_storage import contained
-from app.operation_common import schema,fields,text
+from app.operation_common import col,schema,fields,text
 
 # Independent of runtime flags: the guarded JDBC source must stay closed until
 # database and linked-server execution identity have been reviewed end to end.
 QUERY_SECURITY_REVIEW_COMPLETE = False
+
+
+def postgresql_jdbc_transport(spark, ip, port, encrypt):
+    """Pin a local worker's configured certificate name to the validated endpoint."""
+    address = '['+str(ip)+']' if ip.version == 6 else str(ip)
+    if os.environ.get('STUDIO_SPARK_POSTGRESQL_TLS_ENDPOINT') != f'{ip}:{port}':
+        return address, {'sslmode': 'verify-full' if encrypt else 'disable'}
+    name = os.environ.get('STUDIO_SPARK_POSTGRESQL_TLS_NAME', '')
+    certificate = Path(os.environ.get('STUDIO_SPARK_POSTGRESQL_TLS_CA', ''))
+    labels = name.split('.')
+    if (len(name) > 253 or any(not re.fullmatch(r'[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?', label)
+                              for label in labels)
+            or not certificate.is_absolute() or not certificate.is_file()
+            or not re.fullmatch(r'local(?:\[\d+\])?', spark.sparkContext.master)):
+        raise BatchError('POSTGRESQL_TLS_CONFIGURATION_INVALID')
+    try:
+        hosts_file = Path(spark._jvm.java.lang.System.getProperty('jdk.net.hosts.file') or '')
+        if not hosts_file.is_absolute() or not hosts_file.is_file():
+            raise ValueError('Missing JVM hosts file')
+        with hosts_file.open(encoding='ascii') as source:
+            lines = source.read(4097)
+        if len(lines) > 4096:
+            raise ValueError('Invalid JVM hosts file')
+        entries = [line.partition('#')[0].split() for line in lines.splitlines()]
+        configured = {ipaddress.ip_address(entry[0]) for entry in entries
+                      if name.lower() in [host.lower() for host in entry[1:]]}
+        resolved = {ipaddress.ip_address(entry.getHostAddress())
+                    for entry in spark._jvm.java.net.InetAddress.getAllByName(name)}
+    except Exception:
+        raise BatchError('POSTGRESQL_TLS_ADDRESS_UNVERIFIED') from None
+    if configured != {ip} or resolved != {ip}:
+        raise BatchError('POSTGRESQL_TLS_ADDRESS_UNVERIFIED')
+    return name, {'sslmode': 'verify-full', 'sslrootcert': str(certificate)}
+
+
+def restricted_rows(frame, policy):
+    if not isinstance(policy, dict) or set(policy) != {'column', 'values'}:
+        raise BatchError('ROW_ACCESS_INVALID')
+    column, values = policy['column'], policy['values']
+    if (not isinstance(column, str) or column not in frame.columns
+            or not isinstance(frame.schema[column].dataType, StringType)
+            or not isinstance(values, list) or len(values) > 1000
+            or any(not isinstance(value, str) or not value or len(value) > 256 or '\x00' in value for value in values)):
+        raise BatchError('ROW_ACCESS_INVALID')
+    if not values:
+        return frame.limit(0)
+    # Compare exact bytes before staging or transforming any rows. Avoid JDBC
+    # predicate pushdown, which can substitute SQL Server collation semantics.
+    encoded = [F.lit(bytearray(value.encode('utf-8'))) for value in values]
+    return frame.filter(F.encode(col(column), 'UTF-8').isin(*encoded))
 
 
 def read_sources(spark,definitions,root):
@@ -18,16 +70,35 @@ def read_sources(spark,definitions,root):
     for item in definitions:
         if not isinstance(item,dict) or item.get('id') in frames:raise BatchError('INVALID_SOURCE')
         kind=item.get('kind')
+        row_access = 'row_access' in item
+        if row_access and kind not in ('sqlserver','postgresql'):
+            raise BatchError('ROW_ACCESS_INVALID')
+        bounded = 'row_limit' in item
+        if bounded and (kind not in ('sqlserver','postgresql') or row_access
+                        or type(item['row_limit']) is not int or not 1 <= item['row_limit'] <= 10000):
+            raise BatchError('INVALID_BOUNDED_SOURCE')
+        limit_field = ' row_limit' if bounded else ''
+        policy_field = ' row_access' if row_access else ''
         if kind=='fixed':
             fields(item,'id kind columns rows');schema(item['columns'])
             if not isinstance(item['rows'],list) or len(item['rows'])>50 or any(not isinstance(r,list) or len(r)!=len(item['columns']) or any(v is not None and (not isinstance(v,str) or len(v)>256) for v in r) for r in item['rows']):raise BatchError('INVALID_FIXED_INPUT')
             frame=spark.createDataFrame(item['rows'],StructType([StructField(n,StringType(),True) for n in item['columns']]))
         elif kind=='parquet':
-            fields(item,'id kind path')
+            pinned = 'expected_schema' in item or 'expected_row_count' in item
+            fields(item,'id kind path expected_schema expected_row_count' if pinned else 'id kind path')
             if not isinstance(item['path'],str):raise BatchError('INVALID_SOURCE')
-            path=contained(root,Path(root)/item['path'])
+            raw_path=Path(root)/item['path']
+            path=contained(root,raw_path)
             if not path.is_dir():raise BatchError('SOURCE_NOT_FOUND')
+            if pinned:
+                if (not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/output-[0-5]', item['path'])
+                        or raw_path.is_symlink() or raw_path.parent.is_symlink()
+                        or type(item['expected_row_count']) is not int or item['expected_row_count'] < 0
+                        or not isinstance(item['expected_schema'],dict)):
+                    raise BatchError('INVALID_SOURCE')
             frame=spark.read.parquet(str(path))
+            if pinned and (frame.schema.jsonValue() != item['expected_schema'] or frame.count() != item['expected_row_count']):
+                raise BatchError('PARQUET_VERSION_MISMATCH')
         elif kind in ('sqlserver','sqlserver_query'):
             query_source = kind == 'sqlserver_query'
             if query_source:
@@ -52,7 +123,7 @@ def read_sources(spark,definitions,root):
                 if query.endswith(';'): query=query[:-1].rstrip()
                 if not query: raise BatchError('QUERY_SOURCE_SELECT_REQUIRED')
             else:
-                fields(item,'id kind address hostname port database schema table username password encrypt trust_server_certificate timeout')
+                fields(item,'id kind address hostname port database schema table username password encrypt trust_server_certificate timeout'+policy_field+limit_field)
             # The server resolves and validates the address through its existing SQL host policy.
             try:
                 ip = ipaddress.ip_address(item['address'])
@@ -94,10 +165,14 @@ def read_sources(spark,definitions,root):
             if query_source:
                 reader=reader.option('driver','com.coreanalytics.jdbc.GuardedSqlServerDriver').option('coreanalyticsExecutionLogin',login).option('dbtable','('+query+'\n) AS [ca_source]')
             else:
-                reader=reader.option('driver','com.microsoft.sqlserver.jdbc.SQLServerDriver').option('dbtable',quote(item['schema'])+'.'+quote(item['table']))
-            frame=reader.load()
+                table = quote(item['schema'])+'.'+quote(item['table'])
+                if bounded:
+                    table = f"(SELECT TOP ({item['row_limit']}) * FROM {table}) AS ca_saved_source"
+                    reader = reader.option('applicationIntent','ReadOnly')
+                reader=reader.option('driver','com.microsoft.sqlserver.jdbc.SQLServerDriver').option('dbtable',table)
+            frame=(reader.option('pushDownPredicate','false') if row_access else reader).load()
         elif kind=='postgresql':
-            fields(item,'id kind address hostname port database schema table username password encrypt timeout')
+            fields(item,'id kind address hostname port database schema table username password encrypt timeout'+policy_field+limit_field)
             try:
                 ip=ipaddress.ip_address(item['address'])
             except (ValueError,TypeError):
@@ -134,21 +209,23 @@ def read_sources(spark,definitions,root):
                 text(item[key],1024 if key=='password' else 255,True)
             if any(c in item['hostname'] for c in ';{}\r\n') or any(c in item['database'] for c in ';?&\r\n'):
                 raise BatchError('INVALID_POSTGRESQL_SOURCE')
-            # Connect to the policy-validated IP, not a newly resolved hostname.
-            # With TLS, verify-full validates that IP against certificate SAN.
-            # Deploy a trusted root certificate for the JVM when required.
-            address='['+str(ip)+']' if ip.version==6 else str(ip)
+            address, transport = postgresql_jdbc_transport(spark, ip, item['port'], item['encrypt'])
             url='jdbc:postgresql://'+address+':'+str(item['port'])+'/'+item['database']
             quote=lambda name:'"'+name.replace('"','""')+'"'
-            props={'url':url,'dbtable':quote(item['schema'])+'.'+quote(item['table']),
+            table = quote(item['schema'])+'.'+quote(item['table'])
+            if bounded:
+                table = f"(SELECT * FROM {table} LIMIT {item['row_limit']}) AS ca_saved_source"
+            props={'url':url,'dbtable':table,
                    'driver':'org.postgresql.Driver','user':item['username'],
                    'password':item['password'],'fetchsize':'10000',
                    'queryTimeout':'300','connectTimeout':str(item['timeout']),
-                   'socketTimeout':'300','readOnly':'true',
-                   'sslmode':'verify-full' if item['encrypt'] else 'disable'}
+                   'socketTimeout':'300','readOnly':'true',**transport}
+            if bounded:
+                props['options'] = '-c default_transaction_read_only=on'
             reader=spark.read.format('jdbc')
             for key,value in props.items():reader=reader.option(key,value)
-            frame=reader.load()
+            frame=(reader.option('pushDownPredicate','false') if row_access else reader).load()
         else:raise BatchError('UNRESOLVED_SOURCE','Dataset ID harus diotorisasi dan diikat ke sumber oleh server sebelum worker dijalankan.')
-        schema(frame.columns);frames[item['id']]=frame
+        schema(frame.columns)
+        frames[item['id']]=restricted_rows(frame,item['row_access']) if row_access else frame
     return frames

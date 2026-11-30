@@ -27,14 +27,27 @@ class CoreApiClient:
             }
         )
 
+    def revenue_composition(self, healthcare_id: str, period: str) -> dict[str, Any]:
+        if not healthcare_id:
+            raise ValueError("Revenue Composition requires a scoped Healthcare ID")
+        return self._post_mode("RevenueComposition", healthcare_id=healthcare_id, period=period)
+
     def _post_mode(
         self,
         mode: str,
         payload: Optional[dict[str, Any]] = None,
+        *,
+        healthcare_id: str | None = None,
+        period: str | None = None,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {
             "Mode": mode,
         }
+
+        if healthcare_id is not None:
+            body["HealthcareID"] = healthcare_id
+        if period is not None:
+            body["Periode"] = period
 
         if payload is not None:
             body["Payload"] = json.dumps(
@@ -78,6 +91,9 @@ class CoreApiClient:
                 debug_payload["CentroidEmbeddingBase64"] = (
                     f"<BASE64 {len(value)} chars>"
                 )
+
+            if mode == "CoreVoiceProfileSaveSelf":
+                debug_payload.pop("Samples", None)
 
             print(
                 "Payload:",
@@ -556,6 +572,9 @@ class CoreApiClient:
     # =========================================================
     # VOICE PROFILE
     # =========================================================
+
+    def save_self_voice_profile(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self._post_mode("CoreVoiceProfileSaveSelf", payload)
 
     def create_voice_profile(
         self,

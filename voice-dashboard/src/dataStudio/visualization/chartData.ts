@@ -18,11 +18,14 @@ export const shortChartNumber = (value: unknown) => {
 
 export const formatChartValue = (value: unknown, properties?: ChartProperties) => {
   if (typeof value !== 'number' || !Number.isFinite(value)) return String(value ?? '—');
-  const divisor = properties?.divideBy || 1;
+  const format = properties?.numberFormat;
+  const divisor = format === 'million' ? 1e6 : format === 'billion' ? 1e9 : properties?.divideBy || 1;
   const scaled = value / divisor;
   const decimals = properties?.decimals ?? 2;
   let result = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: decimals }).format(scaled);
-  if (properties?.numberFormat === 'compact') result = shortChartNumber(scaled);
+  if (format === 'million') result += ' M';
+  if (format === 'billion') result += ' B';
+  if (format === 'compact') result = shortChartNumber(scaled);
   if (properties?.numberFormat === 'currency') result = `${properties.currencySymbol || 'Rp'} ${result}`;
   if (properties?.numberFormat === 'percent') result += '%';
   if (properties?.negativeParentheses && scaled < 0) result = `(${result.replace('-', '')})`;

@@ -1,3 +1,5 @@
+import { coraLocale, getCoraLanguage, rememberCoraLanguage } from './voiceCommand/coraLanguage';
+import { resolveCoraWakeRoute } from './voiceCommand/coraGateway';
 import AppReleaseNotes from './components/AppReleaseNotes';
 import { ComponentStyles } from './design-system/ComponentStyles';
 import React, {
@@ -113,6 +115,7 @@ export interface AuthenticatedUser extends CoreAccessProfile {
 }
 
 interface VoiceIdentifyResponse {
+  code?: string;
   success: boolean;
   decision:
     | 'VERIFIED'
@@ -3385,6 +3388,9 @@ export default function LoginPortal({
 
   const recognitionRef =
     useRef<any>(null);
+  const wakeCancelRef = useRef<(() => void) | null>(null);
+  const wakeRetryAtRef = useRef(0);
+  const wakeBlockedRef = useRef(false);
 
   // A voice command can be spoken together with the wake phrase on the login
   // screen. Keep it pending until biometric identity has been verified.
@@ -3449,6 +3455,7 @@ export default function LoginPortal({
           )
       );
 
+      wakeCancelRef.current?.();
       try {
         recognitionRef.current?.abort?.();
       } catch (e) {}
@@ -3481,112 +3488,41 @@ export default function LoginPortal({
      TTS - CORA SERVER + BROWSER FALLBACK
   ======================================================= */
 
-  const speakWithBrowser = useCallback(
-    (text: string, callback?: () => void) => {
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        setIsSpeaking(false);
-        callback?.();
-        return;
-      }
+  // Login speech stays local; never send identity greetings to a cloud TTS endpoint.
+  const speakText = useCallback(async (text: string, callback?: () => void) => {
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      setIsSpeaking(false);
+      callback?.();
+    };
+    try {
+      const synth = window.speechSynthesis;
+      if (!synth || typeof SpeechSynthesisUtterance === 'undefined') { finish(); return; }
+      synth.cancel();
+      synth.resume();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = coraLocale();
+      const prefix = utterance.lang.toLowerCase().split('-')[0];
+      const voices = synth.getVoices().filter(v => v.localService && v.lang.toLowerCase().split('-')[0] === prefix);
+      const preferred = voices.find(v => /female|woman|damayanti|siti|gadis|jenny/i.test(v.name)) || voices[0];
+      if (!preferred) { finish(); return; }
+      utterance.voice = preferred;
+      utterance.rate = 0.92;
+      utterance.pitch = 0.92;
+      utterance.onend = finish;
+      utterance.onerror = finish;
+      setIsSpeaking(true);
+      timer = setTimeout(() => { try { synth.cancel(); } finally { finish(); } }, 12000);
+      synth.speak(utterance);
+    } catch { finish(); }
+  }, []);
 
-      try {
-        window.speechSynthesis.cancel();
-
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = getAppLanguage() === 'id' ? 'id-ID' : 'en-US';
-        utterance.rate = 0.92;
-        utterance.pitch = 0.92;
-        utterance.volume = 1;
-
-        const voices = window.speechSynthesis.getVoices();
-        const preferred =
-          voices.find((v) => v.lang.toLowerCase() === utterance.lang.toLowerCase() && /female|woman|damayanti|siti|gadis|jenny/i.test(v.name)) ||
-          voices.find((v) => v.lang.toLowerCase().startsWith(utterance.lang.slice(0, 2).toLowerCase()));
-
-        if (preferred) utterance.voice = preferred;
-
-        let done = false;
-        const complete = () => {
-          if (done) return;
-          done = true;
-          setIsSpeaking(false);
-          callback?.();
-        };
-
-        utterance.onend = complete;
-        utterance.onerror = complete;
-
-        setIsSpeaking(true);
-        window.speechSynthesis.speak(utterance);
-      } catch (err) {
-        setIsSpeaking(false);
-        callback?.();
-      }
-    },
-    []
-  );
-
-  const speakText = useCallback(
-    async (text: string, callback?: () => void) => {
-      let serverAudioUrl: string | null = null;
-      let finished = false;
-
-      const finish = () => {
-        if (finished) return;
-        finished = true;
-        if (serverAudioUrl) {
-          URL.revokeObjectURL(serverAudioUrl);
-          serverAudioUrl = null;
-        }
-        setIsSpeaking(false);
-        callback?.();
-      };
-
-      const fallback = () => {
-        if (finished) return;
-        if (serverAudioUrl) {
-          URL.revokeObjectURL(serverAudioUrl);
-          serverAudioUrl = null;
-        }
-        speakWithBrowser(text, () => finish());
-      };
-
-      try {
-        setIsSpeaking(true);
-
-        const response = await fetch(`${VOICE_API_BASE}/tts`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text, language: getAppLanguage() }),
-        });
-
-        if (!response.ok) throw new Error('Cora TTS unavailable');
-
-        const blob = await response.blob();
-        if (!blob.size) throw new Error('Cora TTS returned empty audio');
-
-        serverAudioUrl = URL.createObjectURL(blob);
-        const audio = new Audio(serverAudioUrl);
-        audio.volume = 1;
-        audio.preload = 'auto';
-
-        audio.onended = finish;
-        audio.onerror = fallback;
-
-        try {
-          await audio.play();
-        } catch (playError) {
-          fallback();
-        }
-      } catch (err) {
-        fallback();
-      }
-    },
-    [speakWithBrowser]
-  );
-
-  // Special archives are opened only after login through CORA's wake flow.
-  const resolveRequestedPostLoginRoute = useCallback((_transcript: string): string | null => null, []);
+  // Only regular dashboard navigation may be carried across biometric login.
+  const resolveRequestedPostLoginRoute = useCallback(resolveCoraWakeRoute, []);
 
   const authenticatedSessionCanAccess =
     useCallback((routeKey: string): boolean => {
@@ -3604,7 +3540,7 @@ export default function LoginPortal({
   const getGreeting =
     useCallback(
       (name: string) => {
-        return getAppLanguage() === 'id' ? `Hai ${name}, apa yang bisa saya bantu?` : `Hello ${name}, how can I help you?`;
+        return getCoraLanguage() === 'id' ? `Hai ${name}, apa yang bisa saya bantu?` : `Hello ${name}, how can I help you?`;
       },
       []
     );
@@ -3755,35 +3691,15 @@ export default function LoginPortal({
             userName
           );
 
-        /*
-          Voice biometric login can keep one intent from the wake phrase,
-          e.g. "Hey Cora, bagaimana kabar JEC hari ini?". If no intent was
-          spoken yet, open the lobby after biometric verification.
-        */
+        // Transfer the requested ordinary route only after successful biometric
+        // authentication. The app will check authorization again. Speech no
+        // longer blocks the existing visual portal transition.
         if (allowPostAuthVoiceCommand) {
           const pendingRoute = pendingPostLoginRouteRef.current;
-
-          if (
-            pendingRoute &&
-            authenticatedSessionCanAccess(pendingRoute)
-          ) {
-            const routeGreeting = getAppLanguage() === 'id'
-              ? (pendingRoute === 'executive_briefing' ? `Hai ${userName}. Saya tampilkan kondisi JEC hari ini.` : `Hai ${userName}. Saya buka dashboard yang Anda minta.`)
-              : (pendingRoute === 'executive_briefing' ? `Hello ${userName}. I will show today's JEC briefing.` : `Hello ${userName}. I will open the requested dashboard.`);
-
-            setStatusMessage(routeGreeting);
-
-            speakText(routeGreeting, () => {
-              beginPortalTransition(userName, pendingRoute);
-            });
-
-            return;
-          }
-
           pendingPostLoginRouteRef.current = null;
-
-          beginPortalTransition(userName, null, voiceCommand);
-
+          const authorized = pendingRoute && authenticatedSessionCanAccess(pendingRoute)
+            ? pendingRoute : null;
+          beginPortalTransition(userName, authorized, voiceCommand);
           return;
         }
 
@@ -3928,7 +3844,7 @@ export default function LoginPortal({
           let finishRecognition: (() => void) | undefined;
           const recognitionEnded = new Promise<void>(resolve => { finishRecognition = resolve; });
           if (commandRecognition) {
-            commandRecognition.lang = getAppLanguage() === 'id' ? 'id-ID' : 'en-US';
+            commandRecognition.lang = coraLocale();
             commandRecognition.continuous = true;
             commandRecognition.interimResults = false;
             commandRecognition.onresult = (event: any) => {
@@ -4079,6 +3995,8 @@ export default function LoginPortal({
                 // Non-secret diagnostics to distinguish threshold, margin and
                 // recording-quality failures during rollout/trial.
                 console.info('[CoreAnalytics VoiceAuth]', {
+                  http_status: res.status,
+                  code: data.code ?? null,
                   decision: data.decision,
                   best_score: data.best_score ?? null,
                   second_best_score: data.second_best_score ?? null,
@@ -4101,6 +4019,7 @@ export default function LoginPortal({
                     the browser. Voice embeddings stay backend-only.
                   */
                   rememberAuthenticatedUser(identity, data.access, 'voice');
+                  if (commandTranscript && !pendingPostLoginRouteRef.current) rememberCoraLanguage(commandTranscript);
 
                   handleAuthenticatedUser(
                     identity.display_name ||
@@ -4122,6 +4041,15 @@ export default function LoginPortal({
                   'idle'
                 );
 
+                if (res.status === 423 || data.code === 'PG_VOICE_NOT_MIGRATED') {
+                  pendingPostLoginRouteRef.current = null;
+                  setVoiceSessionActive(false);
+                  setStatusMessage(getAppLanguage() === 'id'
+                    ? 'Akses suara belum tersedia. Silakan gunakan login manual.'
+                    : 'Voice access is unavailable. Please use manual login.');
+                  return;
+                }
+
                 if (
                   data.decision ===
                   'AMBIGUOUS'
@@ -4133,7 +4061,7 @@ export default function LoginPortal({
                   SciFiAudio.failure();
 
                   speakText(
-                    getAppLanguage() === 'id' ? 'Identitas suara belum dapat dipastikan. Silakan coba lagi.' : 'Your voice identity could not be confirmed. Please try again.'
+                    getCoraLanguage() === 'id' ? 'Identitas suara belum dapat dipastikan. Silakan coba lagi.' : 'Your voice identity could not be confirmed. Please try again.'
                   );
 
                   return;
@@ -4151,7 +4079,7 @@ export default function LoginPortal({
                   SciFiAudio.failure();
 
                   speakText(
-                    getAppLanguage() === 'id' ? 'Kualitas suara kurang baik. Silakan coba lagi.' : 'The audio quality was insufficient. Please try again.'
+                    getCoraLanguage() === 'id' ? 'Kualitas suara kurang baik. Silakan coba lagi.' : 'The audio quality was insufficient. Please try again.'
                   );
 
                   return;
@@ -4162,13 +4090,13 @@ export default function LoginPortal({
                   'UNKNOWN'
                 ) {
                   setStatusMessage(
-                    getAppLanguage() === 'id' ? 'Suara belum dikenali.' : 'Your voice was not recognized.'
+                    getCoraLanguage() === 'id' ? 'Suara belum dikenali.' : 'Your voice was not recognized.'
                   );
 
                   SciFiAudio.failure();
 
                   speakText(
-                    getAppLanguage() === 'id' ? 'Suara belum dikenali.' : 'Your voice was not recognized.'
+                    getCoraLanguage() === 'id' ? 'Suara belum dikenali.' : 'Your voice was not recognized.'
                   );
 
                   return;
@@ -4277,8 +4205,10 @@ export default function LoginPortal({
   ======================================================= */
 
   const startManualVoiceListener =
-    () => {
+    (automatic = false) => {
       if (
+        loginMode !== 'voice' || document.hidden || wakeCancelRef.current ||
+        phase !== 'idle' || isManualSubmitting || isResetSubmitting ||
         isAuthenticating ||
         isSpeaking ||
         isProcessingRef.current ||
@@ -4302,7 +4232,7 @@ export default function LoginPortal({
       recognitionRef.current = rec;
       // The wake phrase has the same pronunciation in both UI languages.
       // Use the verified recognizer for it; post-login commands use the selected language.
-      rec.lang = 'id-ID';
+      rec.lang = coraLocale();
       // Stabil di Chrome: tunggu satu kalimat final lalu tutup recognition.
       // Ini tetap menerima kalimat penuh seperti
       // "Hey Cora bagaimana kondisi JEC hari ini".
@@ -4310,6 +4240,7 @@ export default function LoginPortal({
       rec.continuous = false;
       rec.maxAlternatives = 5;
 
+      if (!automatic) wakeBlockedRef.current = false;
       let finished = false;
       let receivedResult = false;
       let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
@@ -4320,22 +4251,37 @@ export default function LoginPortal({
         watchdogTimer = null;
       };
 
+      const releaseWake = (delay = 1200) => {
+        clearWatchdog();
+        wakeCancelRef.current = null;
+        wakeRetryAtRef.current = Date.now() + delay;
+      };
+      wakeCancelRef.current = () => {
+        finished = true;
+        releaseWake();
+        try { rec.abort(); } catch (e) {}
+        setIsListening(false);
+        setPhase(current => current === 'listening' ? 'idle' : current);
+      };
+
       const armWatchdog = () => {
         clearWatchdog();
         watchdogTimer = setTimeout(() => {
           if (finished) return;
           finished = true;
+          releaseWake();
           try { rec.abort(); } catch (e) {}
           setIsListening(false);
           setPhase('idle');
-          setStatusMessage(getAppLanguage() === 'id' ? 'Waktu mendengarkan selesai. Silakan coba lagi.' : 'Listening timed out. Please try again.');
+          setStatusMessage(automatic ? (getAppLanguage() === 'id' ? 'Standby CORA. Menunggu kata panggil...' : 'CORA standby. Waiting for wake phrase...') : (getAppLanguage() === 'id' ? 'Waktu mendengarkan selesai. Silakan coba lagi.' : 'Listening timed out. Please try again.'));
         }, 8000);
       };
 
       const finishToBiometric = (requestedRoute?: string | null) => {
         if (finished) return;
         finished = true;
-        clearWatchdog();
+        releaseWake();
+        pendingPostLoginRouteRef.current = null;
 
         if (requestedRoute) {
           pendingPostLoginRouteRef.current = requestedRoute;
@@ -4348,43 +4294,49 @@ export default function LoginPortal({
         triggerVoiceBiometricAuthentication();
       };
 
-      setVoiceSessionActive(true);
+      // Standby must not hide the mobile login form.
+      setVoiceSessionActive(!automatic);
       setIsListening(true);
       setPhase('listening');
       setStatusMessage(
         getAppLanguage() === 'id' ? 'Saya mendengarkan. Ucapkan "Hey Cora".' : 'Listening. Say "Hey Cora".'
       );
-      SciFiAudio.playBeep(880, 'sine', 0.08, 0.035);
+      if (!automatic) SciFiAudio.playBeep(880, 'sine', 0.08, 0.035);
 
       rec.onresult = (event: any) => {
+        if (finished) return;
         receivedResult = true;
         clearWatchdog();
 
         const alternatives = speechTranscriptAlternatives(event.results || []);
         const transcript = alternatives.find(containsCoraWakeWord) || alternatives[0] || '';
         const normalized = normalizeVoiceTranscript(transcript);
-        const requestedRoute = resolveRequestedPostLoginRoute(normalized) ||
-          alternatives.map(resolveRequestedPostLoginRoute).find(Boolean);
+        const routeTranscript = [transcript, ...alternatives].find(item => Boolean(resolveRequestedPostLoginRoute(item)));
+        const requestedRoute = routeTranscript ? resolveRequestedPostLoginRoute(routeTranscript) : null;
 
         console.info('[CoreAnalytics Login Voice] perintah:', normalized);
 
-        // Jika pertanyaan JEC sudah diucapkan dalam kalimat yang sama dengan
-        // wake phrase, simpan intent agar setelah biometric langsung briefing.
-        if (requestedRoute) {
+        // Keep a regular dashboard intent from the wake utterance, but never
+        // execute it until the biometric login and menu check both succeed.
+        if (requestedRoute && routeTranscript) {
+          rememberCoraLanguage(routeTranscript);
           finishToBiometric(requestedRoute);
           return;
         }
 
         const hasWakePhrase =
           containsCoraWakeWord(normalized) ||
-          normalized.includes('login');
+          (!automatic && normalized.includes('login'));
 
         if (hasWakePhrase) {
+          rememberCoraLanguage(transcript);
           finishToBiometric();
           return;
         }
 
         finished = true;
+        releaseWake();
+        try { rec.abort(); } catch (e) {}
         setIsListening(false);
         setPhase('idle');
         setStatusMessage(getAppLanguage() === 'id' ? 'Saya belum mendengar kata panggil Cora. Silakan coba lagi.' : 'I did not hear Cora. Please try again.');
@@ -4392,8 +4344,12 @@ export default function LoginPortal({
 
       rec.onerror = (event: any) => {
         if (finished) return;
-        clearWatchdog();
         finished = true;
+        const error = event?.error;
+        if (['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(error)) {
+          wakeBlockedRef.current = true;
+        }
+        releaseWake(error === 'no-speech' ? 1200 : 5000);
         setIsListening(false);
         setPhase('idle');
         setStatusMessage(
@@ -4405,8 +4361,8 @@ export default function LoginPortal({
 
       rec.onend = () => {
         if (finished || receivedResult) return;
-        clearWatchdog();
         finished = true;
+        releaseWake();
         setIsListening(false);
         setPhase('idle');
         setStatusMessage(getAppLanguage() === 'id' ? 'Tidak ada perintah suara yang terdeteksi. Silakan coba lagi.' : 'No voice command was detected. Please try again.');
@@ -4418,12 +4374,64 @@ export default function LoginPortal({
       try {
         rec.start();
       } catch (e) {
-        clearWatchdog();
         finished = true;
+        wakeBlockedRef.current = true;
+        releaseWake(5000);
         setIsListening(false);
         setPhase('idle');
       }
     };
+
+  // Keep the current render's listener without restarting permission monitoring.
+  const wakeStartRef = useRef(startManualVoiceListener);
+  wakeStartRef.current = startManualVoiceListener;
+  const standbyReadyRef = useRef(false);
+  standbyReadyRef.current = loginMode === 'voice' &&
+    phase === 'idle' && !isSpeaking && !isAuthenticating &&
+    !isManualSubmitting && !isResetSubmitting && !isListening;
+
+  useEffect(() => {
+    if (loginMode !== 'voice') {
+      wakeCancelRef.current?.();
+      return;
+    }
+    let disposed = false;
+    let permission: PermissionStatus | undefined;
+    const tick = () => {
+      if (disposed || document.hidden || !window.isSecureContext ||
+          permission?.state !== 'granted' || wakeBlockedRef.current ||
+          !standbyReadyRef.current || isProcessingRef.current ||
+          transitionStartedRef.current || wakeCancelRef.current ||
+          Date.now() < wakeRetryAtRef.current || window.speechSynthesis?.speaking) return;
+      if (!(window as any).SpeechRecognition && !(window as any).webkitSpeechRecognition) return;
+      wakeStartRef.current(true);
+    };
+    const permissionChanged = () => {
+      if (permission?.state !== 'granted') wakeCancelRef.current?.();
+      else { wakeBlockedRef.current = false; tick(); }
+    };
+    const visibilityChanged = () => {
+      if (document.hidden) wakeCancelRef.current?.();
+      else tick();
+    };
+    navigator.permissions?.query({ name: 'microphone' as PermissionName }).then(result => {
+      if (disposed) return;
+      permission = result;
+      permission.addEventListener('change', permissionChanged);
+      tick();
+    }).catch(() => { /* Manual voice access remains available. */ });
+    const timer = window.setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', visibilityChanged);
+    window.addEventListener('focus', tick);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      permission?.removeEventListener('change', permissionChanged);
+      document.removeEventListener('visibilitychange', visibilityChanged);
+      window.removeEventListener('focus', tick);
+      wakeCancelRef.current?.();
+    };
+  }, [loginMode]);
 
   /* =======================================================
      GLOBAL VOICE COMMAND
@@ -4435,20 +4443,19 @@ export default function LoginPortal({
       const normalized = normalizeVoiceTranscript(cmd);
       const requestedRoute = resolveRequestedPostLoginRoute(normalized);
 
-      if (requestedRoute) {
-        pendingPostLoginRouteRef.current = requestedRoute;
-      }
-
       const hasWakePhrase =
         containsCoraWakeWord(normalized) ||
         normalized.includes('login');
 
       if (
         (hasWakePhrase || requestedRoute) &&
+        loginMode === 'voice' && !document.hidden &&
+        !wakeCancelRef.current &&
         !isProcessingRef.current &&
         !isAuthenticating &&
         !transitionStartedRef.current
       ) {
+        pendingPostLoginRouteRef.current = requestedRoute || null;
         triggerVoiceBiometricAuthentication();
       }
     };
@@ -4467,6 +4474,7 @@ export default function LoginPortal({
   }, [
     triggerVoiceBiometricAuthentication,
     isAuthenticating,
+    loginMode,
     resolveRequestedPostLoginRoute,
   ]);
 
@@ -5278,6 +5286,7 @@ export default function LoginPortal({
                     type="button"
                     onClick={() => {
                       if (isAuthenticating || isVerified) return;
+                      wakeCancelRef.current?.();
                       setLoginMode('manual');
                       setManualPanel('login');
                       setStatusMessage(language === 'id' ? 'Login manual siap digunakan.' : 'Manual login is ready.');
@@ -5344,19 +5353,20 @@ export default function LoginPortal({
                     </div>
                   </div>
 
-                  {/* Voice action - DEV bypass intentionally removed */}
                   <div className="mt-3 px-2">
                     <button
                       data-tour="login-voice-auth"
                       type="button"
-                      onClick={startManualVoiceListener}
+                      onClick={() => {
+                        if (!isListening && !wakeCancelRef.current) startManualVoiceListener(false);
+                      }}
                       disabled={isListening || isAuthenticating || isVerified}
                       className={`login-auth-action group relative h-11 w-full overflow-hidden rounded-md border px-3 backdrop-blur-sm transition-all ${
                         isVerified
                           ? 'border-emerald-400/35 bg-emerald-950/28'
                           : isAuthenticating
                           ? 'border-amber-400/35 bg-amber-950/28'
-                          : 'border-sky-400/28 bg-[#031421]/78 hover:border-sky-300/55 hover:bg-[#062034]/90'
+                          : 'border-sky-400/28 bg-[#031421]/78 enabled:hover:border-sky-300/55 enabled:hover:bg-[#062034]/90'
                       }`}
                     >
                       {(isListening || isAuthenticating) && (
@@ -5395,7 +5405,7 @@ export default function LoginPortal({
                           </div>
                         </div>
 
-                        <span className="text-[14px] text-sky-400/45 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:text-sky-200">
+                        <span className="text-[14px] text-sky-400/45 transition-transform duration-300 group-enabled:group-hover:translate-x-0.5 group-enabled:group-hover:text-sky-200">
                           ›
                         </span>
                       </div>

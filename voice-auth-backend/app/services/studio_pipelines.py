@@ -125,16 +125,18 @@ class PipelineStore:
             except PipelineError as exc:
                 if str(exc) != 'PIPELINE_ROW_ACCESS_BLOCKED': raise
         return visible
-    def output(self,owner,output_id):
+    def output(self,owner,output_id,*,require_row_policy=False):
         row=self.call('Output',owner,OutputVersionID=identifier(output_id))
         run = self._job(owner, row.get('run_id'))
         row['pipeline_id'] = run['pipeline_id']
-        if os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED','').strip().lower() == 'true':
+        if require_row_policy or os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED','').strip().lower() == 'true':
+            from functools import partial
             from app.services.studio_row_access_lineage import require_unprotected_output
             from app.services.studio_row_access_metadata import source_protected_for_pipeline
             from app.services.studio_row_access_policy import RowAccessPolicyError
             try:
-                require_unprotected_output(owner,row,self,source_protected_for_pipeline)
+                resolver = partial(source_protected_for_pipeline, required=True) if require_row_policy else source_protected_for_pipeline
+                require_unprotected_output(owner,row,self,resolver)
             except RowAccessPolicyError as exc:
                 if str(exc)=='ROW_ACCESS_DERIVED_OUTPUT_BLOCKED':
                     raise PipelineError('PIPELINE_ROW_ACCESS_BLOCKED',403) from None

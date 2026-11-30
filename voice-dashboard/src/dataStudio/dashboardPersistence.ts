@@ -1,3 +1,4 @@
+import { chartColumns } from './visualization/chartTypes';
 import type { ChartConfig, SavedChart } from './visualization/chartTypes';
 export type PersistedPage = { id: string; name: string };
 export type PersistedFrame = { id: string; page_id: string; x: number; y: number; w: number; h: number };
@@ -16,21 +17,55 @@ export function dashboardFingerprint(name:string, document:DashboardDocument):st
 }
 const BASE='/voice-api/api/studio';
 const csrf=()=>decodeURIComponent(document.cookie.split('; ').find(item=>item.startsWith('core_csrf='))?.substring(10)||'');
+export class DashboardApiError extends Error {
+  readonly status:number;
+  constructor(message:string, status:number) {super(message); this.status=status;}
+}
+export function dashboardDesignerPath(native:boolean, id?:string):string {
+  const base=native ? '/native-designer/dashboards' : '/designer/dashboards';
+  return id ? `${base}/${encodeURIComponent(id)}` : base;
+}
 export async function dashboardApi<T>(path:string,method='GET',body?:unknown):Promise<T>{
   const response=await fetch(`${BASE}${path}`,{method,credentials:'include',cache:'no-store',headers:method==='GET'?{}:{'Content-Type':'application/json','X-CSRF-Token':csrf()},body:body===undefined?undefined:JSON.stringify(body)});
   const result=await response.json().catch(()=>({}));
-  if(!response.ok||result.success===false) throw new Error(result.code||`HTTP_${response.status}`);
+  if(!response.ok||result.success===false) throw new DashboardApiError(result.code||`HTTP_${response.status}`,response.status);
   return result.data as T;
 }
-export async function hydrateDashboard(name:string,document:DashboardDocument,viewerDashboardId?:string):Promise<LoadedDashboard>{
+export type DashboardCatalogEntry = {dashboard_id:string;dashboard_name:string;version:number;access_level?:number;provider:'legacy'|'native';publishedVersion?:number};
+export async function loadLobbyDashboards(includeNative:boolean):Promise<{entries:DashboardCatalogEntry[];notices:string[]}> {
+  const load=async(native:boolean):Promise<DashboardCatalogEntry[]>=>{
+    const rows=await dashboardApi<unknown>(native ? `${dashboardDesignerPath(true)}/folder` : dashboardDesignerPath(false));
+    if(!Array.isArray(rows)) throw new Error('DASHBOARD_METADATA_UNAVAILABLE');
+    return rows.map((row:unknown)=>{
+      if(!row || typeof row!=='object') throw new Error('DASHBOARD_METADATA_UNAVAILABLE');
+      const item=row as Record<string,unknown>;
+      const name=native ? item.name : item.dashboard_name;
+      if(typeof item.dashboard_id!=='string' || !item.dashboard_id || typeof name!=='string' || !Number.isInteger(item.version)) throw new Error('DASHBOARD_METADATA_UNAVAILABLE');
+      return {dashboard_id:item.dashboard_id,dashboard_name:name,version:item.version as number,
+        publishedVersion: native && typeof item.published_version==='number' ? item.published_version : undefined,
+        access_level:typeof item.access_level==='number' ? item.access_level : 30,provider:native?'native':'legacy'};
+    });
+  };
+  const requests=[load(false),...(includeNative?[load(true)]:[])];
+  const results=await Promise.allSettled(requests);
+  for(const result of results) if(result.status==='rejected' && result.reason instanceof DashboardApiError && (result.reason.status===401 || result.reason.status===403)) throw result.reason;
+  if(results.every(result=>result.status==='rejected')) throw new Error('DASHBOARD_METADATA_UNAVAILABLE');
+  const entries:DashboardCatalogEntry[]=[];const notices:string[]=[];
+  results.forEach((result,index)=>{
+    if(result.status==='fulfilled') entries.push(...result.value);
+    else notices.push(index ? 'Draft dashboard pribadi belum dapat dimuat.' : 'Dashboard tersimpan belum dapat dimuat.');
+  });
+  return {entries,notices};
+}
+export async function hydrateDashboard(name:string,document:DashboardDocument,viewerDashboardId?:string,nativeDraft=false):Promise<LoadedDashboard>{
   if(document.version!==2 || !Array.isArray(document.cards) || !Array.isArray(document.pages) || !Array.isArray(document.frames) || !Array.isArray(document.blocks)) throw new Error('DASHBOARD_FORMAT_UNSUPPORTED');
   const ids=[...new Set(document.cards.map(card=>card.chart_id))];
   const pairs=await Promise.all(ids.map(async id=>{
     const viewerBase=viewerDashboardId ? `/designer/dashboards/${encodeURIComponent(viewerDashboardId)}/charts/${encodeURIComponent(id)}` : '';
-    const chart=await dashboardApi<SavedChart>(viewerBase || `/charts/${encodeURIComponent(id)}`);
+    const chart=await dashboardApi<SavedChart>(viewerBase || `${nativeDraft ? '/native-charts' : '/charts'}/${encodeURIComponent(id)}`);
     const config:ChartConfig=chart.config;
-    const schema=await dashboardApi<{columns:{name:string;type:string}[]}>(viewerBase ? `${viewerBase}/columns?kind=${encodeURIComponent(config.dataset_kind)}` : `/charts/datasets/${encodeURIComponent(config.dataset_id)}/columns?kind=${encodeURIComponent(config.dataset_kind)}`);
-    return [id,{chart,columns:schema.columns}] as const;
+    const schema=await dashboardApi<{columns:{name:string;type:string}[]}>(viewerBase ? `${viewerBase}/columns?kind=${encodeURIComponent(config.dataset_kind)}` : `${nativeDraft ? '/native-chart-query' : '/charts'}/datasets/${encodeURIComponent(config.dataset_id)}/columns?kind=${encodeURIComponent(config.dataset_kind)}`);
+    return [id,{chart,columns:chartColumns(config,schema.columns)}] as const;
   }));
   return {name,document,charts:Object.fromEntries(pairs)};
 }

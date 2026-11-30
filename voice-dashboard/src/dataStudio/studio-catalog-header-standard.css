@@ -1,0 +1,78 @@
+/* Data Studio catalogue headers only. Preserve editor, preview and inspector layouts. */
+.studio-window[data-aurora-deck="v5"] .studio-window-content :is(.connections-page > .connections-wrap > .u-dataset-header, .studio-etl-landing > .u-dataset-header, .ca-chart-library:not(.is-analyzer) > .u-dataset-header, .datasets-page-catalog .datasets-catalog-heading-compact, .ca-scheduler:not(.ca-scheduler-embedded) > .studio-dense-toolbar) {
+  box-sizing:border-box; position:relative; display:flex!important; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  min-height:68px!important; height:auto!important; padding:10px 16px!important; margin:0 0 8px!important; gap:8px 12px!important;
+  background:linear-gradient(103deg,color-mix(in srgb,var(--core-primary) 9%,var(--core-surface-strong,var(--core-control))),color-mix(in srgb,var(--core-surface-strong,var(--core-control)) 85%,transparent) 72%,transparent)!important;
+  border:0!important; border-bottom:1px solid var(--core-border)!important; border-radius:0 16px 2px 2px!important; box-shadow:none!important;
+}
+.studio-window[data-aurora-deck="v5"] .studio-window-content :is(.connections-page > .connections-wrap > .u-dataset-header, .studio-etl-landing > .u-dataset-header, .ca-chart-library:not(.is-analyzer) > .u-dataset-header, .datasets-page-catalog .datasets-catalog-heading-compact, .ca-scheduler:not(.ca-scheduler-embedded) > .studio-dense-toolbar)::before {
+  content:"";position:absolute;left:0;top:10px!important;bottom:10px!important;width:2px;border-radius:2px;background:linear-gradient(to bottom,transparent,var(--core-primary),transparent)!important;pointer-events:none;
+}
+.studio-window[data-aurora-deck="v5"] .studio-window-content :is(.connections-page > .connections-wrap > .u-dataset-header, .studio-etl-landing > .u-dataset-header, .ca-chart-library:not(.is-analyzer) > .u-dataset-header, .datasets-page-catalog .datasets-catalog-heading-compact, .ca-scheduler:not(.ca-scheduler-embedded) > .studio-dense-toolbar) :is(h1,h2) {
+  font-size:clamp(18px,1.5vw,22px)!important;line-height:1.2!important;letter-spacing:-.04em;font-weight:750!important;margin:0;
+}
+.studio-window[data-aurora-deck="v5"] .studio-window-content :is(.connections-page > .connections-wrap > .u-dataset-header, .studio-etl-landing > .u-dataset-header, .ca-chart-library:not(.is-analyzer) > .u-dataset-header, .datasets-page-catalog .datasets-catalog-heading-compact) :is(.u-dataset-heading,.datasets-catalog-identity) {gap:8px;min-width:0;flex-wrap:wrap;}
+.studio-window[data-aurora-deck="v5"] .studio-window-content :is(.connections-page > .connections-wrap > .u-dataset-header, .studio-etl-landing > .u-dataset-header, .ca-chart-library:not(.is-analyzer) > .u-dataset-header) .u-dataset-heading-mark {width:24px;flex-basis:24px;font-size:16px;}
+.studio-window[data-aurora-deck="v5"] .studio-window-content .datasets-page-catalog .datasets-catalog-heading-compact .datasets-catalog-identity::before {width:24px!important;font-size:16px!important;}
+.studio-window[data-aurora-deck="v5"] .studio-window-content :is(.connections-page > .connections-wrap > .u-dataset-header, .studio-etl-landing > .u-dataset-header, .ca-chart-library:not(.is-analyzer) > .u-dataset-header, .datasets-page-catalog .datasets-catalog-heading-compact) :is(.u-dataset-actions,.datasets-catalog-actions) {gap:6px;flex-wrap:wrap;margin-left:auto;}
+.studio-window[data-aurora-deck="v5"] .studio-window-content :is(.connections-page > .connections-wrap > .u-dataset-header, .studio-etl-landing > .u-dataset-header, .ca-chart-library:not(.is-analyzer) > .u-dataset-header, .datasets-page-catalog .datasets-catalog-heading-compact, .ca-scheduler:not(.ca-scheduler-embedded) > .studio-dense-toolbar) button {min-height:36px!important;height:auto!important;padding-block:6px;}
+.studio-window[data-aurora-deck="v5"] .studio-window-content :is(.connections-page > .connections-wrap > .u-dataset-header, .studio-etl-landing > .u-dataset-header, .ca-chart-library:not(.is-analyzer) > .u-dataset-header, .datasets-page-catalog .datasets-catalog-heading-compact) button.universe-refresh-icon {width:36px!important;min-width:36px!important;flex-basis:36px;height:36px!important;}
+.studio-window[data-aurora-deck="v5"] .studio-window-content .ca-scheduler:not(.ca-scheduler-embedded) > .studio-dense-toolbar {justify-content:flex-start;}
+@media(max-width:600px){
+.studio-window[data-aurora-deck="v5"] .studio-window-content :is(.connections-page > .connections-wrap > .u-dataset-header, .studio-etl-landing > .u-dataset-header, .ca-chart-library:not(.is-analyzer) > .u-dataset-header, .datasets-page-catalog .datasets-catalog-heading-compact, .ca-scheduler:not(.ca-scheduler-embedded) > .studio-dense-toolbar){min-height:0!important;padding:10px 12px!important;}
+}
+
+/* Data Vision editor only — compact header, preserve existing theme and controls. */
+.studio-window[data-aurora-deck="v5"] .studio-window-content .ca-chart-library.is-analyzer > .u-dataset-header {
+  box-sizing: border-box;
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  min-height: 56px !important;
+  height: auto !important;
+  padding: 8px 16px !important;
+  margin: 0 0 8px !important;
+  gap: 6px 12px !important;
+}
+.studio-window[data-aurora-deck="v5"] .studio-window-content .ca-chart-library.is-analyzer > .u-dataset-header::before {
+  top: 8px !important;
+  bottom: 8px !important;
+}
+.studio-window[data-aurora-deck="v5"] .studio-window-content .ca-chart-library.is-analyzer > .u-dataset-header .u-dataset-heading {
+  min-width: 0;
+  gap: 8px !important;
+  flex-wrap: wrap;
+}
+.studio-window[data-aurora-deck="v5"] .studio-window-content .ca-chart-library.is-analyzer > .u-dataset-header :is(h1,h2) {
+  font-size: clamp(18px, 1.5vw, 22px) !important;
+  line-height: 1.2 !important;
+  margin: 0 !important;
+}
+.studio-window[data-aurora-deck="v5"] .studio-window-content .ca-chart-library.is-analyzer > .u-dataset-header .u-dataset-heading-mark {
+  width: 24px !important;
+  min-width: 24px !important;
+  height: 24px !important;
+  flex: 0 0 24px !important;
+  font-size: 16px !important;
+}
+.studio-window[data-aurora-deck="v5"] .studio-window-content .ca-chart-library.is-analyzer > .u-dataset-header .u-dataset-actions {
+  margin-left: auto;
+  gap: 6px !important;
+  flex-wrap: wrap;
+}
+.studio-window[data-aurora-deck="v5"] .studio-window-content .ca-chart-library.is-analyzer > .u-dataset-header .u-dataset-actions > button {
+  min-height: 34px !important;
+  height: auto !important;
+  padding: 6px 12px !important;
+}
+@media (max-width: 600px) {
+  .studio-window[data-aurora-deck="v5"] .studio-window-content .ca-chart-library.is-analyzer > .u-dataset-header {
+    min-height: 0 !important;
+    padding: 8px 10px !important;
+  }
+  .studio-window[data-aurora-deck="v5"] .studio-window-content .ca-chart-library.is-analyzer > .u-dataset-header .u-dataset-actions {
+    margin-left: 0;
+  }
+}

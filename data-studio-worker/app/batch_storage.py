@@ -42,7 +42,8 @@ def publish_outputs(root,run_id,outputs,progress=None):
             frame.write.mode('errorifexists').option('compression','snappy').parquet(str(path))
             # Count the persisted artifact, not a separately re-executed source query.
             persisted=frame.sparkSession.read.parquet(str(path))
-            manifest['outputs'].append({'id':item['id'],'name':item['name'],'path':relative,'row_count':persisted.count(),'schema':persisted.schema.jsonValue()})
+            row_count = persisted.count()
+            manifest['outputs'].append({'id':item['id'],'name':item['name'],'path':relative,'row_count':row_count,'schema':persisted.schema.jsonValue()})
         with (staging/'manifest.json').open('x',encoding='utf-8') as file:
             json.dump(manifest,file,ensure_ascii=False,allow_nan=False);file.flush();os.fsync(file.fileno())
         # Same filesystem, unique immutable run ID; never overwrite an existing version.
@@ -55,6 +56,9 @@ def publish_outputs(root,run_id,outputs,progress=None):
             if final.exists():raise BatchError('OUTPUT_ALREADY_EXISTS')
             staging.rename(final)
         finally:reservation.unlink(missing_ok=True)
+        if progress:
+            for item in manifest['outputs']:
+                progress(item['id'], 'COMPLETE', {'main': item['row_count']})
         return manifest
     finally:
         if staging.exists():shutil.rmtree(staging)

@@ -16,6 +16,20 @@ export type GraphNode = { id: string; data: PreviewData };
 export type GraphEdge = { source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null };
 type Names = string[] | undefined;
 type Ref = { node: string; port: string };
+export function canConnectPipelineInput(edges: GraphEdge[], edge: GraphEdge) {
+  return edge.source !== edge.target && !edges.some(existing =>
+    existing.target === edge.target && (existing.targetHandle ?? null) === (edge.targetHandle ?? null));
+}
+
+export function duplicateJoinInput(edges: (GraphEdge & { id: string })[], nodeId: string) {
+  const inputs = edges.filter(edge => edge.target === nodeId);
+  if (inputs.length !== 2) return;
+  const port = inputs[0].targetHandle;
+  if ((port === 'left' || port === 'right') && inputs[1].targetHandle === port) {
+    return { edgeId: inputs[1].id, port: port === 'left' ? 'right' : 'left' };
+  }
+}
+
 export function needsGraph(nodes: GraphNode[], edges: GraphEdge[]) {
   return nodes.some(node => node.data.label === 'Input File' || node.data.destination) || nodes.some(node => AI_STEPS.includes(node.data.label) || PERFORMANCE_STEPS.includes(node.data.label) || SCIENCE_STEPS.includes(node.data.label) || RELATIONAL_STEPS.includes(node.data.label) || SCRIPTING_STEPS.includes(node.data.label) || node.data.filterExpression?.trim()) || nodes.filter(node => ['Fixed Input', 'Input Dataset'].includes(node.data.label)).length > 1 || nodes.filter(node => node.data.label === 'Output Dataset').length > 1 || nodes.some(node => edges.filter(edge => edge.source === node.id).length > 1);
 }
@@ -37,7 +51,12 @@ export function compileGraph(nodes: GraphNode[], edges: GraphEdge[], datasetColu
     incoming.forEach(edge => visit(nodes.find(item => item.id === edge.source)!));
     const ordered = JOIN_STEPS.includes(node.data.label) || SUPERVISED_STEPS.includes(node.data.label) ? [...incoming].sort((a, b) => (['left', 'train'].includes(a.targetHandle ?? '') ? 0 : 1) - (['left', 'train'].includes(b.targetHandle ?? '') ? 0 : 1)) : incoming;
     const refs = ordered.map(edge => ({ node: edge.source, port: edge.sourceHandle || 'main' }));
-    inputColumns[node.id] = refs.map(ref => ports[ref.node]?.[ref.port]);
+    const slots = JOIN_STEPS.includes(node.data.label) ? ['left', 'right']
+      : SUPERVISED_STEPS.includes(node.data.label) ? ['train', 'predict'] : null;
+    inputColumns[node.id] = slots ? slots.map(slot => {
+      const edge = incoming.find(item => item.targetHandle === slot);
+      return edge && ports[edge.source]?.[edge.sourceHandle || 'main'];
+    }) : refs.map(ref => ports[ref.node]?.[ref.port]);
     ancestors[node.id] = new Set(refs.flatMap(ref => [ref.node, ...(ancestors[ref.node] ?? [])]));
     availableStores[node.id] = Object.values(stores).filter(store => ancestors[node.id].has(store.id));
     try {
@@ -55,7 +74,7 @@ export function compileGraph(nodes: GraphNode[], edges: GraphEdge[], datasetColu
         sources.push({ id: node.id, kind: 'file', file_source_id: data.fileSource!.source_id, schema: data.fileSource!.columns });
       } else if (data.label === 'Input Dataset') {
         if (!data.datasetId) fail('Pilih dataset pada Input Dataset.');
-        ports[node.id] = { main: datasetColumns[data.datasetId!] }; sources.push({ id: node.id, kind: 'dataset', dataset_id: data.datasetId });
+        ports[node.id] = { main: datasetColumns[data.datasetId!] ?? datasetColumns[data.datasetId!.toLowerCase()] }; sources.push({ id: node.id, kind: 'dataset', dataset_id: data.datasetId });
       } else if (data.label === 'Output Dataset') {
         const name = data.outputName?.trim() || `Output ${outputs.length + 1}`; if (name.length > 150) fail('Nama output maksimal 150 karakter.');
         outputs.push({ id: node.id, name, input: refs[0], ...(data.destination ? { destination: data.destination } : {}) }); ports[node.id] = { main: inputColumns[node.id][0] };

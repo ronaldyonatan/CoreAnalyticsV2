@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { managementCsrfHeaders } from '../management/managementCsrf';
 
 const API_BASE =
   import.meta.env.VITE_VOICE_API_URL ||
-  'http://127.0.0.1:5001';
+  '/voice-api';
 
 interface AccountUser {
   user_id: string;
@@ -131,6 +132,7 @@ export default function MyAccount({
   const [showVoicePassword, setShowVoicePassword] = useState(false);
   const [voiceVerified, setVoiceVerified] = useState(false);
   const [voiceProfile, setVoiceProfile] = useState<VoiceProfile | null>(null);
+  const [replacingVoice, setReplacingVoice] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [voiceError, setVoiceError] = useState('');
   const [voiceMessage, setVoiceMessage] = useState('');
@@ -170,6 +172,7 @@ export default function MyAccount({
     setSamples([]);
     setVoicePassword('');
     setShowVoicePassword(false);
+    setReplacingVoice(false);
     setVoiceVerified(false);
     setVoiceProfile(null);
     setVoiceBusy(false);
@@ -279,7 +282,8 @@ export default function MyAccount({
     try {
       const response = await fetch(`${API_BASE}/api/auth/voice-profile-self`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...managementCsrfHeaders() },
         body: JSON.stringify({
           username: user.username,
           current_password: voicePassword,
@@ -292,7 +296,7 @@ export default function MyAccount({
 
       setVoiceVerified(true);
       setVoiceProfile(result.voice_profile ?? null);
-      if (result.voice_profile) setVoicePassword('');
+
       setVoiceMessage(
         result.voice_profile
           ? 'Identity verified. Voice profile aktif ditemukan.'
@@ -308,9 +312,10 @@ export default function MyAccount({
   };
 
   const startRecording = async () => {
-    if (recording || voiceBusy || !voiceVerified || voiceProfile || samples.length >= 5) return;
+    if (recording || voiceBusy || !voiceVerified || (voiceProfile && !replacingVoice) || samples.length >= 5) return;
     setVoiceError('');
     setVoiceMessage('');
+    setVoiceBusy(true);
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -341,6 +346,7 @@ export default function MyAccount({
       };
 
       recorder.onstop = () => {
+        if (recorderRef.current !== recorder) return;
         const durationMs = recordStartedAtRef.current
           ? Date.now() - recordStartedAtRef.current
           : 0;
@@ -366,13 +372,14 @@ export default function MyAccount({
     } catch (error) {
       setVoiceError(error instanceof Error ? error.message : 'Microphone tidak dapat digunakan.');
       stopMedia();
+    } finally {
+      setVoiceBusy(false);
     }
   };
 
   const stopRecording = () => {
     const recorder = recorderRef.current;
     if (recorder && recorder.state === 'recording') recorder.stop();
-    setRecording(false);
   };
 
   const deleteSample = (index: number) => {
@@ -387,7 +394,7 @@ export default function MyAccount({
   };
 
   const enrollVoice = async () => {
-    if (voiceBusy || !voiceVerified || voiceProfile) return;
+    if (voiceBusy || !voiceVerified || (voiceProfile && !replacingVoice)) return;
     if (samples.length !== 5) {
       setVoiceError('Enrollment membutuhkan tepat 5 sample suara.');
       return;
@@ -401,6 +408,9 @@ export default function MyAccount({
       const form = new FormData();
       form.append('username', user.username);
       form.append('current_password', voicePassword);
+      if (replacingVoice && voiceProfile?.voice_profile_id) {
+        form.append('replace_profile_id', voiceProfile.voice_profile_id);
+      }
 
       samples.forEach((sample, index) => {
         const extension = sample.blob.type.includes('mp4') ? 'm4a' : 'webm';
@@ -409,23 +419,28 @@ export default function MyAccount({
 
       const response = await fetch(`${API_BASE}/api/auth/voice-enroll-self`, {
         method: 'POST',
+        credentials: 'include',
+        headers: managementCsrfHeaders(),
         body: form,
       });
       const result = await response.json();
       if (!response.ok || !result.success) {
+        if (response.status === 401 || result.code === 'VOICE_PROFILE_CHANGED') resetVoice();
         throw new Error(result.message || 'Voice enrollment gagal.');
       }
 
       revokeSamples(samples);
       setSamples([]);
       setVoiceProfile(result.voice_profile ?? {
+        voice_profile_id: result.voice_profile_id,
         sample_count: result.sample_count ?? 5,
         model_name: result.model_name,
         model_version: result.model_version,
         is_active: true,
       });
       setVoicePassword('');
-      setVoiceMessage('Voice profile berhasil didaftarkan. Voice Login sekarang dapat digunakan.');
+      setReplacingVoice(false);
+      setVoiceMessage(replacingVoice ? 'Voice profile berhasil diperbarui.' : 'Voice profile berhasil didaftarkan.');
     } catch (error) {
       setVoiceError(error instanceof Error ? error.message : 'Voice enrollment gagal.');
       setVoiceMessage('');
@@ -511,7 +526,7 @@ export default function MyAccount({
                     <button type="submit" className="primary" disabled={voiceBusy}>{voiceBusy ? 'Verifying...' : 'Verify Identity'}</button>
                   </div>
                 </form>
-              ) : voiceProfile ? (
+              ) : voiceProfile && !replacingVoice ? (
                 <div className="my-account-voice-status enrolled">
                   <div className="my-account-status-orb">✓</div>
                   <div className="my-account-status-copy">
@@ -524,15 +539,20 @@ export default function MyAccount({
                     <div><span>Version</span><strong>{String(voiceProfile.model_version ?? '—')}</strong></div>
                     <div><span>Updated</span><strong>{formatProfileDate(String(voiceProfile.updated_at ?? voiceProfile.created_at ?? ''))}</strong></div>
                   </div>
-                  <div className="my-account-note">
-                    Re-enrollment belum diaktifkan pada self-service versi pertama agar profile biometric aktif tidak tertimpa tanpa prosedur penggantian yang aman.
+                  <div className="my-account-actions">
+                    <button type="button" className="primary" onClick={() => {
+                      setVoiceError('');
+                      setVoiceMessage('');
+                      if (voicePassword) setReplacingVoice(true);
+                      else setVoiceVerified(false);
+                    }}>{voicePassword ? 'Re-enroll Voice' : 'Verify Password to Re-enroll'}</button>
                   </div>
                 </div>
               ) : (
                 <div className="my-account-enroll">
                   <div className="my-account-enroll-head">
                     <div>
-                      <strong>New Voice Enrollment</strong>
+                      <strong>{replacingVoice ? 'Re-enroll Voice' : 'New Voice Enrollment'}</strong>
                       <span>Record exactly 5 samples. Each sample stops automatically after 8 seconds.</span>
                     </div>
                     <div className="my-account-counter">{samples.length} / 5</div>
@@ -563,8 +583,15 @@ export default function MyAccount({
                   )}
 
                   <div className="my-account-actions">
+                    {replacingVoice && <button type="button" className="secondary" disabled={recording || voiceBusy} onClick={() => {
+                      revokeSamples(samples);
+                      setSamples([]);
+                      setReplacingVoice(false);
+                      setVoiceError('');
+                      setVoiceMessage('');
+                    }}>Cancel</button>}
                     <button type="button" className="secondary" onClick={() => { revokeSamples(samples); setSamples([]); }} disabled={recording || voiceBusy || samples.length === 0}>Clear Samples</button>
-                    <button type="button" className="primary" onClick={enrollVoice} disabled={recording || voiceBusy || samples.length !== 5}>{voiceBusy ? 'Enrolling...' : 'Enroll Voice Profile'}</button>
+                    <button type="button" className="primary" onClick={enrollVoice} disabled={recording || voiceBusy || samples.length !== 5}>{voiceBusy ? 'Enrolling...' : replacingVoice ? 'Replace Voice Profile' : 'Enroll Voice Profile'}</button>
                   </div>
                 </div>
               )}

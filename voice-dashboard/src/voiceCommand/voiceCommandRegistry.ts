@@ -135,6 +135,15 @@ export const GLOBAL_VOICE_COMMANDS: VoiceCommandDefinition[] = [
     examples: ['Buka IOL Usage'], priority: 25,
   },
   {
+    id: 'nav_revenue_composition', scope: 'general', section: 'Navigation', label: 'Revenue Composition',
+    description: 'Opens the Revenue Composition dashboard.', routeKey: 'revenue_composition',
+    aliases: ['open revenue composition', 'show revenue composition', 'tampilkan revenue composition',
+      'buka revenue composition', 'tampilkan komposisi revenue', 'tampilkan komposisi pendapatan',
+      'tampilkan kontribusi revenue', 'tampilkan revenue berdasarkan penjamin',
+      'tampilkan kontribusi bpjs', 'tampilkan kontribusi pasien pribadi', 'tampilkan kontribusi b2b'],
+    examples: ['Open Revenue Composition', 'Tampilkan komposisi pendapatan'], priority: 40,
+  },
+  {
     id: 'nav_data_studio', scope: 'general', section: 'Navigation', label: 'Buka Data Studio',
     description: 'Membuka Data Studio.', routeKey: 'data_studio',
     aliases: ['akses data studio', 'buka data studio', 'open data studio', 'access data studio'],

@@ -61,9 +61,9 @@ def verify_before_response(actor, dataset_id, initial):
         raise RowAccessPolicyError('ROW_ACCESS_POLICY_CHANGED')
 
 
-def source_protected_for_pipeline(actor, dataset_id, pipeline_id, version):
+def source_protected_for_pipeline(actor, dataset_id, pipeline_id, version, *, required=False):
     """Ask only if a source is protected, bound to an accessible version."""
-    if os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED', '').strip().lower() != 'true':
+    if not required and os.environ.get('STUDIO_DATASET_ROW_ACCESS_ENABLED', '').strip().lower() != 'true':
         raise RowAccessPolicyError('ROW_ACCESS_NOT_ENABLED')
     actor, dataset_id, pipeline_id = _guid(actor), _guid(dataset_id), _guid(pipeline_id)
     if type(version) is not int or version < 1:

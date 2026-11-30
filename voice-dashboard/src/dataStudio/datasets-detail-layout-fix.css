@@ -94,3 +94,13 @@
  .studio-window-content .datasets-page-catalog .ca-dataset-detail-actions{grid-template-columns:minmax(0,1fr)}
  .studio-window-content .datasets-page-catalog .ca-dataset-detail-actions>*{grid-column:1/-1}
 }
+
+.studio-window-content .datasets-page-catalog .ca-dataset-detail-actions > :is(.datasets-catalog-archive-action,.datasets-catalog-archive-feedback) {
+  grid-column:1/-1;
+}
+.studio-window-content .datasets-page-catalog .datasets-catalog-archive-feedback {
+  margin:0;
+  color:var(--core-danger-text,var(--studio-danger,currentColor));
+  font-size:12px;
+  line-height:1.4;
+}

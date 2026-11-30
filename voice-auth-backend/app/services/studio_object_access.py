@@ -84,6 +84,15 @@ def _envelope(request_payload: dict[str, Any], *, key_hex: str | None = None,
 def execute(actor_user_id: str, action: str, object_type: str, object_id: Any,
             *, principal_type: str | None = None, principal_id: Any = None,
             access_role: str | None = None, new_owner_user_id: Any = None) -> dict[str, Any]:
+    provider = os.environ.get('STUDIO_OBJECT_ACCESS_PROVIDER', 'beam').strip().lower()
+    if provider == 'postgres':
+        # E6-B read-only opt-in; mutation disabled until migration is complete.
+        if str(action or '').upper() not in {'GET', 'CHECK'}:
+            raise AccessError('PG_OWNERSHIP_WRITE_DISABLED', 503)
+        from app.services.studio_object_access_pg_read import read_object_access
+        return read_object_access(actor_user_id, action, object_type, object_id)
+    if provider != 'beam':
+        raise AccessError('OBJECT_ACCESS_PROVIDER_INVALID', 503)
     if not _enabled('STUDIO_OBJECT_ACCESS_BEAM_ENABLED'):
         raise AccessError('BEAM_OWNERSHIP_DISABLED', 503)
     action = str(action or '').upper()

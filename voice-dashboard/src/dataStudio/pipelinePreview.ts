@@ -42,7 +42,8 @@ export function compilePreview(nodes: GraphNode[], edges: GraphEdge[], datasetCo
     throw new Error('Isi 1–30 kolom unik dan 1–50 baris pada Fixed Input (maksimal 256 karakter per nilai).');
   }
   if (!fixed && !input.datasetId) throw new Error('Pilih dataset pada node Input Dataset.');
-  let available: string[] | undefined = fixed ? columns : undefined;
+  const datasetId = input.datasetId ?? '';
+  let available: string[] | undefined = fixed ? columns : datasetColumns[datasetId] ?? datasetColumns[datasetId.toLowerCase()];
   let selected = false;
   const steps: Record<string, unknown>[] = [];
   const filters: Record<string, { mode: 'include' | 'exclude'; values: (string | null)[] }> = {};

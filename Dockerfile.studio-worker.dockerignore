@@ -1,0 +1,11 @@
+**
+!Dockerfile.studio-worker
+!data-studio-worker/
+!data-studio-worker/app/
+!data-studio-worker/app/**
+!data-studio-worker/run_batch.py
+!data-studio-worker/run_preview.py
+!data-studio-worker/drivers/
+!data-studio-worker/drivers/*.jar
+**/__pycache__
+**/*.pyc

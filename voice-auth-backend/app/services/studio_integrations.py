@@ -2,7 +2,37 @@
 import re
 import uuid
 
+RELATIONAL_DESTINATIONS = frozenset(('sqlserver', 'postgresql', 'azure_sql', 'mysql', 'mariadb'))
+
+def validate_relational_destination(value):
+    if set(value) != {'kind','connection_id','schema','table','mode','key_columns','mapping','batch_size'}:
+        raise ValueError('DESTINATION_INVALID')
+    try:
+        if str(uuid.UUID(value['connection_id'])) != value['connection_id']: raise ValueError()
+    except (ValueError, TypeError, AttributeError):
+        raise ValueError('DESTINATION_CONNECTION_INVALID') from None
+    def identifier(v):
+        return isinstance(v,str) and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,62}',v) is not None
+    if not all(identifier(value[k]) for k in ('schema','table')):
+        raise ValueError('DESTINATION_TABLE_INVALID')
+    if value['schema'].lower() in ('sys','information_schema','pg_catalog','pg_toast','mysql','performance_schema','ca_studio','ca_identity','ca_studio_preview'):
+        raise ValueError('DESTINATION_TABLE_INVALID')
+    if value['mode'] not in ('append','upsert'): raise ValueError('DESTINATION_MODE_INVALID')
+    if type(value['batch_size']) is not int or not 1 <= value['batch_size'] <= 1000:
+        raise ValueError('DESTINATION_BATCH_SIZE_INVALID')
+    mapping=value['mapping']; keys=value['key_columns']
+    if (not isinstance(mapping,dict) or not 1<=len(mapping)<=200 or
+        any(not isinstance(k,str) or not 1<=len(k)<=128 or '\x00' in k or not identifier(v) for k,v in mapping.items()) or
+        len({v.casefold() for v in mapping.values()})!=len(mapping)):
+        raise ValueError('DESTINATION_MAPPING_INVALID')
+    if (not isinstance(keys,list) or any(not identifier(k) or k not in mapping.values() for k in keys) or
+        len(set(keys))!=len(keys) or (value['mode']=='upsert' and not keys) or (value['mode']=='append' and keys)):
+        raise ValueError('DESTINATION_KEY_INVALID')
+    return value
+
 def validate_destination(value):
+    if isinstance(value,dict) and isinstance(value.get('kind'),str) and value['kind'] in RELATIONAL_DESTINATIONS:
+        return validate_relational_destination(value)
     if not isinstance(value,dict) or set(value)!={'kind','connection_id','collection','mode','id_column','mapping','batch_size','alias'} or value['kind']!='typesense':
         raise ValueError('DESTINATION_INVALID')
     try: uuid.UUID(value['connection_id'])
@@ -29,6 +59,7 @@ def bind_destinations(actor,run_id,outputs):
     for output in outputs:
         if 'destination' not in output:bound.append(dict(output));continue
         config=validate_destination(output['destination'])
+        if config['kind']!='typesense':raise ValueError('DESTINATION_NATIVE_REQUIRED')
         require_access(actor,'CONNECTION',config['connection_id'],'execute')
         target=_target(actor,config['connection_id'])
         if not isinstance(target,TypesenseTarget):raise ValueError('TYPESENSE_CONNECTION_REQUIRED')

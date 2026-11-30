@@ -7,6 +7,7 @@ path from request JSON. Requires duckdb installed in the reader environment.
 """
 from pathlib import Path
 import duckdb
+from chart_calculated_columns import calculated_projection
 
 NUMERIC = {'TINYINT','SMALLINT','INTEGER','BIGINT','HUGEINT','UTINYINT','USMALLINT',
            'UINTEGER','UBIGINT','FLOAT','DOUBLE','REAL','DECIMAL'}
@@ -31,21 +32,6 @@ def aggregate_parquet(artifact_dir:Path, spec:dict, row_access=None):
         def q(n):
             if n not in cols:raise ValueError('CHART_COLUMN_NOT_FOUND')
             return '"'+n.replace('"','""')+'"'
-        dim=spec.get('dimension') or ''
-        series=spec.get('series') or ''
-        measure=spec.get('measure') or ''
-        agg=spec.get('aggregation','count')
-        if agg not in AGGS:raise ValueError('CHART_AGG_INVALID')
-        if agg!='count' and (not measure or not any(cols.get(measure,'').startswith(x) for x in NUMERIC)):
-            raise ValueError('CHART_MEASURE_NOT_NUMERIC')
-        limit=spec.get('limit',30)
-        if type(limit)!=int or not 1<=limit<=250:raise ValueError('CHART_LIMIT_INVALID')
-        if spec.get('chart_type')!='kpi' and not dim:raise ValueError('CHART_DIMENSION_REQUIRED')
-        if spec.get('chart_type')=='filter_date' and not cols.get(dim,'').startswith(('DATE','TIMESTAMP')):
-            raise ValueError('CHART_FILTER_DATE_COLUMN_INVALID')
-        selects=[f'CAST({q(dim)} AS VARCHAR) AS dimension_value' if dim else "'Total' AS dimension_value",
-                 f'CAST({q(series)} AS VARCHAR) AS series_value' if series else 'CAST(NULL AS VARCHAR) AS series_value']
-        selects.append('COUNT(*) AS metric_value' if agg=='count' else f'{AGGS[agg]}({q(measure)}) AS metric_value')
         params=[];where=[]
         # This is a server-supplied restriction, independent of chart filters.
         # It must apply before aggregation, ordering, and limiting.
@@ -63,6 +49,31 @@ def aggregate_parquet(artifact_dir:Path, spec:dict, row_access=None):
                 params.extend(row_access['values'])
             else:
                 where.append('1=0')
+        custom, computed_types = calculated_projection(spec.get('custom_columns', []), cols)
+        prefix = ''
+        table = 'source'
+        if custom:
+            permission = ' WHERE ' + ' AND '.join(where) if where else ''
+            prefix = ('WITH authorized_source AS MATERIALIZED (SELECT * FROM source' + permission
+                      + '), chart_source AS (SELECT *, ' + ', '.join(custom) + ' FROM authorized_source) ')
+            table = 'chart_source'
+            where = []
+            cols.update(computed_types)
+        dim=spec.get('dimension') or ''
+        series=spec.get('series') or ''
+        measure=spec.get('measure') or ''
+        agg=spec.get('aggregation','count')
+        if agg not in AGGS:raise ValueError('CHART_AGG_INVALID')
+        if agg!='count' and (not measure or not any(cols.get(measure,'').startswith(x) for x in NUMERIC)):
+            raise ValueError('CHART_MEASURE_NOT_NUMERIC')
+        limit=spec.get('limit',30)
+        if type(limit)!=int or not 1<=limit<=250:raise ValueError('CHART_LIMIT_INVALID')
+        if spec.get('chart_type')!='kpi' and not dim:raise ValueError('CHART_DIMENSION_REQUIRED')
+        if spec.get('chart_type')=='filter_date' and not cols.get(dim,'').startswith(('DATE','TIMESTAMP')):
+            raise ValueError('CHART_FILTER_DATE_COLUMN_INVALID')
+        selects=[f'CAST({q(dim)} AS VARCHAR) AS dimension_value' if dim else "'Total' AS dimension_value",
+                 f'CAST({q(series)} AS VARCHAR) AS series_value' if series else 'CAST(NULL AS VARCHAR) AS series_value']
+        selects.append('COUNT(*) AS metric_value' if agg=='count' else f'{AGGS[agg]}({q(measure)}) AS metric_value')
         for f in spec.get('filters',[]):
             col=q(f['column']); op=f['operator']; value=f['value']
             if op=='contains':
@@ -75,11 +86,16 @@ def aggregate_parquet(artifact_dir:Path, spec:dict, row_access=None):
         order={'value_desc':'metric_value DESC','value_asc':'metric_value ASC',
                'dimension_asc':'dimension_value ASC','dimension_desc':'dimension_value DESC'}.get(sort)
         if not order:raise ValueError('CHART_SORT_INVALID')
-        sql='SELECT '+', '.join(selects)+' FROM source'
+        sql=prefix+'SELECT '+', '.join(selects)+' FROM '+table
         if where:sql+=' WHERE '+' AND '.join(where)
         if group:sql+=' GROUP BY '+group
         sql+=' ORDER BY '+order+f' LIMIT {limit+1}'
-        result=con.execute(sql,params).fetchall()
+        try:
+            result=con.execute(sql,params).fetchall()
+        except (duckdb.BinderException, duckdb.ParserException, duckdb.ConversionException, duckdb.OutOfRangeException):
+            if custom:
+                raise ValueError('CHART_CUSTOM_SQL_INVALID') from None
+            raise
         return {'rows':[{'dimension':str(x[0]) if x[0] is not None else '(NULL)',
                          'series':str(x[1]) if x[1] is not None else None,
                          'value':float(x[2]) if x[2] is not None else None}

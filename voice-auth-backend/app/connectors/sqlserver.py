@@ -12,7 +12,8 @@ Infrastructure exclusions still apply. Permissions and network egress controls
 remain mandatory, particularly for multi-tenant deployments.
 """
 from dataclasses import dataclass
-from contextlib import closing
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 import ipaddress
 import os
 import re
@@ -51,6 +52,30 @@ _BLOCKED_NETWORKS = tuple(ipaddress.ip_network(net) for net in (
     '168.63.129.16/32', 'fd00:ec2::254/128',
 ))
 _HOST_LABEL = re.compile(r'^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$')
+
+
+_trial_policy = ContextVar("studio_trial_sql_policy", default=(frozenset(), frozenset()))
+
+
+@contextmanager
+def trial_sql_private_ips(addresses, *, trust_certificate_ips=()):
+    """Apply explicit address permissions for the current trial connection test."""
+    token = _trial_policy.set((frozenset(addresses), frozenset(trust_certificate_ips)))
+    try:
+        yield
+    finally:
+        _trial_policy.reset(token)
+
+
+def trust_server_cert_allowed(host, encrypted):
+    if os.getenv("STUDIO_ALLOW_UNTRUSTED_CERT", "false").lower() == "true":
+        return True
+    try:
+        address = str(ipaddress.ip_address(host.strip())) if isinstance(host, str) else None
+    except ValueError:
+        return False
+    private_ips, trusted_ips = _trial_policy.get()
+    return encrypted is True and address in private_ips and address in trusted_ips
 
 
 def _valid_ip(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -155,6 +180,7 @@ def validate_sqlserver_host(host: str, port: int = 1433, *,
         if not allowed or host.lower() not in allowed:
             raise SqlTargetPolicyError('HOST_NOT_ALLOWED', 403)
 
+    literal = None
     try:
         literal = ipaddress.ip_address(host)
         candidates = [literal]
@@ -179,8 +205,11 @@ def validate_sqlserver_host(host: str, port: int = 1433, *,
         raise SqlTargetPolicyError('SQL_HOST_BLOCKED', 403)
     # Private networks require an explicit, deployment-wide trusted-runtime opt-in.
     # Never enable this for shared public SaaS workers.
-    if os.getenv('STUDIO_SQL_ALLOW_PRIVATE', 'false').strip().lower() != 'true' and any(address.is_private for address in candidates):
-        raise SqlTargetPolicyError('SQL_PRIVATE_DESTINATION_DISABLED', 403)
+    if os.getenv('STUDIO_SQL_ALLOW_PRIVATE', 'false').strip().lower() != 'true':
+        approved, _ = _trial_policy.get()
+        if any(address.is_private and (str(address) not in approved or literal != address)
+               for address in candidates):
+            raise SqlTargetPolicyError('SQL_PRIVATE_DESTINATION_DISABLED', 403)
     if networks and not all(any(address in network for network in networks
                                 if address.version == network.version) for address in candidates):
         raise SqlTargetPolicyError('SQL_NETWORK_NOT_ALLOWED', 403)
@@ -209,7 +238,7 @@ def validate_target(target: SqlServerTarget, allowed_hosts: set[str] | None = No
         raise SqlTargetPolicyError('SQL_OPTIONS_INVALID')
     if any(ch in target.password for ch in ('\r', '\n', '\x00')):
         raise SqlTargetPolicyError('SQL_CREDENTIALS_INVALID')
-    if target.trust_server_certificate and os.getenv('STUDIO_ALLOW_UNTRUSTED_CERT', 'false').lower() != 'true':
+    if target.trust_server_certificate and not trust_server_cert_allowed(target.host, target.encrypt):
         raise SqlTargetPolicyError('UNTRUSTED_CERT_DISABLED')
     return validate_sqlserver_host(target.host, target.port)
 
@@ -391,6 +420,8 @@ def test_sqlserver_connection(target: SqlServerTarget, allowed_hosts: set[str] |
 def _classify_odbc_error(exc: pyodbc.Error) -> tuple[str, str]:
     """Return non-sensitive error category rather than raw driver details."""
     raw = ' '.join(str(part) for part in getattr(exc, 'args', ())).lower()
+    if 'openssl library could not be loaded' in raw:
+        return ('SQL_OPENSSL_UNAVAILABLE', 'ODBC could not load the local OpenSSL library.')
     if any(term in raw for term in (
         'certificate verify failed', 'certificate chain', 'self-signed certificate',
         'self signed certificate', 'certificate was rejected',

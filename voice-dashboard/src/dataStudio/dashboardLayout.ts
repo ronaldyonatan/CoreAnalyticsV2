@@ -64,6 +64,48 @@ export function resizeAdjacentColumns<T extends GridItem>(before: readonly T[], 
   return after.map(item => item.i === resizedId ? changed : item.i === adjacent.i ? { ...item, x: neighbour.x, y: neighbour.y, w: neighbour.w, h: neighbour.h } : item);
 }
 
+/** Reflow vertical rows without changing widths, heights, or horizontal order.
+ * Keep same-row items aligned; only rows with intersecting columns constrain
+ * the next row. Explicit spacer blocks remain real occupied grid items.
+ */
+export function reflowGridRows<T extends GridItem>(items: readonly T[]): T[] {
+  const rows = new Map<number, T[]>();
+  for (const item of items) rows.set(item.y, [...(rows.get(item.y) || []), item]);
+  const placed: T[] = [];
+  let previousY = 0;
+  for (const [, row] of [...rows].sort(([a], [b]) => a - b)) {
+    let y = previousY;
+    for (const item of row) {
+      for (const other of placed) {
+        if (item.x < other.x + other.w && item.x + item.w > other.x) {
+          y = Math.max(y, other.y + other.h);
+        }
+      }
+    }
+    placed.push(...row.map(item => ({ ...item, y })));
+    previousY = y;
+  }
+  const positions = new Map(placed.map(item => [item.i, item]));
+  return items.map(item => positions.get(item.i)!);
+}
+
+/** Use the original row positions for height-only resizing so temporary
+ * collision moves from react-grid-layout cannot split a row of cards.
+ * Width-only resizing keeps the existing shared-boundary behavior.
+ */
+export function reflowResizedGrid<T extends GridItem>(before: readonly T[], after: readonly T[], resizedId: string): T[] {
+  const original = before.find(item => item.i === resizedId);
+  const resized = after.find(item => item.i === resizedId);
+  if (!original || !resized) return [...after];
+  const adjusted = resizeAdjacentColumns(before, after, resizedId);
+  if (original.h === resized.h) return adjusted;
+  const candidate = original.w === resized.w
+    ? before.map(item => item.i === resizedId ? { ...item, h: resized.h } : { ...item })
+    : adjusted;
+  const flowed = reflowGridRows(candidate);
+  return canApplyGridLayout(before, flowed) ? flowed : adjusted;
+}
+
 export type DropPosition = 'above' | 'below' | 'left' | 'right' | 'end' | 'free';
 export type DropIntent = { targetId: string | null; position: DropPosition; x?: number; y?: number };
 const intersects = (a: GridItem, b: GridItem) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;

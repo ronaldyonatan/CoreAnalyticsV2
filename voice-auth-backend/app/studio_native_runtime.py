@@ -1,0 +1,91 @@
+"""Register native Data Studio routes and their write fence."""
+import os
+
+from flask import jsonify, request
+
+
+def register_native_studio(app):
+    from app.routes.c1_studio_native_access_api import native_access_bp
+    from app.routes.c1_studio_native_connections_api import native_connections_bp
+    from app.routes.c1_studio_native_pipeline_draft_api import pipeline_drafts_bp
+    from app.routes.c1_studio_native_outputs_api import native_outputs_bp
+    from app.routes.c1_studio_native_chart_query_api import native_chart_query_bp
+    from app.routes.c1_studio_native_chart_api import native_chart_bp
+    from app.routes.c1_studio_native_dashboard_api import native_dashboard_bp
+    from app.routes.c1_studio_native_schedule_api import native_schedule_bp
+    from app.routes.c1_studio_native_preview_api import c1_studio_native_preview_bp
+
+    app.register_blueprint(c1_studio_native_preview_bp)
+    app.register_blueprint(native_access_bp)
+    app.register_blueprint(native_connections_bp)
+    app.register_blueprint(pipeline_drafts_bp)
+    app.register_blueprint(native_outputs_bp)
+    app.register_blueprint(native_chart_query_bp)
+    app.register_blueprint(native_chart_bp)
+    app.register_blueprint(native_dashboard_bp)
+    app.register_blueprint(native_schedule_bp)
+
+    @app.before_request
+    def _main_c1_native_write_fence():
+        if request.method in ('GET','HEAD','OPTIONS'):
+            return None
+        if request.path.rstrip('/') in ('/api/auth/login','/api/auth/logout'):
+            return None
+        if request.method == 'POST' and request.endpoint in (
+            'voice_auth.identify_voice', 'voice_auth.verify_archive_voice',
+            'auth.voice_profile_self', 'auth.voice_enroll_self',
+        ):
+            from app.services.identity_provider import pg_voice_enabled
+            try:
+                if pg_voice_enabled():
+                    return None
+            except RuntimeError:
+                return jsonify(success=False, code='IDENTITY_CONFIG_ERROR'), 503
+        if request.method == 'PUT' and request.endpoint in (
+            'management.save_user_groups', 'management.save_group_menus',
+        ):
+            from app.services.management_pg_read_repository import pg_management_reads_enabled
+
+            if pg_management_reads_enabled():
+                return None
+        if request.endpoint == 'c1_studio_native_access.change_access' and os.getenv(
+            'C1_STUDIO_NATIVE_ACCESS_ENABLED'
+        ) == 'YES_LOCAL_ONLY':
+            return None
+        if request.endpoint in (
+            'c1_studio_native_connections.test', 'c1_studio_native_connections.save',
+            'c1_studio_native_connections.set_active', 'c1_studio_native_connections.change_connection_archive',
+            'c1_studio_native_connections.preview_source',
+            'c1_studio_native_connections.save_direct_dataset', 'c1_studio_native_connections.preview_direct_dataset',
+            'c1_studio_native_connections.filter_direct_dataset',
+            'c1_studio_native_connections.save_stored_dataset', 'c1_studio_native_connections.refresh_stored_dataset',
+            'c1_studio_native_connections.update_dataset_settings',
+            'c1_studio_native_connections.dataset_pdp_draft', 'c1_studio_native_connections.dataset_pdp_state',
+        ) and os.getenv(
+            'C1_STUDIO_NATIVE_CONNECTIONS_ENABLED'
+        ) == 'YES_LOCAL_ONLY':
+            return None
+        if request.endpoint in ('c1_pipeline_drafts.create', 'c1_pipeline_drafts.update', 'c1_pipeline_drafts.sample_preview',
+                                'c1_pipeline_drafts.change_archive') and os.getenv(
+            'C1_STUDIO_NATIVE_PIPELINE_DRAFTS'
+        ) == 'YES_LOCAL_ONLY':
+            return None
+        if request.endpoint in ('c1_pipeline_drafts.submit', 'c1_pipeline_drafts.cancel') and os.getenv(
+            'C1_STUDIO_NATIVE_PIPELINE_RUNTIME'
+        ) == 'YES_LOCAL_ONLY':
+            return None
+        if request.method == 'PATCH' and request.endpoint == 'c1_native_outputs.change_archive' and os.getenv(
+            'C1_STUDIO_NATIVE_PIPELINE_OUTPUTS'
+        ) == 'YES_LOCAL_ONLY':
+            return None
+        if request.endpoint == 'c1_native_chart_query.query' and os.getenv('C1_STUDIO_NATIVE_CHART_QUERY') == 'YES_LOCAL_ONLY':
+            return None
+        if request.endpoint in ('c1_native_charts.create','c1_native_charts.update','c1_native_charts.archive') and os.getenv('C1_STUDIO_NATIVE_CHARTS') == 'YES_LOCAL_ONLY':
+            return None
+        if request.endpoint in ('c1_native_schedule.save','c1_native_schedule.toggle') and os.getenv('C1_STUDIO_NATIVE_SCHEDULE_DRAFTS') == 'YES_LOCAL_ONLY':
+            return None
+        if request.endpoint in ('c1_native_dashboards.create','c1_native_dashboards.update','c1_native_dashboards.archive',
+                                'c1_native_dashboards.change_publication','c1_native_dashboards.change_publication_share'
+                                ) and os.getenv('C1_STUDIO_NATIVE_DASHBOARD_DRAFTS') == 'YES_LOCAL_ONLY':
+            return None
+        return jsonify(success=False, code='C1_MAIN_LOCAL_WRITE_FENCE'),423

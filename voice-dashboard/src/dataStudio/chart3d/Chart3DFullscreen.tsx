@@ -541,7 +541,8 @@ function CartesianScene({
     return { bars, connectors, lines, min, max, slot, categoryAt };
   }, [colors, dataKeys, horizontal, kind, table]);
 
-  const formatAxis = (value: number) => shortChartNumber(value);
+  const formatAxis = (value: number) => properties.numberFormat === 'million' || properties.numberFormat === 'billion'
+    ? formatChartValue(value, properties) : shortChartNumber(value);
   const tickCount = 5;
   const ticks = Array.from({ length: tickCount }, (_, index) => {
     const value = layout.min + ((layout.max - layout.min) / (tickCount - 1)) * index;
@@ -763,7 +764,7 @@ export function Chart3DFullscreen({
           />
         </Canvas>
         {properties.showLegend !== false && (isPie ? legendItems.length > 0 : legendItems.length > 1) && (
-          <div className="ca-chart-3d-legend">
+          <div className="ca-chart-3d-legend" data-position={properties.legendPosition}>
             {legendItems.map((item, index) => (
               <span key={`${item.label}:${index}`}>
                 <i style={{ background: item.color }} />

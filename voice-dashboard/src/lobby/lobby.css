@@ -291,3 +291,54 @@
   -webkit-backdrop-filter:none!important;
   backdrop-filter:none!important;
 }
+
+/* Lobby only: the Enterprise Architecture announcement is not a navigation route. */
+.lobby-command-stage .lobby-node--coming-soon {
+  cursor: default;
+  pointer-events: none;
+  opacity: 1;
+  gap: 10px;
+  background: linear-gradient(260deg,color-mix(in srgb,var(--core-panel) 78%,transparent),color-mix(in srgb,var(--core-panel) 30%,transparent) 75%,transparent);
+}
+.lobby-command-stage .lobby-node--coming-soon::before { left:auto;right:0;opacity:.4; }
+.lobby-command-stage .lobby-node--coming-soon::after,
+.lobby-command-stage .lobby-node--coming-soon .studio-command-node-icon::before { animation:none; }
+.lobby-command-stage .lobby-node--coming-soon .studio-command-node-icon svg { width:23px;height:23px; }
+.lobby-command-stage .lobby-node--coming-soon .studio-command-card-copy strong { overflow-wrap:normal; }
+.lobby-command-stage .lobby-coming-soon-status {
+  display:inline-flex;justify-self:start;align-items:center;gap:4px;
+  padding:2px 5px;border:1px solid var(--core-border-strong);border-radius:4px;
+  color:var(--core-text-secondary);font-size:8px;line-height:1.2;letter-spacing:.04em;
+  white-space:nowrap;
+}
+.lobby-coming-soon-status svg { width:10px;height:10px;flex:none; }
+/* Lobby geometry only. The shared Data Studio command center stays unchanged. */
+@media (min-width:1081px) {
+  .lobby-command-stage.studio-command-stage--left3-right3 .studio-command-card--charts { top:18% !important; }
+  .lobby-command-stage.studio-command-stage--left3-right3 :is(.studio-command-card--datasets,.studio-command-card--designer) { top:50% !important; }
+  .lobby-command-stage.studio-command-stage--left3-right3 :is(.studio-command-card--pipelines,.studio-command-card--scheduler) { top:82% !important; }
+  .lobby-command-stage--five.studio-command-stage--left3-right3 .studio-command-card--charts { top:30% !important; }
+  .lobby-command-stage--five.studio-command-stage--left3-right3 .studio-command-card--designer { top:70% !important; }
+  .lobby-command-stage.studio-command-stage--left3-right3.lobby-command-stage--crown { min-height:520px;height:clamp(520px,64vh,650px); }
+  .lobby-command-stage--crown.studio-command-stage--left3-right3 .studio-orb-area { top:58% !important;width:min(32%,350px,46cqh); }
+  .lobby-command-stage--crown.studio-command-stage--left3-right3 .studio-command-card--architecture {
+    left:50% !important;top:2% !important;width:min(36%,360px) !important;
+    transform:translateX(-50%) !important;min-height:86px;
+    background:radial-gradient(ellipse at center,color-mix(in srgb,var(--core-panel) 72%,transparent),transparent 90%);
+  }
+  .lobby-command-stage--crown .studio-command-card--architecture::before {
+    top:auto;bottom:0;left:15%;right:15%;width:auto;height:1px;
+    background:linear-gradient(90deg,transparent,var(--core-primary-strong),transparent);
+  }
+}
+@media (max-width:1080px) {
+  .lobby-command-stage.studio-command-stage--left3-right3 { flex:none;grid-auto-rows:auto;grid-template-rows:auto; }
+  .lobby-command-stage.studio-command-stage--left3-right3 .studio-command-card { grid-column:auto;grid-row:auto;align-self:stretch; }
+}
+
+@media (min-width:601px) and (max-width:1080px) {
+  .lobby-command-stage--crown.studio-command-stage--left3-right3 .studio-command-card--architecture,
+  .lobby-command-stage--five.studio-command-stage--left3-right3 .lobby-node--coming-soon {
+    grid-column:1/-1;width:min(100%,420px) !important;justify-self:center;
+  }
+}

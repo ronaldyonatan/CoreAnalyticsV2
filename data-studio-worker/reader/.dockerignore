@@ -1,4 +1,5 @@
 **
 !parquet_reader.py
+!chart_aggregate_duckdb.py
 !server.py
 !Dockerfile

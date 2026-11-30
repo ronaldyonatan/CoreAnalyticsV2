@@ -1,0 +1,10 @@
+/* Dataset lineage: theme-inherited, scoped to the new tab. */
+.ca-dataset-lineage{--lineage-accent:var(--accent,var(--color-accent,#24b8d4));padding:18px;color:inherit;min-width:0}
+.ca-dataset-lineage header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
+.ca-dataset-lineage h2{margin:5px 0}.ca-dataset-lineage p,.ca-dataset-lineage span,.ca-dataset-lineage small{font-size:12px;opacity:.76;overflow-wrap:anywhere}
+.ca-dataset-lineage-scroll{overflow:auto;border:1px solid color-mix(in srgb,currentColor 15%,transparent);border-radius:12px;padding:18px;background:radial-gradient(color-mix(in srgb,currentColor 10%,transparent) .7px,transparent .7px);background-size:22px 22px}
+.ca-dataset-lineage-grid{display:grid;grid-template-columns:minmax(180px,1fr) 28px minmax(180px,1fr) 28px minmax(220px,1.4fr);gap:12px;min-width:690px;align-items:start}
+.ca-dataset-lineage h3{font-size:11px;letter-spacing:.08em;opacity:.65;margin:0 0 12px}
+.ca-dataset-lineage article,.ca-dataset-lineage details{display:flex;flex-direction:column;gap:7px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:9px;padding:12px;background:color-mix(in srgb,currentColor 4%,transparent);margin-bottom:8px;overflow-wrap:anywhere}
+.ca-dataset-lineage article.is-current{border-color:var(--lineage-accent);background:color-mix(in srgb,var(--lineage-accent) 10%,transparent)}
+.ca-dataset-lineage summary{cursor:pointer;font-weight:600}.ca-dataset-lineage-arrow{padding-top:55px;text-align:center;color:var(--lineage-accent);font-size:22px}.ca-dataset-lineage-note{margin-top:12px}

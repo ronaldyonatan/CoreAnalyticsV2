@@ -42,7 +42,14 @@ export function SharedChart({ kind, rows, title = '', height = 370, properties, 
   const chartTick = { fill: muted, fontSize: axisFont };
   const axisNumber = (n: unknown) => p?.numberFormat === 'standard' && !p?.divideBy ? shortChartNumber(n) : formatValue(n);
   const chartHeight = Math.max(260, height);
-  const legend = p?.showLegend === false ? null : <Legend verticalAlign={p?.legendPosition || 'bottom'} wrapperStyle={legendStyle} />;
+  const legendPosition = p?.legendPosition ?? 'bottom';
+  const sideLegend = legendPosition === 'left' || legendPosition === 'right';
+  const legendDirection = legendPosition === 'left' ? 'row-reverse' : legendPosition === 'right' ? 'row'
+    : legendPosition === 'top' ? 'column-reverse' : 'column';
+  const legend = p?.showLegend === false ? null : sideLegend
+    ? <Legend layout="vertical" align={legendPosition} verticalAlign="middle"
+        wrapperStyle={{ ...legendStyle, maxWidth: '32%', overflowWrap: 'anywhere' }} />
+    : <Legend verticalAlign={legendPosition} wrapperStyle={legendStyle} />;
   const tooltip = <Tooltip contentStyle={tooltipStyle} formatter={formatValue} />;
   const grid = p?.showGrid === false ? null : <CartesianGrid stroke={gridColor} strokeOpacity={0.58} strokeDasharray="3 5" vertical={false} />;
 
@@ -153,11 +160,14 @@ export function SharedChart({ kind, rows, title = '', height = 370, properties, 
     <strong>{formatValue(rows.reduce((acc, r) => acc + asNumber(r.value), 0))}</strong>
     <span>{title || 'Total metric'}</span>
   </div>;
-  if (kind === 'table') return <div className="chart-table"><table><thead><tr>
-    <th>Dimension</th>{dataKeys.map(k => <th key={k}>{k === 'value' ? 'Value' : k}</th>)}
-  </tr></thead><tbody>{table.map(row => <tr key={String(row.dimension)} onClick={() => onSelectDimension?.(String(row.dimension))}>
-    <td>{row.dimension}</td>{dataKeys.map(k => <td key={k}>{fmt(row[k])}</td>)}
-  </tr>)}</tbody></table></div>;
+  if (kind === 'table') {
+    const alignment = { textAlign: p?.tableTextAlign ?? 'left' } as const;
+    return <div className="chart-table"><table><thead><tr>
+      <th style={alignment}>Dimension</th>{dataKeys.map(k => <th key={k} style={alignment}>{k === 'value' ? 'Value' : k}</th>)}
+    </tr></thead><tbody>{table.map(row => <tr key={String(row.dimension)} onClick={() => onSelectDimension?.(String(row.dimension))}>
+      <td style={alignment}>{row.dimension}</td>{dataKeys.map(k => <td key={k} style={alignment}>{formatValue(row[k])}</td>)}
+    </tr>)}</tbody></table></div>;
+  }
   if (kind === 'pie' || kind === 'donut') {
     const values = table.map(r => ({ name: String(r.dimension), value: asNumber(r.value) }));
     return <div role="img" aria-label={title || 'Pie chart'} style={{ width: '100%', height: chartHeight, minWidth: 0 }}>
@@ -180,11 +190,11 @@ export function SharedChart({ kind, rows, title = '', height = 370, properties, 
       const item = values.find(v => { acc += v.value; return position <= acc; }) || values[values.length - 1];
       return { ...item, index: i };
     });
-    return <div role="img" aria-label={title || 'Waffle'} style={{ width: '100%', minHeight: chartHeight, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 14, padding: 12 }}>
-      <svg viewBox="0 0 520 260" width="100%" style={{ maxHeight: chartHeight - 85 }} aria-hidden="true">
+    return <div role="img" aria-label={title || 'Waffle'} style={{ width: '100%', minHeight: chartHeight, display: 'flex', flexDirection: legendDirection, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 12 }}>
+      <svg viewBox="0 0 520 260" width="100%" style={{ minWidth: 0, maxHeight: chartHeight - 85 }} aria-hidden="true">
         {cells.map(cell => <rect key={cell.index} x={cell.index % 10 * 52 + 5} y={Math.floor(cell.index / 10) * 26 + 2} width="43" height="19" rx="3" fill={cell.color}><title>{cell.name}: {formatValue(cell.value)}</title></rect>)}
       </svg>
-      {p?.showLegend !== false && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, color: muted, fontSize: axisFont }}>{values.slice(0, 12).map(v => <span key={v.name}><span style={{ color: v.color }}>■</span> {shorten(v.name, 20)} · {formatValue(v.value)}</span>)}</div>}
+      {p?.showLegend !== false && <div style={{ display: 'flex', flexWrap: 'wrap', flexDirection: sideLegend ? 'column' : 'row', maxWidth: sideLegend ? '32%' : undefined, flexShrink: 0, overflowWrap: 'anywhere', gap: 12, color: muted, fontSize: axisFont }}>{values.slice(0, 12).map(v => <span key={v.name}><span style={{ color: v.color }}>■</span> {shorten(v.name, 20)} · {formatValue(v.value)}</span>)}</div>}
     </div>;
   }
   if (kind === 'funnel') {
@@ -296,14 +306,14 @@ export function SharedChart({ kind, rows, title = '', height = 370, properties, 
     const yLabel = p?.yAxisLabel || 'Series';
     const colorLegend = p?.showLegend !== false && numericValues.length > 0 ? <div
       aria-label={`Skala warna: minimum ${formatValue(min)}, maksimum ${formatValue(max)}`}
-      style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', color: muted }}>
+      style={{ display: 'flex', alignItems: 'center', flexDirection: sideLegend ? 'column-reverse' : 'row', flexShrink: 0, gap: 10, padding: '8px 0', color: muted }}>
       <span>{formatValue(min)}</span>
-      <span aria-hidden="true" style={{ width: 120, height: 10, borderRadius: 3, background: `linear-gradient(to right, color-mix(in srgb, ${colors[0]} 15%, var(--ca-chart-panel, var(--studio-panel, #0b1827))), color-mix(in srgb, ${colors[0]} 55%, var(--ca-chart-panel, var(--studio-panel, #0b1827))))` }} />
+      <span aria-hidden="true" style={{ width: sideLegend ? 10 : 120, height: sideLegend ? 90 : 10, borderRadius: 3, background: `linear-gradient(${sideLegend ? 'to top' : 'to right'}, color-mix(in srgb, ${colors[0]} 15%, var(--ca-chart-panel, var(--studio-panel, #0b1827))), color-mix(in srgb, ${colors[0]} 55%, var(--ca-chart-panel, var(--studio-panel, #0b1827))))` }} />
       <span>{formatValue(max)}</span>
     </div> : null;
     return <div className="ca-chart-heatmap" role="region" aria-label={title || 'Heatmap'} tabIndex={0}
       style={{ width: '100%', minWidth: 0, maxHeight: chartHeight, overflow: 'auto', fontSize: axisFont, color: 'var(--ca-chart-text, var(--studio-text, #e9f4ff))' }}>
-      {p?.legendPosition === 'top' && colorLegend}
+      <div style={{ display: 'flex', flexDirection: legendDirection, alignItems: 'flex-start', gap: sideLegend ? 12 : 0 }}>
       <table>
         <caption aria-label={`${title || 'Heatmap'}. Kolom: ${xLabel}. Baris: ${yLabel}.`}>
           {p?.showXAxis !== false && xLabel}{p?.showXAxis !== false && p?.showYAxis !== false && ' × '}{p?.showYAxis !== false && yLabel}
@@ -327,7 +337,8 @@ export function SharedChart({ kind, rows, title = '', height = 370, properties, 
           })}
         </tr>)}</tbody>
       </table>
-      {p?.legendPosition !== 'top' && colorLegend}
+      {colorLegend}
+      </div>
     </div>;
   }
   if (kind === 'radar') {

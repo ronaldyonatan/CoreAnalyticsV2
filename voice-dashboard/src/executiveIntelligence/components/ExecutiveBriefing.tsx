@@ -1,3 +1,4 @@
+import { getCoraLanguage } from '../../voiceCommand/coraLanguage';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { jecQ3_2026 } from "../data/jecQ3_2026";
 import { createJecExecutiveBriefing } from "../briefings/jecExecutiveQ3_2026";
@@ -18,7 +19,6 @@ import { ServiceScene } from "./ServiceScene";
 import { ProfitabilityScene } from "./ProfitabilityScene";
 import { BalanceSheetScene } from "./BalanceSheetScene";
 import { ExecutiveSummaryScene } from "./ExecutiveSummaryScene";
-import useSpotlightLanguage from '../../onboarding/spotlightLanguage';
 import './executive-cinematic.css';
 
 
@@ -61,7 +61,8 @@ function presenterState(status: BriefingEngineStatus) {
 }
 
 export default function ExecutiveBriefing({ onExit }: { onExit?: () => void }) {
-  const {language} = useSpotlightLanguage();
+  // Capture the spoken language once for this presentation.
+  const [language] = useState(getCoraLanguage);
   const autoFullscreen = Boolean(onExit);
   const briefing = useMemo(
     () => createJecExecutiveBriefing(jecQ3_2026, language),
@@ -209,23 +210,10 @@ export default function ExecutiveBriefing({ onExit }: { onExit?: () => void }) {
 
     await engineRef.current.run(briefing.scenes, {
       audio: true,
-      gapAfterSceneMs: 500,
+      gapAfterSceneMs: 800,
       language,
     });
   }, [briefing.scenes, language, status]);
-
-  const lastLanguage = useRef(language);
-  useEffect(() => {
-    if (lastLanguage.current === language) return;
-    lastLanguage.current = language;
-    engineRef.current?.stop();
-    if (activeIndex >= 0 && briefing.scenes[activeIndex]) {
-      currentSceneRef.current = briefing.scenes[activeIndex];
-      setActiveScene(briefing.scenes[activeIndex]);
-    }
-    setPreviousScene(null);
-    setHighlightKeys([]);
-  }, [language, briefing.scenes, activeIndex]);
 
   const stopBriefing = useCallback(() => {
     engineRef.current?.stop();

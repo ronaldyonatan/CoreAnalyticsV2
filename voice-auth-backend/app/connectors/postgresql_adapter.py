@@ -1,8 +1,21 @@
 """Bounded PostgreSQL dataset discovery and preview; SQL Server adapter untouched."""
 from dataclasses import dataclass
-from contextlib import closing
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from app.connectors.registry import ConnectorSpec, register
 from app.connectors.sqlserver import validate_sqlserver_host
+
+_trial_tls = ContextVar('studio_trial_postgresql_tls', default=None)
+
+
+@contextmanager
+def trial_postgresql_tls(configuration):
+    token = _trial_tls.set(configuration)
+    try:
+        yield
+    finally:
+        _trial_tls.reset(token)
+
 
 @dataclass(frozen=True)
 class PostgreSQLTarget:
@@ -36,14 +49,19 @@ def _connect(target):
         import psycopg
     except ImportError:
         raise ValueError('POSTGRESQL_DRIVER_MISSING') from None
-    _, address = validate_target(target)
+    host, address = validate_target(target)
+    tls = _trial_tls.get()
+    transport = {'sslmode': 'disable'}
+    if target.encrypt:
+        transport = {'sslmode': 'verify-full', 'sslrootcert': 'system'}
+        if tls and host == address and f'{address}:{target.port}' == tls[0]:
+            host = tls[1]
+            transport.update(sslrootcert=tls[2], gssencmode='disable')
     # Read-only session plus explicit transaction read-only for all discovery/preview queries.
-    conn = psycopg.connect(host=target.host, hostaddr=address, port=target.port,
+    return psycopg.connect(host=host, hostaddr=address, port=target.port,
         dbname=target.database, user=target.username, password=target.password,
-        connect_timeout=target.timeout, sslmode='verify-full' if target.encrypt else 'disable',
-        sslrootcert='system' if target.encrypt else None,
+        connect_timeout=target.timeout, **transport,
         options=f'-c default_transaction_read_only=on -c statement_timeout={min(target.timeout, 30)*1000}')
-    return conn
 
 def test_connection(target):
     try:
@@ -57,7 +75,29 @@ def test_connection(target):
         import psycopg
         if not isinstance(exc, psycopg.Error):
             raise
-        return {'success': False, 'code': 'POSTGRESQL_CONNECTION_FAILED', 'message': 'Unable to connect. Verify host, TLS, database and credentials.'}
+        return {'success': False, 'code': connection_error_code(exc),
+                'message': 'Unable to connect. Verify host, TLS, database and credentials.'}
+
+
+def connection_error_code(exc):
+    detail = str(exc).lower()
+    state = exc.sqlstate
+    if 'pg_hba.conf' in detail:
+        return 'POSTGRESQL_CLIENT_NOT_ALLOWED'
+    if (state == '3D000' or ('database "' in detail and 'does not exist' in detail)
+            or 'permission denied for database' in detail):
+        return 'POSTGRESQL_DATABASE_UNAVAILABLE'
+    if state in ('28P01', '28000') or any(text in detail for text in (
+        'password authentication failed', 'no password supplied', 'not permitted to log in',
+    )) or ('role "' in detail and 'does not exist' in detail):
+        return 'POSTGRESQL_LOGIN_REJECTED'
+    if any(text in detail for text in ('certificate', 'ssl error', 'tls error', 'does not support ssl')):
+        return 'POSTGRESQL_TLS_FAILED'
+    if 'timeout' in detail or 'timed out' in detail:
+        return 'POSTGRESQL_CONNECT_TIMEOUT'
+    if any(text in detail for text in ('connection refused', 'no route to host', 'network is unreachable')):
+        return 'POSTGRESQL_HOST_UNREACHABLE'
+    return 'POSTGRESQL_CONNECTION_FAILED'
 
 def bind_source(source, metadata, target, validate):
     host, address = validate(target)

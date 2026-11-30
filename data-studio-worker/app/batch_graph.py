@@ -63,7 +63,7 @@ def execute_graph(sources,nodes,outputs,progress=None):
         return frames[ref['node']][ref['port']]
     with batch_execution():
         for node in nodes:
-            if progress:progress(node['id'],'PLANNING')
+            if progress:progress(node['id'],'PROCESSING')
             incoming=[read(ref) for ref in node['inputs']];steps=node['steps'];first=steps[0]
             if first['type'] in ('append','join','split_join'):result=combine(incoming,first)
             elif first['type']=='split_filter':
@@ -79,5 +79,7 @@ def execute_graph(sources,nodes,outputs,progress=None):
             else:
                 frame,_=transform(incoming[0],incoming[0].columns,steps);result={'main':frame}
             for frame in result.values():schema(frame.columns)
+            if progress:
+                progress.materialize(node['id'], result)
             frames[node['id']]=result
     return [{'id':output['id'],'name':output['name'],'frame':read(output['input'])} for output in outputs]

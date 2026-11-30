@@ -3,6 +3,7 @@ import { UniverseInspector, UniverseToolbar } from '../design-system/components/
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { pipelineApi } from './pipelineMetadata';
+import { storedJobsPath } from './studioRunState';
 import type { ScheduleTarget } from './Scheduler';
 import './scheduler-job-monitor.css';
 import './studio-dense-tables.css';
@@ -21,6 +22,7 @@ type Execution = {
   status: string; created_at?: string | null; started_at?: string | null;
   finished_at?: string | null; error_code?: string | null;
   trigger_type?: string; trigger?: string; source?: string;
+  provider?: 'native' | 'legacy' | 'snapshot';
   version?: number; output_count?: number; row_count?: number; outputs_json?: string; storage_relative_path?: string;
 };
 type TimelineItem = {
@@ -51,13 +53,14 @@ function runDuration(job: Execution): string {
 const statuses: Record<string,string> = {QUEUED:'Antrean',RUNNING:'Berjalan',SUCCEEDED:'Selesai',FAILED:'Gagal',CANCELLED:'Dibatalkan',SKIPPED_BUSY:'Dilewati (sibuk)',SKIPPED_INVALID:'Target tidak valid'};
 const targetKey = (type: string, id: string) => `${type}:${id.toLowerCase()}`;
 function csrf() { const match = document.cookie.split('; ').find(s => s.startsWith('core_csrf=')); return match ? decodeURIComponent(match.slice(10)) : ''; }
-async function storedApi<T>(path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(`/voice-api/api/studio/ingest${path}`, { credentials:'include', cache:'no-store', signal, headers:{'X-CSRF-Token':csrf()} });
+async function storedApi<T>(runId: string, native: boolean, signal: AbortSignal): Promise<T> {
+  const response = await fetch(`/voice-api/api/studio/${storedJobsPath(native)}/${encodeURIComponent(runId)}`, { credentials:'include', cache:'no-store', signal, headers:{'X-CSRF-Token':csrf()} });
   const result = await response.json().catch(() => null);
   if (!response.ok || result?.success !== true) throw Error(result?.code || 'STORED_HISTORY_UNAVAILABLE');
   return result.data as T;
 }
 function sourceLabel(job: Execution, scheduled: boolean): string {
+  if (job.provider === 'snapshot') return 'Riwayat BEAM';
   const explicit = String(job.trigger_type || job.trigger || job.source || '').toUpperCase();
   if (['SCHEDULED','SCHEDULER','AUTO'].includes(explicit) || scheduled) return 'Scheduled';
   if (['MANUAL','USER'].includes(explicit)) return 'Manual';
@@ -136,7 +139,7 @@ export default function SchedulerJobMonitor({ schedules, events, selected, onSel
     const controller=new AbortController();
     setDetailBusy(true);setDetail(null);setDetailError('');
     const promise=selectedRun.kind==='STORED'
-      ? storedApi<Execution>(`/jobs/${encodeURIComponent(selectedRun.runId)}`,controller.signal)
+      ? storedApi<Execution>(selectedRun.runId,selectedRun.raw?.provider==='native',controller.signal)
       : pipelineApi<Execution>(`/jobs/${encodeURIComponent(selectedRun.runId)}`,undefined,controller.signal);
     promise.then(result=>{if(!controller.signal.aborted)setDetail(result);})
       .catch(err=>{if(!controller.signal.aborted)setDetailError(err instanceof Error?err.message:'JOB_DETAIL_UNAVAILABLE');})

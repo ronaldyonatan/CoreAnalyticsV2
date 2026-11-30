@@ -89,8 +89,8 @@
   gap: 3px !important;
   padding: 3px 8px 12px 0 !important;
 }
-.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .datasets-row-shell,
-.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .datasets-row-shell:hover {
+.studio-window[data-aurora-deck="v5"] :is(.datasets-page-catalog, .studio-etl-landing) :is(.datasets-row-shell, .u-etl-entry-shell),
+.studio-window[data-aurora-deck="v5"] :is(.datasets-page-catalog, .studio-etl-landing) :is(.datasets-row-shell, .u-etl-entry-shell):hover {
   border: 0 !important;
   border-radius: 9px !important;
   background: linear-gradient(90deg,
@@ -101,16 +101,16 @@
   transform: none !important;
   transition: none !important;
 }
-.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .datasets-row-shell {
+.studio-window[data-aurora-deck="v5"] :is(.datasets-page-catalog, .studio-etl-landing) :is(.datasets-row-shell, .u-etl-entry-shell) {
   position: relative;
   isolation: isolate;
 }
-/* V1 focus-within outline caused the double selection frame after mouse clicks. */
-.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .datasets-row-shell:focus-within {
+/* Keep the row highlight separate from the keyboard focus ring. */
+.studio-window[data-aurora-deck="v5"] :is(.datasets-page-catalog, .studio-etl-landing) :is(.datasets-row-shell, .u-etl-entry-shell):focus-within {
   outline: none !important;
   outline-offset: 0 !important;
 }
-.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .datasets-row-shell::before {
+.studio-window[data-aurora-deck="v5"] :is(.datasets-page-catalog, .studio-etl-landing) :is(.datasets-row-shell, .u-etl-entry-shell)::before {
   content: "";
   position: absolute;
   inset: 5px auto 5px 0;
@@ -120,13 +120,13 @@
   opacity: 0;
   pointer-events: none;
 }
-.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .datasets-row-shell:hover {
+.studio-window[data-aurora-deck="v5"] :is(.datasets-page-catalog, .studio-etl-landing) :is(.datasets-row-shell, .u-etl-entry-shell):hover {
   background: linear-gradient(92deg,
     color-mix(in srgb, var(--v5-accent) 8%, var(--v5-surface)),
     color-mix(in srgb, var(--v5-surface) 45%, transparent) 69%,
     transparent) !important;
 }
-.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .datasets-row-shell:has(>.datasets-catalog-row.is-selected) {
+.studio-window[data-aurora-deck="v5"] :is(.datasets-page-catalog, .studio-etl-landing) :is(.datasets-row-shell, .u-etl-entry-shell):has(> :is(.datasets-catalog-row, .u-dataset-entry).is-selected) {
   border: 0 !important;
   background: linear-gradient(92deg,
     color-mix(in srgb, var(--v5-accent) 29%, var(--v5-surface)) 0%,
@@ -135,30 +135,32 @@
     transparent 100%) !important;
   box-shadow: none !important;
 }
-.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .datasets-row-shell:has(>.datasets-catalog-row.is-selected)::before {
+.studio-window[data-aurora-deck="v5"] :is(.datasets-page-catalog, .studio-etl-landing) :is(.datasets-row-shell, .u-etl-entry-shell):has(> :is(.datasets-catalog-row, .u-dataset-entry).is-selected)::before {
   opacity: 1;
   box-shadow: 0 0 14px var(--v5-glow);
 }
-.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .datasets-catalog-row,
-.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .datasets-catalog-row:hover,
-.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .datasets-catalog-row.is-selected {
+.studio-window[data-aurora-deck="v5"] :is(.datasets-page-catalog, .studio-etl-landing) :is(.datasets-catalog-row, .u-dataset-entry),
+.studio-window[data-aurora-deck="v5"] :is(.datasets-page-catalog, .studio-etl-landing) :is(.datasets-catalog-row, .u-dataset-entry):hover,
+.studio-window[data-aurora-deck="v5"] :is(.datasets-page-catalog, .studio-etl-landing) :is(.datasets-catalog-row, .u-dataset-entry).is-selected {
   background: transparent !important;
   border: 0 !important;
   border-radius: 9px !important;
   box-shadow: none !important;
   outline: none;
   transform: none !important;
+}
+.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .datasets-catalog-row {
   padding-block: 10px !important;
 }
-.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .datasets-catalog-row:focus-visible {
+.studio-window[data-aurora-deck="v5"] :is(.datasets-page-catalog, .studio-etl-landing) :is(.datasets-catalog-row, .u-dataset-entry):focus-visible {
   outline: 2px solid var(--v5-accent) !important;
   outline-offset: -2px;
 }
-.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .datasets-catalog-row.is-selected :is(.datasets-catalog-name strong, .ca-catalog-metadata strong) {
+.studio-window[data-aurora-deck="v5"] :is(.datasets-page-catalog, .studio-etl-landing) :is(.datasets-catalog-row, .u-dataset-entry).is-selected :is(.datasets-catalog-name strong, .ca-catalog-metadata strong, .u-dataset-entry-name strong, .u-dataset-entry-meta strong) {
   color: var(--v5-ink);
   font-weight: 760;
 }
-.studio-window[data-aurora-deck="v5"] .datasets-page-catalog .datasets-catalog-row.is-selected .datasets-catalog-icon {
+.studio-window[data-aurora-deck="v5"] :is(.datasets-page-catalog, .studio-etl-landing) :is(.datasets-catalog-row, .u-dataset-entry).is-selected :is(.datasets-catalog-icon, .u-dataset-entry-mark) {
   border-color: transparent !important;
   background: color-mix(in srgb, var(--v5-accent) 13%, transparent) !important;
 }

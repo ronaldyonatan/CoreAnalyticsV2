@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import DashboardDesigner from '../dataStudio/DashboardDesigner';
-import { dashboardApi, hydrateDashboard } from '../dataStudio/dashboardPersistence';
-import type { DashboardDocument, LoadedDashboard } from '../dataStudio/dashboardPersistence';
+import { dashboardApi, hydrateDashboard, loadLobbyDashboards, dashboardDesignerPath } from '../dataStudio/dashboardPersistence';
+import type { DashboardDocument, LoadedDashboard, DashboardCatalogEntry } from '../dataStudio/dashboardPersistence';
 import CompactCatalogFilters from '../dataStudio/CompactCatalogFilters';
 import { UniverseToolbar, UniverseInspector } from '../design-system/components/universe';
 import '../dataStudio/datasets-compact.css';
@@ -9,24 +9,25 @@ import '../dataStudio/datasets-detail-layout-fix.css';
 import '../dataStudio/datasets-responsive-layout.css';
 import '../dataStudio/dashboard-catalog.css';
 
-type Entry = { dashboard_id: string; dashboard_name: string; version: number; access_level?: number };
 type Legacy = {id:string;label:string};
-type Item = {id:string;name:string;accessLevel?:number;kind:'legacy'|'saved'};
+type Item = {id:string;name:string;accessLevel?:number;publishedVersion?:number;kind:'legacy'|'saved'|'native'};
+const NATIVE_DRAFTS = import.meta.env.VITE_STUDIO_NATIVE_DASHBOARD_DRAFTS === 'YES_LOCAL_ONLY';
 
 /** The DEV gateway currently returns only dashboards owned by this user. */
-export default function LobbyDashboardCatalog({ onEdit, legacy, onOpenLegacy, canStudio }: { onEdit?: (id: string) => void; legacy:Legacy[]; onOpenLegacy:(id:string)=>void; canStudio:boolean }) {
+export default function LobbyDashboardCatalog({ onEdit, legacy, onOpenLegacy, canStudio }: { onEdit?: (id: string, native?: boolean) => void; legacy:Legacy[]; onOpenLegacy:(id:string)=>void; canStudio:boolean }) {
   const mounted = useRef(false);
-  const [entries, setEntries] = useState<Entry[]>([]);
+  const [entries, setEntries] = useState<DashboardCatalogEntry[]>([]);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [opened, setOpened] = useState<{id:string; dashboard:LoadedDashboard; accessLevel:number} | null>(null);
+  const [opened, setOpened] = useState<{id:string; dashboard:LoadedDashboard; accessLevel:number;native:boolean} | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true; mounted.current = true;
-    dashboardApi<Entry[]>('/designer/dashboards').then(items => { if (live) setEntries(items); })
+    setEntries([]); setLoading(true); setError('');
+    loadLobbyDashboards(NATIVE_DRAFTS && canStudio).then(result => { if (live) {setEntries(result.entries);setError(result.notices.join(' '));} })
       .catch(() => { if (live) setError('Dashboard tersimpan belum dapat dimuat.'); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; mounted.current = false; };
@@ -36,22 +37,23 @@ export default function LobbyDashboardCatalog({ onEdit, legacy, onOpenLegacy, ca
     if (item.kind === 'legacy') { onOpenLegacy(item.id); return; }
     setBusy(true); setError('');
     try {
-      const stored = await dashboardApi<{name:string; document:DashboardDocument}>(`/designer/dashboards/${encodeURIComponent(item.id)}`);
-      const dashboard = await hydrateDashboard(stored.name, stored.document, item.id);
-      if (mounted.current) { setOpened({id:item.id, dashboard, accessLevel:item.accessLevel ?? 30}); }
+      const native=item.kind==='native';
+      const stored = await dashboardApi<{name:string; document:DashboardDocument;access_level?:number}>(dashboardDesignerPath(native,item.id) + (native ? '/view' : ''));
+      const dashboard = await hydrateDashboard(stored.name, stored.document, native ? undefined : item.id, native);
+      if (mounted.current) { setOpened({id:item.id, dashboard, accessLevel:stored.access_level ?? item.accessLevel ?? 30,native}); }
     } catch { if (mounted.current) setError('Dashboard tidak dapat dibuka. Pastikan chart dan dataset masih dapat diakses.'); }
     finally { if (mounted.current) setBusy(false); }
   };
-  if (opened) return <DashboardDesigner initial={opened.dashboard} viewerDashboardId={opened.id} readOnly onBack={() => {setOpened(null);}} onRequestEdit={canStudio && opened.accessLevel >= 20 && onEdit ? () => onEdit(opened.id) : undefined}/>;
-  const items:Item[] = [...legacy.map(item => ({id:item.id,name:item.label,kind:'legacy' as const})), ...entries.map(item => ({id:item.dashboard_id,name:item.dashboard_name,accessLevel:item.access_level ?? 30,kind:'saved' as const}))];
+  if (opened) return <DashboardDesigner initial={opened.dashboard} nativeDraft={opened.native} viewerDashboardId={opened.native ? undefined : opened.id} readOnly onBack={() => {setOpened(null);}} onRequestEdit={canStudio && opened.accessLevel >= 20 && onEdit ? () => onEdit(opened.id,opened.native) : undefined}/>;
+  const items:Item[] = [...legacy.map(item => ({id:item.id,name:item.label,kind:'legacy' as const})), ...entries.map(item => ({id:item.dashboard_id,name:item.dashboard_name,accessLevel:item.access_level ?? 30,publishedVersion:item.publishedVersion,kind:item.provider === 'native' ? 'native' as const : 'saved' as const}))];
   const filtered = items.filter(item => (!kind || item.kind === kind) && item.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const chosen = items.find(item => `${item.kind}:${item.id}` === selected);
   return <section className="datasets-page datasets-page-catalog dashboard-catalog" aria-label="Daftar dashboard"><div className="datasets-catalog">
     <UniverseToolbar className="datasets-catalog-heading datasets-catalog-heading-compact"><div className="datasets-catalog-identity"><h1>Dashboards <span className="datasets-count">{items.length}</span></h1></div></UniverseToolbar>
-    <CompactCatalogFilters query={query} onQuery={setQuery} placeholder="Cari dashboard…" filters={[{id:'kind',label:'Jenis',value:kind,onChange:setKind,options:[{value:'legacy',label:'Dashboard aplikasi'},{value:'saved',label:'Dashboard tersimpan'}]}]}/>
+    <CompactCatalogFilters query={query} onQuery={setQuery} placeholder="Cari dashboard…" filters={[{id:'kind',label:'Jenis',value:kind,onChange:setKind,options:[{value:'legacy',label:'Dashboard aplikasi'},{value:'saved',label:'Dashboard tersimpan'},...(NATIVE_DRAFTS && canStudio ? [{value:'native',label:'Dashboard pribadi'}] : [])]}]}/>
     {loading && <p className="datasets-message" role="status">Memuat dashboard…</p>}{error && <p className="datasets-message" role="alert">{error}</p>}
     {!loading && !items.length && !error ? <div className="datasets-empty">Belum ada dashboard yang tersedia.</div> : !filtered.length && !loading && items.length ? <div className="datasets-empty">Dashboard tidak ditemukan.</div> : <div className="datasets-catalog-grid"><ul className="datasets-catalog-list">{filtered.map(item => <li key={`${item.kind}:${item.id}`}><button type="button" className={`datasets-catalog-row${selected === `${item.kind}:${item.id}` ? ' is-selected' : ''}`} aria-pressed={selected === `${item.kind}:${item.id}`} onClick={() => setSelected(`${item.kind}:${item.id}`)} onDoubleClick={() => void open(item)}>
-      <span className="dashboard-catalog-mark" aria-hidden="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M10 9v12"/></svg></span><span className="datasets-catalog-name"><strong>{item.name}</strong><small>{item.kind === 'legacy' ? 'Dashboard aplikasi' : 'Dashboard tersimpan'}</small></span><span className="ca-catalog-metadata"><small>Jenis</small><strong>{item.kind === 'legacy' ? 'Aplikasi' : 'Designer'}</strong></span><span className="datasets-mode-label">{item.kind === 'legacy' ? 'APLIKASI' : 'SAVED'}</span><span aria-hidden="true">↗</span></button></li>)}</ul>
-      <UniverseInspector className="datasets-detail">{chosen ? <><div className="ca-dataset-detail-header"><div className="ca-dataset-detail-actions"><span className="datasets-eyebrow">DASHBOARD DETAILS</span><button type="button" className="datasets-action datasets-open-explorer" disabled={busy} onClick={() => void open(chosen)}>{busy ? 'Memuat…' : 'Buka dashboard ↗'}</button></div></div><div className="ca-dataset-detail-body"><div className="deck-inspector-kicker">CORE ANALYTICS / DASHBOARD</div><div className="deck-inspector-title"><span className="deck-inspector-symbol" aria-hidden="true">◈</span><div><h2>{chosen.name}</h2><small>{chosen.kind === 'legacy' ? 'Dashboard aplikasi' : 'Dashboard tersimpan'}</small></div></div><div className="deck-inspector-section">DETAILS</div><dl><dt>Jenis</dt><dd>{chosen.kind === 'legacy' ? 'Aplikasi' : 'Dashboard Designer'}</dd><dt>Akses</dt><dd>Lihat</dd></dl>{chosen.kind === 'saved' && (chosen.accessLevel ?? 0) >= 20 && canStudio && onEdit && <button type="button" className="datasets-action" onClick={() => onEdit(chosen.id)}>✎ Edit di Data Studio</button>}</div></> : <div className="deck-empty"><span className="deck-empty-symbol" aria-hidden="true">◎</span><span className="deck-inspector-kicker">CORE ANALYTICS</span><h2>Dashboard details</h2><p>Pilih dashboard untuk melihat detail.</p></div>}</UniverseInspector></div>}
+      <span className="dashboard-catalog-mark" aria-hidden="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M10 9v12"/></svg></span><span className="datasets-catalog-name"><strong>{item.name}</strong><small>{item.kind === 'legacy' ? 'Dashboard aplikasi' : item.kind === 'native' ? (item.publishedVersion ? `Terbit · versi ${item.publishedVersion}` : 'Draft pribadi') : 'Dashboard tersimpan'}</small></span><span className="ca-catalog-metadata"><small>Jenis</small><strong>{item.kind === 'legacy' ? 'Aplikasi' : 'Designer'}</strong></span><span className="datasets-mode-label">{item.kind === 'legacy' ? 'APLIKASI' : item.kind === 'native' ? (item.publishedVersion ? 'TERBIT' : 'DRAFT') : 'SAVED'}</span><span aria-hidden="true">↗</span></button></li>)}</ul>
+      <UniverseInspector className="datasets-detail">{chosen ? <><div className="ca-dataset-detail-header"><div className="ca-dataset-detail-actions"><span className="datasets-eyebrow">DASHBOARD DETAILS</span><button type="button" className="datasets-action datasets-open-explorer" disabled={busy} onClick={() => void open(chosen)}>{busy ? 'Memuat…' : 'Buka dashboard ↗'}</button></div></div><div className="ca-dataset-detail-body"><div className="deck-inspector-kicker">CORE ANALYTICS / DASHBOARD</div><div className="deck-inspector-title"><span className="deck-inspector-symbol" aria-hidden="true">◈</span><div><h2>{chosen.name}</h2><small>{chosen.kind === 'legacy' ? 'Dashboard aplikasi' : chosen.kind === 'native' ? (chosen.publishedVersion ? `Terbit · versi ${chosen.publishedVersion}` : 'Draft pribadi') : 'Dashboard tersimpan'}</small></div></div><div className="deck-inspector-section">DETAILS</div><dl><dt>Jenis</dt><dd>{chosen.kind === 'legacy' ? 'Aplikasi' : 'Dashboard Designer'}</dd><dt>Akses</dt><dd>Lihat</dd></dl>{chosen.kind !== 'legacy' && (chosen.accessLevel ?? 0) >= 20 && canStudio && onEdit && <button type="button" className="datasets-action" onClick={() => onEdit(chosen.id,chosen.kind === 'native')}>✎ Edit di Data Studio</button>}</div></> : <div className="deck-empty"><span className="deck-empty-symbol" aria-hidden="true">◎</span><span className="deck-inspector-kicker">CORE ANALYTICS</span><h2>Dashboard details</h2><p>Pilih dashboard untuk melihat detail.</p></div>}</UniverseInspector></div>}
   </div></section>;
 }

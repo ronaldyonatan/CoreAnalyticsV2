@@ -14,12 +14,15 @@ class LocalVoiceStorage:
         self,
         user_id,
         sample_no,
-        audio_bytes
+        audio_bytes,
+        enrollment_id=None,
     ):
+        directory = Path(str(user_id)) / "enrollment"
+        if enrollment_id is not None:
+            directory /= str(enrollment_id)
         user_directory = (
             self.root
-            / str(user_id)
-            / "enrollment"
+            / directory
         )
 
         user_directory.mkdir(
@@ -43,12 +46,7 @@ class LocalVoiceStorage:
 
         # Yang disimpan ke DB nanti hanya
         # logical/relative storage path
-        storage_path = (
-            f"voice/"
-            f"{user_id}/"
-            f"enrollment/"
-            f"{filename}"
-        )
+        storage_path = (Path("voice") / directory / filename).as_posix()
 
         return storage_path
 

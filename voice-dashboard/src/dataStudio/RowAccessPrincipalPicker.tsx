@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 import RowAccessPickerDialog from './RowAccessPickerDialog';
 import type { RowRecipient } from './rowAccessDraft';
+import { rowPolicyPath } from './rowAccessDraft';
 
 type Kind = 'USER' | 'GROUP';
 type Principal = { id: string; kind: Kind; name: string; detail: string };
 const principalKey = (kind: Kind, id: string) => `${kind}:${id.toLowerCase()}`;
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || '?';
 function color(id: string) { let hash = 0; for (const char of id) hash = (hash * 33 + char.charCodeAt(0)) >>> 0; return `hsl(${hash % 360} 48% 37%)`; }
-export default function RowAccessPrincipalPicker({ datasetId, recipients, onChange, compact = false, disabled = false }: {
+export default function RowAccessPrincipalPicker({ datasetId, recipients, onChange, compact = false, disabled = false, native = false }: {
   datasetId: string; recipients: RowRecipient[]; onChange: (recipients: RowRecipient[]) => void; compact?: boolean; disabled?: boolean;
+  native?: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -23,8 +25,9 @@ export default function RowAccessPrincipalPicker({ datasetId, recipients, onChan
       try {
         const results = await Promise.allSettled((['USER', 'GROUP'] as const).map(async type => {
           const params = new URLSearchParams({ search, principal_type: type, page: String(page) });
-          if (type === 'USER') params.set('scope', 'dataset_shared');
-          const response = await fetch(`/voice-api/api/studio/object-access/DATASET/${encodeURIComponent(datasetId)}/directory?${params}`, { credentials: 'include', cache: 'no-store', signal: current.signal });
+          if (!native && type === 'USER') params.set('scope', 'dataset_shared');
+          const base = native ? rowPolicyPath(datasetId, true) : `/voice-api/api/studio/object-access/DATASET/${encodeURIComponent(datasetId)}`;
+          const response = await fetch(`${base}/directory?${params}`, { credentials: 'include', cache: 'no-store', signal: current.signal });
           const result = await response.json();
           if (!response.ok || result.success !== true || !Array.isArray(result.data)) throw Error(type);
           return result.data.map((item: { user_id?: string; group_id?: string; display_name?: string; username?: string; group_code?: string }) => ({
@@ -47,7 +50,7 @@ export default function RowAccessPrincipalPicker({ datasetId, recipients, onChan
       finally { if (!current.signal.aborted) setBusy(false); }
     }, 250);
     return () => { current.abort(); window.clearTimeout(timer); };
-  }, [datasetId, search, page]);
+  }, [datasetId, search, page, native]);
   const selectedKeys = new Set(recipients.map(item => principalKey(item.type, item.id)));
   const selected = recipients.map(item => known[principalKey(item.type, item.id)] || { id: item.id, kind: item.type, name: 'Penerima tersimpan', detail: item.type === 'GROUP' ? 'Group' : 'User' });
   function toggle(item: Principal, chosen: boolean) {
@@ -64,7 +67,7 @@ export default function RowAccessPrincipalPicker({ datasetId, recipients, onChan
   }
   const picker = <div className="dataset-pdp-people">
     <strong className="dataset-pdp-people-heading">Groups &amp; People</strong>
-    <small>Pilih beberapa user dan group sekaligus. User harus sudah mendapat akses dataset.</small>
+    <small>{native ? 'Cari user atau group dengan minimal dua karakter. Policy ini memerlukan akses dataset dan koneksi.' : 'Pilih beberapa user dan group sekaligus. User harus sudah mendapat akses dataset.'}</small>
     {!!selected.length && <div className="dataset-pdp-selected" aria-label="Penerima terpilih">{selected.map(item => entry(item, true))}</div>}
     <label><span className="dataset-pdp-sr-only">Cari nama user atau group</span><input type="search" placeholder="Cari nama user atau group…" value={search} onChange={event => { setSearch(event.target.value); setPage(1); setItems([]); }}/></label>
     <div className="dataset-pdp-people-list" aria-label="Daftar user dan group">

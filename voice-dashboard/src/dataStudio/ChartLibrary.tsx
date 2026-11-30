@@ -3,14 +3,15 @@ import './ownership-all-modules.css';
 import OwnershipPicker from './OwnershipPicker';
 import { UniverseRefreshButton } from '../design-system/components/universe/UniverseRefreshButton';
 import { UniverseTable, UniverseInspector, UniverseToolbar, UniverseField, UniverseFormSection, UniverseCatalogHeader } from '../design-system/components/universe';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { loadDatasetCatalog, parquetPreviewUrl } from './datasetCatalog';
+import { loadDatasetCatalog, parquetPreviewUrl, isNativeDataset, isNativeStoredDataset, isNativePipelineOutput, nativeDatasetUrl, nativeProviderTrial } from './datasetCatalog';
 import type { CatalogDataset } from './datasetCatalog';
 import { SharedChart } from './visualization/SharedChart';
 import { Chart3DFullscreen, isChart3DSupported } from './chart3d/Chart3DFullscreen';
-import { CHART_KINDS, emptyConfig, defaultChartProperties } from './visualization/chartTypes';
+import ChartCalculatedColumns from './ChartCalculatedColumns';
+import { CHART_KINDS, emptyConfig, defaultChartProperties, chartColumns } from './visualization/chartTypes';
 import type {
   ChartConfig,
   ChartProperties,
@@ -22,6 +23,9 @@ import type {
 import './chart-library.css';
 
 const BASE = '/voice-api/api/studio/charts';
+const NATIVE_BASE = '/voice-api/api/studio/native-charts';
+const NATIVE_QUERY = '/voice-api/api/studio/native-chart-query';
+const NATIVE_TRIAL = import.meta.env.VITE_STUDIO_NATIVE_CHARTS === 'YES_LOCAL_ONLY';
 const AGGREGATIONS = ['count', 'sum', 'avg', 'min', 'max'] as const;
 const OPERATORS: Array<{ value: ChartFilterOperator; label: string }> = [
   { value: 'eq', label: 'Sama dengan' },
@@ -79,8 +83,9 @@ async function api<T>(
   method = 'GET',
   body?: unknown,
   signal?: AbortSignal,
+  base = BASE,
 ): Promise<T> {
-  const response = await fetch(`${BASE}${path}`, {
+  const response = await fetch(`${base}${path}`, {
     method,
     credentials: 'include',
     cache: 'no-store',
@@ -92,7 +97,11 @@ async function api<T>(
   });
   const parsed = await response.json().catch(() => ({}));
   if (!response.ok || parsed.success === false) {
-    throw new Error(parsed.code || `HTTP_${response.status}`);
+    const code = parsed.code || `HTTP_${response.status}`;
+    if (code === 'CHART_CUSTOM_SQL_INVALID') {
+      throw new Error('Periksa ekspresi SQL, nama kolom sumber, dan tipe hasil kolom kustom.');
+    }
+    throw new Error(code);
   }
   return parsed.data as T;
 }
@@ -193,16 +202,53 @@ function FieldBadge({ numeric }: { numeric: boolean }) {
   return <span className={`ca-chart-field-type${numeric ? ' is-number' : ''}`}>{numeric ? '123' : 'ABC'}</span>;
 }
 
+function ImportedChartPreview({ chart, onClose }: { chart: SavedChart; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [result, setResult] = useState<ChartResult | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    if (dialog.current && !dialog.current.open) dialog.current.showModal();
+    void api<ChartResult & { chart_id: string; version: number }>(
+      `/imported/parquet/${encodeURIComponent(chart.chart_id)}/preview`, 'GET', undefined, controller.signal, NATIVE_BASE,
+    ).then(output => {
+      if (output.chart_id !== chart.chart_id || output.version !== chart.version || output.is_sample) {
+        throw new Error('CHART_IMPORTED_CHECKPOINT_CHANGED');
+      }
+      if (!controller.signal.aborted) setResult(output);
+    }).catch(err => {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'CHART_PREVIEW_UNAVAILABLE');
+    });
+    return () => controller.abort();
+  }, [chart.chart_id, chart.version]);
+  const properties = { ...defaultChartProperties(), ...chart.config.properties };
+  return <dialog ref={dialog} className="ca-chart-imported-preview" aria-labelledby="chart-imported-preview-title" onClose={onClose}>
+    <header>
+      <h2 id="chart-imported-preview-title">{chart.name}</h2>
+      <button type="button" className="u-dataset-action" onClick={() => dialog.current?.close()}>Tutup</button>
+    </header>
+    {error && <p role="alert">Pratinjau lokal tidak tersedia ({error}).</p>}
+    {!result && !error && <p role="status">Menghitung hasil dari Parquet lokal…</p>}
+    {result && <SharedChart kind={chart.config.chart_type} rows={result.rows} title={chart.name}
+      height={Math.min(properties.chartHeight, 540)} properties={properties}/>}
+    {result?.truncated && <p role="status">Tampilan mengikuti batas Top N chart.</p>}
+  </dialog>;
+}
+
 export default function ChartLibrary() {
   const [catalog, setCatalog] = useState<CatalogDataset[]>([]);
   const [charts, setCharts] = useState<SavedChart[]>([]);
+  const [importedCharts, setImportedCharts] = useState<Array<{ chart_id: string; version: number }>>([]);
+  const [importedPreview, setImportedPreview] = useState<SavedChart | null>(null);
   const [libraryLoading, setLibraryLoading] = useState(true);
   const [catalogNotices, setCatalogNotices] = useState<string[]>([]);
   const [chartId, setChartId] = useState<string | null>(null);
+  const [chartProvider, setChartProvider] = useState<'native'|'legacy'|null>(null);
   const [version, setVersion] = useState(0);
   const [name, setName] = useState('Chart baru');
   const [config, setConfig] = useState<ChartConfig>(emptyConfig);
-  const [columns, setColumns] = useState<Array<{ name: string; type: string }>>([]);
+  const [sourceColumns, setColumns] = useState<Array<{ name: string; type: string }>>([]);
+  const columns = useMemo(() => chartColumns(config, sourceColumns), [config.custom_columns, sourceColumns]);
   const [results, setResults] = useState<ChartResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [queryBusy, setQueryBusy] = useState(false);
@@ -222,8 +268,11 @@ export default function ChartLibrary() {
   const [fullscreenView, setFullscreenView] = useState<'2d' | '3d'>('2d');
   const [dragged, setDragged] = useState('');
   const [activeTools, setActiveTools] = useState<'filter' | 'properties'>('filter');
-  const [propertyTab, setPropertyTab] = useState('General');
+  const [propertyTab, setPropertyTab] = useState<string | null>('General');
+  const propertyPanelId = useId();
   const props = { ...defaultChartProperties(), ...config.properties };
+  const selectedDataset = catalog.find(item => item.dataset_id === config.dataset_id);
+  const nativeSource = nativeProviderTrial || Boolean(isNativeDataset(selectedDataset) || isNativePipelineOutput(selectedDataset) || config.dataset_kind === 'STORED');
   // Progress requires its explicit target during query validation.
   const querySpec = useMemo(() => {
     const { properties, ...query } = config;
@@ -271,21 +320,28 @@ export default function ChartLibrary() {
   const datasetPickerRef = useRef<HTMLSelectElement>(null);
 
   const reload = useCallback(async (signal?: AbortSignal) => {
-    const [datasets, saved] = await Promise.allSettled([
-      loadDatasetCatalog(signal),
-      api<SavedChart[]>('', 'GET', undefined, signal),
+    const [datasets, saved, nativeSaved, imported] = await Promise.allSettled([
+      loadDatasetCatalog(signal, NATIVE_TRIAL, { includeArchived: true }),
+      nativeProviderTrial ? Promise.resolve<SavedChart[]>([]) : api<SavedChart[]>('', 'GET', undefined, signal),
+      NATIVE_TRIAL ? api<SavedChart[]>('', 'GET', undefined, signal, NATIVE_BASE) : Promise.resolve([]),
+      NATIVE_TRIAL && !nativeProviderTrial ? api<Array<{ chart_id: string; version: number }>>('/imported/parquet', 'GET', undefined, signal, NATIVE_BASE) : Promise.resolve([]),
     ]);
     if (signal?.aborted) return;
+    setImportedCharts(imported.status === 'fulfilled' ? imported.value : []);
     if (datasets.status === 'fulfilled') {
       setCatalog(datasets.value.items);
       setCatalogNotices(datasets.value.notices);
     }
-    if (saved.status === 'fulfilled') setCharts(saved.value);
+    if (saved.status === 'fulfilled' || nativeSaved.status === 'fulfilled') {
+      const legacy = saved.status === 'fulfilled' ? saved.value.map(chart=>({...chart,provider:'legacy' as const})) : [];
+      const native = nativeSaved.status === 'fulfilled' ? nativeSaved.value.map(chart=>({...chart,provider:'native' as const})) : [];
+      setCharts([...native,...legacy.filter(chart=>!native.some(row=>row.chart_id===chart.chart_id))]);
+    }
     if (datasets.status === 'rejected') {
       setCatalogNotices([]);
       setError('Katalog dataset belum tersedia.');
     }
-    if (saved.status === 'rejected') {
+    if ((nativeProviderTrial || saved.status === 'rejected') && (!NATIVE_TRIAL || nativeSaved.status === 'rejected')) {
       setError('Chart API belum siap. Periksa route dan migrasi database Chart Library.');
     }
   }, []);
@@ -383,7 +439,7 @@ export default function ChartLibrary() {
       ...emptyConfig(),
       ...(isFilterCard ? { chart_type: config.chart_type, sort: 'dimension_asc' as const } : {}),
       dataset_id: id,
-      dataset_kind: row?.access_mode === 'PARQUET' ? 'PARQUET' : 'DIRECT',
+      dataset_kind: isNativeStoredDataset(row) ? 'STORED' : row?.access_mode === 'PARQUET' ? 'PARQUET' : 'DIRECT',
     });
     setResults(null);
     setColumns([]);
@@ -396,12 +452,15 @@ export default function ChartLibrary() {
 
     // Reuse the existing Data Explorer metadata contract. The preview is
     // read ONLY to discover column names/types, never to aggregate chart data.
-    const url = config.dataset_kind === 'PARQUET'
-      ? parquetPreviewUrl(config.dataset_id, 1)
-      : `/voice-api/api/studio/datasets/${encodeURIComponent(config.dataset_id)}/preview`;
+    const url = config.dataset_kind === 'STORED'
+      ? `${NATIVE_QUERY}/datasets/${encodeURIComponent(config.dataset_id)}/columns?kind=STORED`
+      : config.dataset_kind === 'PARQUET' ? parquetPreviewUrl(config.dataset_id, 1, isNativePipelineOutput(selectedDataset))
+      : isNativeDataset(selectedDataset) && selectedDataset
+        ? `${nativeDatasetUrl(selectedDataset.connection_id,selectedDataset.dataset_id)}/preview`
+        : `/voice-api/api/studio/datasets/${encodeURIComponent(config.dataset_id)}/preview`;
 
     const loadColumns = async () => {
-      const method = config.dataset_kind === 'PARQUET' ? 'GET' : 'POST';
+      const method = config.dataset_kind === 'DIRECT' ? 'POST' : 'GET';
       const response = await fetch(url, {
         method,
         credentials: 'include',
@@ -441,10 +500,11 @@ export default function ChartLibrary() {
         }
       });
     return () => controller.abort();
-  }, [config.dataset_id, config.dataset_kind]);
+  }, [config.dataset_id, config.dataset_kind, selectedDataset?.origin_type, selectedDataset?.connection_id]);
 
   const openNew = () => {
     setChartId(null);
+    setChartProvider(null);
     setVersion(0);
     setName('Chart baru');
     setConfig(emptyConfig());
@@ -460,8 +520,10 @@ export default function ChartLibrary() {
     setError('');
     setBusy(true);
     try {
-      const chart = await api<SavedChart>(`/${encodeURIComponent(id)}`);
+      const provider = nativeProviderTrial ? 'native' : charts.find(item=>item.chart_id===id)?.provider || 'legacy';
+      const chart = await api<SavedChart>(`/${encodeURIComponent(id)}`,'GET',undefined,undefined,provider==='native'?NATIVE_BASE:BASE);
       setChartId(chart.chart_id);
+      setChartProvider(provider);
       setVersion(chart.version);
       setName(chart.name);
       setConfig(chart.config);
@@ -485,7 +547,7 @@ export default function ChartLibrary() {
     setQueryBusy(true);
     setError('');
     const timer = window.setTimeout(() => {
-      void api<ChartResult>('/query', 'POST', querySpec, controller.signal)
+      void api<ChartResult>(nativeSource ? '' : '/query', 'POST', querySpec, controller.signal, nativeSource ? NATIVE_QUERY : BASE)
         .then(output => {
           if (controller.signal.aborted) return;
           if (output.is_sample) throw new Error('CHART_SAMPLE_AGGREGATION_REJECTED');
@@ -503,6 +565,8 @@ export default function ChartLibrary() {
           const code = err instanceof Error ? err.message : 'CHART_QUERY_FAILED';
           setError(isFilterCard && code === 'CHART_QUERY_INVALID'
             ? 'Backend belum menerima jenis filter ini. Pastikan backend versi terbaru sudah dimuat ulang, lalu coba lagi.'
+            : code === 'CHART_SOURCE_LIMIT_EXCEEDED'
+            ? 'Collection Typesense melebihi batas pembacaan chart (10.000 dokumen atau 4 MiB). Gunakan sumber yang lebih kecil.'
             : code);
         })
         .finally(() => { if (!controller.signal.aborted) setQueryBusy(false); });
@@ -511,9 +575,13 @@ export default function ChartLibrary() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [working, ready, signature]);
+  }, [working, ready, signature, nativeSource]);
 
   const save = async () => {
+    if (chartId && chartProvider !== (nativeSource ? 'native' : 'legacy')) {
+      setError('Sumber chart berbeda dari penyimpanan chart. Buat chart baru untuk sumber ini.');
+      return;
+    }
     if (!name.trim() || !validResults || queryBusy) {
       setError('Beri nama chart dan tunggu preview otomatis selesai sebelum menyimpan.');
       return;
@@ -527,8 +595,11 @@ export default function ChartLibrary() {
         chartId
           ? { name: name.trim(), config, expected_version: version }
           : { name: name.trim(), config },
+        undefined,
+        nativeSource ? NATIVE_BASE : BASE,
       );
       setChartId(saved.chart_id);
+      setChartProvider(nativeSource ? 'native' : 'legacy');
       setVersion(saved.version);
       setMessage('Chart berhasil tersimpan di Chart Library.');
       setFullCanvas(false);
@@ -549,7 +620,8 @@ export default function ChartLibrary() {
     setBusy(true);
     setError('');
     try {
-      await api(`/${encodeURIComponent(id)}`, 'DELETE');
+      const provider=charts.find(item=>item.chart_id===id)?.provider || 'legacy';
+      await api(`/${encodeURIComponent(id)}`, 'DELETE', undefined, undefined, provider==='native'?NATIVE_BASE:BASE);
       await reload();
       if (chartId === id) openNew();
     } catch (err) {
@@ -670,6 +742,7 @@ export default function ChartLibrary() {
       </>}/>
       {!libraryLoading && error && <p role="alert" className="ca-chart-error">{error}</p>}
       {message && <p role="status" className="ca-chart-message">{message}</p>}
+      {importedPreview && <ImportedChartPreview chart={importedPreview} onClose={() => setImportedPreview(null)}/>}
 
       {working === 'library' ? (
         <div className="ca-chart-library-view">
@@ -692,9 +765,11 @@ export default function ChartLibrary() {
                     <strong>{chart.name}</strong>
                     <small>{CHART_KINDS.find(kind => kind.value === chart.config.chart_type)?.name || chart.config.chart_type} · {chart.config.dataset_kind} · V{chart.version}</small>
                   </div>
-                  <div className="studio-ownership-chart"><OwnershipGrid objectType="CHART" objectId={chart.chart_id}/></div>
+                  <div className="studio-ownership-chart">{chart.provider!=='native' && <OwnershipGrid objectType="CHART" objectId={chart.chart_id}/>}</div>
                   <div className="ca-chart-card-actions">
                     <button type="button" onClick={() => void openSaved(chart.chart_id)}>Buka Analyzer</button>
+                    {chart.provider === 'legacy' && importedCharts.some(item => item.chart_id === chart.chart_id && item.version === chart.version)
+                      && <button type="button" onClick={() => setImportedPreview(chart)}>Pratinjau lokal</button>}
                     <button type="button" disabled={busy} onClick={() => void remove(chart.chart_id)}>Hapus</button>
                   </div>
                 </article>
@@ -790,7 +865,7 @@ export default function ChartLibrary() {
                 <span className="ca-chart-sr-only">Pilih dataset</span>
                 <select ref={datasetPickerRef} value={config.dataset_id} disabled={libraryLoading} onChange={event => chooseDataset(event.target.value)}>
                   <option value="">{libraryLoading ? 'Memuat dataset…' : 'Pilih dataset'}</option>
-                  {catalog.map(dataset => (
+                  {catalog.filter(dataset => dataset.dataset_id === config.dataset_id || (!dataset.archived && (!isNativeStoredDataset(dataset) || dataset.storage_status === 'READY'))).map(dataset => (
                     <option key={dataset.dataset_id} value={dataset.dataset_id}>
                       {dataset.dataset_name} · {dataset.access_mode === 'PARQUET' ? 'PARQUET' : 'DIRECT'}
                     </option>
@@ -800,6 +875,21 @@ export default function ChartLibrary() {
               {catalogNotices.map(notice => <small key={notice} className="ca-chart-dataset-note" role="status">{notice}</small>)}
               {activeDataset && <small className="ca-chart-dataset-name" title={activeDataset.dataset_name}>{activeDataset.dataset_name}</small>}
               <div className="ca-chart-field-tabs" aria-label="Tab kolom"><strong>Columns</strong><span>{columns.length} fields</span></div>
+              {nativeSource && config.dataset_kind !== 'DIRECT' && !!sourceColumns.length &&
+                <ChartCalculatedColumns key={config.dataset_id} columns={config.custom_columns ?? []} sourceColumns={sourceColumns}
+                  onChange={(custom_columns, change) => {
+                    setConfig(previous => {
+                      if (!change || change.previous === change.next) return { ...previous, custom_columns };
+                      const remap = (name: string) => name === change.previous ? change.next : name;
+                      return { ...previous, custom_columns, dimension: remap(previous.dimension),
+                        series: remap(previous.series), measure: remap(previous.measure),
+                        filters: previous.filters.flatMap(filter => {
+                          const column = remap(filter.column);
+                          return column ? [{ ...filter, column }] : [];
+                        }) };
+                    });
+                    setError('');
+                  }}/>}
               <label className="ca-chart-field-search">
                 <span className="ca-chart-sr-only">Cari kolom</span>
                 <input value={fieldSearch} onChange={event => setFieldSearch(event.target.value)} placeholder="⌕  Cari kolom" />
@@ -911,74 +1001,90 @@ export default function ChartLibrary() {
                     </UniverseFormSection>
                     <UniverseFormSection className="ca-chart-setting-section">
                       <div className="ca-chart-setting-heading"><strong>Chart Properties</strong><button type="button" onClick={() => updateProp('showGrid', true)}>Reset grid</button></div>
-                      <div className="ca-chart-property-tabs">{['General', ...(ANALYTICAL_CHARTS.includes(config.chart_type) ? ['Variasi Analitik'] : []), 'Axes & Grid','Hover Text','Number Format','Legend & Labels','Full Size','Layar Penuh 3D'].map(tab => <button type="button" key={tab} className={propertyTab === tab ? 'is-selected' : ''} onClick={() => setPropertyTab(tab)}>{tab} ›</button>)}</div>
-                      <div className="ca-chart-property-controls">
-                        {propertyTab === 'General' && <>
-                          {toggle('showTitle','Tampilkan judul')}{choice('colorDirection','Arah warna',[['normal','Normal'],['reverse','Reverse']])}
-                          {textField('noDataMessage','Pesan tanpa data')}{numberField('fontSize','Ukuran font',9,20)}
-                        </>}
-                        {propertyTab === 'Variasi Analitik' && <>
-                          {['cumulative_bar', 'variance'].includes(config.chart_type) && choice('orientation', 'Orientasi batang', [['vertical', 'Tegak'], ['horizontal', 'Mendatar']])}
-                          {['cumulative_line', 'combo'].includes(config.chart_type) && <>
-                            {choice('trendStyle', 'Bentuk garis', [['linear', 'Lurus'], ['smooth', 'Halus'], ['step', 'Bertahap']])}
-                            {toggle('trendMarkers', 'Penanda titik')}
-                          </>}
-                          {config.chart_type === 'variance' && <>
-                            {choice('varianceMode', 'Perubahan nilai', [['absolute', 'Selisih angka'], ['percent', 'Persentase perubahan']])}
-                            <small>Kategori pertama tidak memiliki pembanding. Persentase tidak dihitung jika nilai sebelumnya nol atau kosong.</small>
-                          </>}
-                          {config.chart_type === 'combo' && <>
-                            <UniverseField className="ca-chart-setting-control"><span>Kelompok untuk garis</span>
-                              <select value={props.comboLineSeries} disabled={!validResults} onChange={event => updateProp('comboLineSeries', event.target.value)}>
-                                <option value="">Otomatis: kelompok terakhir</option>
-                                {props.comboLineSeries && !resultSeries.includes(props.comboLineSeries) && <option value={props.comboLineSeries}>Tidak ada dalam hasil: {props.comboLineSeries}</option>}
-                                {resultSeries.map(series => <option key={series} value={series}>{series}</option>)}
-                              </select>
-                            </UniverseField>
-                            <small>Semua kelompok memakai measure, agregasi, dan skala yang sama. Kelompok selain garis menjadi batang.</small>
-                          </>}
-                          {config.chart_type === 'slope' && <>
-                            {(['slopeStart', 'slopeEnd'] as const).map(key => <UniverseField key={key} className="ca-chart-setting-control"><span>{key === 'slopeStart' ? 'Kategori awal' : 'Kategori akhir'}</span>
-                              <select value={props[key]} disabled={!validResults} onChange={event => updateProp(key, event.target.value)}>
-                                <option value="">{key === 'slopeStart' ? 'Kategori pertama pada hasil' : 'Kategori terakhir pada hasil'}</option>
-                                {props[key] && !resultCategories.includes(props[key]) && <option value={props[key]}>Tidak ada dalam hasil: {props[key]}</option>}
-                                {resultCategories.map(category => <option key={category} value={category}>{category}</option>)}
-                              </select>
-                            </UniverseField>)}
-                            <small>Hanya Series yang mempunyai nilai pada kedua kategori yang dibandingkan; pilih dua kategori berbeda.</small>
-                          </>}
-                          {config.chart_type === 'progress' && <>
-                            {numberField('gaugeTarget', 'Target per kategori (wajib > 0)', 0, 1000000000)}
-                            <small>Target menggunakan satuan nilai asli, sebelum pembagian format angka. Tidak ada target otomatis.</small>
-                          </>}
-                          {ORDERED_CHARTS.includes(config.chart_type) && <small>Urutan kategori dikunci A–Z. Analisis hanya mencakup kategori dan Series hasil query (Top N).</small>}
-                        </>}
-                        {propertyTab === 'Axes & Grid' && <>
-                          {toggle('showXAxis','Sumbu X')}{toggle('showYAxis','Sumbu Y')}{toggle('showGrid','Grid')}
-                          {textField('xAxisLabel','Label X')}{textField('yAxisLabel','Label Y')}
-                        </>}
-                        {propertyTab === 'Hover Text' && <>
-                          {toggle('showTooltip','Aktifkan tooltip')}{choice('numberFormat','Format hover',[['standard','Number'],['compact','Compact'],['currency','Currency'],['percent','Percent']])}
-                          {numberField('decimals','Decimal places',0,6)}{choice('divideBy','Divide value by',[[1,'None'],[1000,'Thousands'],[1000000,'Millions'],[1000000000,'Billions']])}
-                          {toggle('negativeParentheses','Negative numbers (100)')}
-                        </>}
-                        {propertyTab === 'Number Format' && <>
-                          {choice('numberFormat','Format angka',[['standard','Number'],['compact','Compact'],['currency','Currency'],['percent','Percent']])}
-                          {textField('currencySymbol','Simbol mata uang')}{numberField('decimals','Jumlah desimal',0,6)}
-                          <small>Pemisah ribuan/desimal mengikuti locale Indonesia.</small>
-                        </>}
-                        {propertyTab === 'Legend & Labels' && <>
-                          {toggle('showLegend','Tampilkan legend')}{toggle('showDataLabels','Label nilai pada grafik')}
-                          {choice('legendPosition','Posisi legend',[['top','Atas'],['bottom','Bawah']])}
-                        </>}
-                        {propertyTab === 'Full Size' && <>
-                          {numberField('chartHeight','Tinggi grafik',260,900)}{numberField('gaugeTarget',config.chart_type === 'progress' ? 'Target per kategori (wajib > 0)' : 'Target Gauge (0 = skala otomatis)',0,1000000000)}{numberField('fontSize','Ukuran font',9,20)}
-                        </>}
-                        {propertyTab === 'Layar Penuh 3D' && <>
-                          {toggle('fullscreen3d','Tampilkan versi 3D saat fullscreen')}
-                          <small className="ca-chart-3d-note">Chart yang sama tetap 2D di panel ini dan otomatis menjadi 3D ketika dibuka layar penuh. Tombol 3D di samping Fullscreen juga bisa dipakai untuk mengaktifkannya.</small>
-                          {!chart3DReady && <small className="ca-chart-3d-note">Jenis grafik ini belum punya tampilan 3D, sehingga tetap 2D saat fullscreen.</small>}
-                        </>}
+                      <div className="ca-chart-property-groups">
+                        {['General', ...(ANALYTICAL_CHARTS.includes(config.chart_type) ? ['Variasi Analitik'] : []),
+                          'Axes & Grid', 'Hover Text', 'Number Format', 'Legend & Labels', 'Full Size', 'Layar Penuh 3D'
+                        ].map((group, index) => {
+                          const expanded = propertyTab === group;
+                          const panelId = `${propertyPanelId}-${index}`;
+                          return <div className="ca-chart-property-group" key={group}>
+                            <button type="button" className="ca-chart-property-trigger" aria-expanded={expanded}
+                              aria-controls={panelId} onClick={() => setPropertyTab(expanded ? null : group)}>
+                              {group}<span className="ca-chart-property-chevron" aria-hidden="true">›</span>
+                            </button>
+                            <div id={panelId} hidden={!expanded}>
+                              {expanded && <div className="ca-chart-property-controls">
+                                {group === 'General' && <>
+                                  {toggle('showTitle','Tampilkan judul')}{choice('colorDirection','Arah warna',[['normal','Normal'],['reverse','Reverse']])}
+                                  {textField('noDataMessage','Pesan tanpa data')}{numberField('fontSize','Ukuran font',9,20)}
+                                  {config.chart_type === 'table' && choice('tableTextAlign', 'Perataan teks tabel', [['left','Rata kiri'],['center','Tengah'],['right','Rata kanan']])}
+                                </>}
+                                {group === 'Variasi Analitik' && <>
+                                  {['cumulative_bar', 'variance'].includes(config.chart_type) && choice('orientation', 'Orientasi batang', [['vertical', 'Tegak'], ['horizontal', 'Mendatar']])}
+                                  {['cumulative_line', 'combo'].includes(config.chart_type) && <>
+                                    {choice('trendStyle', 'Bentuk garis', [['linear', 'Lurus'], ['smooth', 'Halus'], ['step', 'Bertahap']])}
+                                    {toggle('trendMarkers', 'Penanda titik')}
+                                  </>}
+                                  {config.chart_type === 'variance' && <>
+                                    {choice('varianceMode', 'Perubahan nilai', [['absolute', 'Selisih angka'], ['percent', 'Persentase perubahan']])}
+                                    <small>Kategori pertama tidak memiliki pembanding. Persentase tidak dihitung jika nilai sebelumnya nol atau kosong.</small>
+                                  </>}
+                                  {config.chart_type === 'combo' && <>
+                                    <UniverseField className="ca-chart-setting-control"><span>Kelompok untuk garis</span>
+                                      <select value={props.comboLineSeries} disabled={!validResults} onChange={event => updateProp('comboLineSeries', event.target.value)}>
+                                        <option value="">Otomatis: kelompok terakhir</option>
+                                        {props.comboLineSeries && !resultSeries.includes(props.comboLineSeries) && <option value={props.comboLineSeries}>Tidak ada dalam hasil: {props.comboLineSeries}</option>}
+                                        {resultSeries.map(series => <option key={series} value={series}>{series}</option>)}
+                                      </select>
+                                    </UniverseField>
+                                    <small>Semua kelompok memakai measure, agregasi, dan skala yang sama. Kelompok selain garis menjadi batang.</small>
+                                  </>}
+                                  {config.chart_type === 'slope' && <>
+                                    {(['slopeStart', 'slopeEnd'] as const).map(key => <UniverseField key={key} className="ca-chart-setting-control"><span>{key === 'slopeStart' ? 'Kategori awal' : 'Kategori akhir'}</span>
+                                      <select value={props[key]} disabled={!validResults} onChange={event => updateProp(key, event.target.value)}>
+                                        <option value="">{key === 'slopeStart' ? 'Kategori pertama pada hasil' : 'Kategori terakhir pada hasil'}</option>
+                                        {props[key] && !resultCategories.includes(props[key]) && <option value={props[key]}>Tidak ada dalam hasil: {props[key]}</option>}
+                                        {resultCategories.map(category => <option key={category} value={category}>{category}</option>)}
+                                      </select>
+                                    </UniverseField>)}
+                                    <small>Hanya Series yang mempunyai nilai pada kedua kategori yang dibandingkan; pilih dua kategori berbeda.</small>
+                                  </>}
+                                  {config.chart_type === 'progress' && <>
+                                    {numberField('gaugeTarget', 'Target per kategori (wajib > 0)', 0, 1000000000)}
+                                    <small>Target menggunakan satuan nilai asli, sebelum pembagian format angka. Tidak ada target otomatis.</small>
+                                  </>}
+                                  {ORDERED_CHARTS.includes(config.chart_type) && <small>Urutan kategori dikunci A–Z. Analisis hanya mencakup kategori dan Series hasil query (Top N).</small>}
+                                </>}
+                                {group === 'Axes & Grid' && <>
+                                  {toggle('showXAxis','Sumbu X')}{toggle('showYAxis','Sumbu Y')}{toggle('showGrid','Grid')}
+                                  {textField('xAxisLabel','Label X')}{textField('yAxisLabel','Label Y')}
+                                </>}
+                                {group === 'Hover Text' && <>
+                                  {toggle('showTooltip','Aktifkan tooltip')}{choice('numberFormat','Format hover',[['standard','Number'],['compact','Compact'],['million','Jutaan (M)'],['billion','Miliar (B)'],['currency','Currency'],['percent','Percent']])}
+                                  {numberField('decimals','Decimal places',0,6)}{choice('divideBy','Divide value by',[[1,'None'],[1000,'Thousands'],[1000000,'Millions'],[1000000000,'Billions']])}
+                                  {toggle('negativeParentheses','Negative numbers (100)')}
+                                </>}
+                                {group === 'Number Format' && <>
+                                  {choice('numberFormat','Format angka',[['standard','Number'],['compact','Compact'],['million','Jutaan (M)'],['billion','Miliar (B)'],['currency','Currency'],['percent','Percent']])}
+                                  {textField('currencySymbol','Simbol mata uang')}{numberField('decimals','Jumlah desimal',0,6)}
+                                  <small>Pemisah ribuan/desimal mengikuti locale Indonesia.</small>
+                                </>}
+                                {group === 'Legend & Labels' && <>
+                                  {toggle('showLegend','Tampilkan legend')}{toggle('showDataLabels','Label nilai pada grafik')}
+                                  {choice('legendPosition','Posisi legend',[['top','Atas'],['bottom','Bawah'],['left','Kiri'],['right','Kanan']])}
+                                </>}
+                                {group === 'Full Size' && <>
+                                  {numberField('chartHeight','Tinggi grafik',260,900)}{numberField('gaugeTarget',config.chart_type === 'progress' ? 'Target per kategori (wajib > 0)' : 'Target Gauge (0 = skala otomatis)',0,1000000000)}{numberField('fontSize','Ukuran font',9,20)}
+                                </>}
+                                {group === 'Layar Penuh 3D' && <>
+                                  {toggle('fullscreen3d','Tampilkan versi 3D saat fullscreen')}
+                                  <small className="ca-chart-3d-note">Chart yang sama tetap 2D di panel ini dan otomatis menjadi 3D ketika dibuka layar penuh. Tombol 3D di samping Fullscreen juga bisa dipakai untuk mengaktifkannya.</small>
+                                  {!chart3DReady && <small className="ca-chart-3d-note">Jenis grafik ini belum punya tampilan 3D, sehingga tetap 2D saat fullscreen.</small>}
+                                </>}
+                              </div>}
+                            </div>
+                          </div>;
+                        })}
                       </div>
                     </UniverseFormSection>
                   </div>
