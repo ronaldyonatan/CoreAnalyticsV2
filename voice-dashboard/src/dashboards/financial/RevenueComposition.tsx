@@ -30,6 +30,7 @@ const healthcareCollation = new Intl.Collator('en', { numeric: true, sensitivity
 
 const amount = (value: string) => formatIdrCompact(Number(value) / 1e9, 2);
 const percent = (value: string | null) => value === null ? '—' : `${Number(value).toFixed(2)}%`;
+const matrixAmount = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fullAmount = new Intl.NumberFormat('en-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 2 });
 const jakartaMonth = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit' });
 const voiceMonths = [
@@ -163,7 +164,7 @@ export default function RevenueComposition({ revenueVoiceRequest }: {
         key,
         descending: previous?.key === key ? !previous.descending : key !== 'healthcare',
       }))}>
-      {label}<span aria-hidden="true">{sortDirection(key) === 'descending' ? '↓' : sortDirection(key) === 'ascending' ? '↑' : '↕'}</span>
+      {label}
     </button>
   );
   const rows = data?.rows ?? [];
@@ -184,7 +185,7 @@ export default function RevenueComposition({ revenueVoiceRequest }: {
   }) : rows;
   const cells = (years: Year[]) => years.flatMap((year, index) => categories.map(({ key, color }) => (
     <td key={`${index}-${key}`} title={fullAmount.format(Number(year.values[key]))}>
-      {mode !== 'share' && <strong>{amount(year.values[key])}</strong>}
+      {mode !== 'share' && <strong>{matrixAmount.format(Number(year.values[key]) / 1e9)}</strong>}
       {mode !== 'value' && <span style={{ color }}>{percent(year.contributions[key])}</span>}
     </td>
   )));
@@ -250,7 +251,11 @@ export default function RevenueComposition({ revenueVoiceRequest }: {
         </section>
       </div>
       <section className="rc-panel">
-        <div className="rc-panel-header"><div><h2>Healthcare Revenue Matrix</h2><p>Rp B = billion rupiah · Rp T = trillion rupiah</p></div>
+        <div className="rc-panel-header">
+          <div className="rc-matrix-title">
+            <h2>Healthcare Revenue Matrix</h2>
+            <span>{mode === 'share' ? '%' : 'Rp miliar'}</span>
+          </div>
           <select aria-label="Matrix display" value={mode} onChange={event => setMode(event.target.value as DisplayMode)}>
             <option value="both">Value + Contribution</option><option value="value">Value Only</option><option value="share">Contribution Only</option>
           </select>
@@ -271,7 +276,7 @@ export default function RevenueComposition({ revenueVoiceRequest }: {
               <tr>
                 {yearLabels.flatMap((label, index) => categories.map(({ key, name, color }) => (
                   <th key={`${label}-${key}`} scope="col" style={{ color }} aria-sort={sortDirection(`${index}-${key}`)}>
-                    {sortButton(`${index}-${key}`, key, `${label} ${name} ${mode === 'share' ? 'contribution' : 'revenue'}`)}
+                    {sortButton(`${index}-${key}`, key, `${label} ${name} ${mode === 'share' ? 'contribution' : 'revenue in billions of rupiah'}`)}
                   </th>
                 )))}
               </tr>

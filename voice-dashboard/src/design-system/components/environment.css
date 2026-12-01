@@ -560,3 +560,47 @@
   from { transform: translate3d(-70px, 0, 0); }
   to   { transform: translate3d(90px, -18px, 0); }
 }
+
+.ds-environment-lunar-horizon {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--lunar-horizon-atmosphere);
+}
+
+.ds-environment-lunar-horizon::after {
+  content: "";
+  position: absolute;
+  inset: -12%;
+  background: var(--lunar-horizon-light);
+  animation: var(--login-static-sky-motion, dsHorizonDrift 22s ease-in-out infinite alternate);
+  pointer-events: none;
+}
+
+@keyframes dsHorizonDrift {
+  from { transform: translate3d(-12%, -4%, 0) rotate(-8deg) scale(1.03); opacity: .65; }
+  to { transform: translate3d(12%, 6%, 0) rotate(7deg) scale(1.14); opacity: 1; }
+}
+
+.ds-environment-lunar-horizon::before,
+.login-static-sky::before {
+  content: "";
+  position: absolute;
+  inset: -10%;
+  background-image: var(--lunar-horizon-stars, none);
+  background-size: var(--lunar-horizon-star-size, auto);
+  animation: var(--lunar-horizon-star-motion, none);
+  pointer-events: none;
+}
+
+@keyframes dsLunarStars {
+  from { transform: translate3d(-2%, -1%, 0); opacity: .57; }
+  to { transform: translate3d(4%, 3%, 0); opacity: .92; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-environment-lunar-horizon::before,
+  .ds-environment-lunar-horizon::after,
+  .login-static-sky::before { animation: none; }
+}

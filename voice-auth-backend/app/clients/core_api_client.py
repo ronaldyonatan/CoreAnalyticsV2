@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any, Optional
 
 import requests
@@ -10,6 +11,10 @@ from app.config import settings
 
 class CoreApiError(RuntimeError):
     pass
+
+
+class RevenueDatabaseConnectionError(CoreApiError):
+    """BEAM reported a database connectivity failure for this read."""
 
 
 class CoreApiClient:
@@ -30,6 +35,11 @@ class CoreApiClient:
     def revenue_composition(self, healthcare_id: str, period: str) -> dict[str, Any]:
         if not healthcare_id:
             raise ValueError("Revenue Composition requires a scoped Healthcare ID")
+        for delay in (0.4, 1.0):
+            try:
+                return self._post_mode("RevenueComposition", healthcare_id=healthcare_id, period=period)
+            except RevenueDatabaseConnectionError:
+                time.sleep(delay)
         return self._post_mode("RevenueComposition", healthcare_id=healthcare_id, period=period)
 
     def _post_mode(
@@ -121,6 +131,10 @@ class CoreApiClient:
                 detail = response.json()
             except ValueError:
                 detail = response.text
+
+            if (mode == "RevenueComposition" and response.status_code == 500
+                and isinstance(detail, dict) and detail.get("error") == "database connection error"):
+                raise RevenueDatabaseConnectionError("BEAM reported a database connection error")
 
             raise CoreApiError(
                 f"BEAM API {response.status_code}: {detail}"

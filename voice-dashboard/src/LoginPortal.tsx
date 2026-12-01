@@ -3261,7 +3261,7 @@ export function LoginIdleCore({ paused = false, motionRate = 1, state = 'idle' }
     {login.stellarCore && <div className="login-solaris-core"><div className="login-solaris-core-rayfield" /><div className="login-solaris-core-aura" /><div className="login-solaris-core-orbit login-solaris-core-orbit--a" /><div className="login-solaris-core-orbit login-solaris-core-orbit--b" /><div className="login-solaris-core-orbit login-solaris-core-orbit--c" /><div className="login-solaris-core-shell"><div className="login-solaris-core-limb" /><div className="login-solaris-core-surface"><div className="login-solaris-core-granulation" /><div className="login-solaris-core-stream login-solaris-core-stream--a" /><div className="login-solaris-core-stream login-solaris-core-stream--b" /><div className="login-solaris-core-stream login-solaris-core-stream--c" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--a" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--b" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--c" /><div className="login-solaris-core-inner" /></div></div><div className="login-solaris-core-spaceAmbientIntensity">SOLARIS CORE</div></div>}
     {login.nexusOrb && <AuroraOrbVisual phase={phase} isListening={listening} isSpeaking={false} paused={paused} motionRate={motionRate} />}
     {login.brandOrb && <JecBrandOrb phase={phase} isListening={listening} isSpeaking={false} />}
-    {login.staticCore && <div className="login-static-core"><div className="login-static-core__diamond" /><div className="login-static-core__caption">{login.staticCoreLabel}</div></div>}
+    {login.staticCore && <div className="login-static-core"><div className="login-static-core__diamond"><span className="login-static-core__surface"><i /><i /></span></div><div className="login-static-core__caption">{login.staticCoreLabel}</div></div>}
     {login.neuralCore && !paused && <Canvas style={{ pointerEvents: 'none' }} camera={{ position: [0, 0, 6], fov: 42 }} dpr={[1, 1.5]} gl={{ antialias: true, alpha: true }}><StudioMotionRate.Provider value={motionRate}><CoreScene phase={phase} isListening={listening} isSpeaking={false} /></StudioMotionRate.Provider></Canvas>}
   </div>;
 }
@@ -5966,8 +5966,7 @@ export default function LoginPortal({
             </div>
           )}
 
-          {/* STATIC PERFORMANCE CORE
-              Pure CSS Holographic 2.5D: no Canvas, no orbit and no rotation. */}
+          {/* CSS core with theme-controlled orbital motion. */}
           {login.staticCore && (
             <div
               className={`pointer-events-none absolute inset-0 z-[3] flex items-center justify-center ${
@@ -5981,7 +5980,7 @@ export default function LoginPortal({
               }`}
             >
               <div className="login-static-core">
-                <div className="login-static-core__diamond" />
+                <div className="login-static-core__diamond"><span className="login-static-core__surface"><i /><i /></span></div>
                 <div className="login-static-core__caption">
                   {login.staticCoreLabel}
                 </div>

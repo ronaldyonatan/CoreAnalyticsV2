@@ -2904,3 +2904,16 @@
 @media (prefers-reduced-motion:reduce) {
   .jec-brand-orb[data-orb-state="success"] .jec-brand-orb__state-ring { animation:none; }
 }
+
+.login-lunar-dawn-mode .login-hud-surface button[class*="bg-sky-400/10"],
+.login-lunar-dawn-mode .login-hud-surface .login-auth-action {
+  border-color: var(--lunar-dawn-login-action-border) !important;
+  background-color: var(--lunar-dawn-login-action-bg) !important;
+}
+.login-lunar-dawn-mode .login-hud-surface [class*="text-emerald-"] {
+  color: var(--lunar-dawn-status-text) !important;
+}
+.login-lunar-dawn-mode.login-solaris-mode .login-hud-surface input {
+  background-color: var(--login-gateway-login-solaris-mode-login-hud-surface-input-background-color) !important;
+  color: var(--login-gateway-login-solaris-mode-login-hud-surface-input-color-color) !important;
+}

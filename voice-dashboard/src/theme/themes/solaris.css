@@ -1,5 +1,6 @@
 /* solaris: theme values only. Component structure belongs to design-system. */
-[data-theme="solaris"] {
+[data-theme="solaris"],
+[data-theme="lunar-dawn"] {
   --core-bg: #eaf8ff;
   --core-bg-secondary: #d8f1ff;
   --core-surface: rgba(235, 249, 255, .34);

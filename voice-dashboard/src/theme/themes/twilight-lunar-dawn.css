@@ -1,0 +1,203 @@
+/* Lunar Dawn inherits the immersive daylight materials in solaris.css. */
+[data-theme="lunar-dawn"] {
+  --core-bg: #d9e3e7;
+  --core-bg-secondary: #cbd9df;
+  --core-surface: #e2ebed;
+  --core-surface-strong: #e9eff0;
+  --core-panel: #e3ecee;
+  --core-panel-hover: #d6e4e7;
+  --core-text: #182e3b;
+  --core-text-secondary: #3d5865;
+  --core-text-muted: #536c76;
+  --core-primary: #1c6569;
+  --core-primary-soft: #497c87;
+  --core-primary-strong: #14555a;
+  --core-primary-rgb: 28, 101, 105;
+  --core-border: rgba(43, 84, 97, .23);
+  --core-border-strong: rgba(43, 84, 97, .45);
+  --core-glow: rgba(31, 113, 116, .14);
+  --core-frame-shadow: 0 12px 30px rgba(31, 64, 80, .12);
+  --core-sidebar: #dce6ea;
+  --core-control: #e7eef0;
+  --core-control-hover: #d0e3e5;
+  --core-purple-surface: #e3e1ec;
+  --core-purple-border: #ada3bc;
+  --core-purple-text: #594c76;
+  --core-success-surface: #d6e7df;
+  --core-success-border: #7ba695;
+  --core-success-text: #235b4c;
+  --core-danger-surface: #eddee0;
+  --core-danger-border: #bb959e;
+  --core-danger-text: #8a3f50;
+
+  --lunar-dawn-sky:
+    radial-gradient(ellipse at 73% 65%, rgba(244, 218, 173, .52), transparent 45%),
+    radial-gradient(ellipse at 74% 124%, #809fae 0 34%, #aac8ca 34.3%, transparent 36%),
+    linear-gradient(155deg, #b1c4d8 1%, #dce9e9 52%, #bdd2d5 88%);
+  --lunar-dawn-sidewash: linear-gradient(90deg, rgba(220, 230, 233, .72), transparent 60%);
+  --login-static-core-shape: circle(50%);
+  --login-static-core-inset-radius: 50%;
+  --login-static-core-position: relative;
+  --login-static-core-inset-border: transparent;
+  --login-static-core-fill: radial-gradient(circle at 30% 24%, #f4ebd0, #c8d5d0 36%, #9ab5be 62%, #506b85 88%);
+  --login-static-core-surface-opacity: .58;
+  --login-static-core-surface-motion: dsLunarSurfaceScroll 44s linear infinite;
+  --login-static-core-surface-a: linear-gradient(145deg, rgba(79, 105, 124, .59), rgba(115, 133, 135, .21));
+  --login-static-core-surface-a-shape: polygon(0% 15%, 15% 5%, 24% 14%, 40% 10%, 47% 26%, 61% 24%, 58% 39%, 45% 45%, 34% 59%, 22% 54%, 12% 65%, 6% 44%);
+  --login-static-core-surface-b: linear-gradient(122deg, rgba(204, 207, 172, .16), rgba(55, 76, 106, .62));
+  --login-static-core-surface-b-shape: polygon(43% 46%, 60% 44%, 69% 34%, 78% 40%, 93% 36%, 99% 58%, 86% 69%, 82% 82%, 66% 90%, 53% 85%, 56% 69%, 41% 65%);
+  --login-static-core-aura: drop-shadow(0 0 14px #f3dba5) drop-shadow(0 0 38px rgba(62, 146, 162, .55));
+  --login-static-core-aura-motion: dsLunarAura 16s ease-in-out infinite alternate;
+
+  --lunar-horizon-atmosphere: var(--lunar-dawn-sky);
+  --lunar-horizon-light:
+    radial-gradient(ellipse 70% 58% at 40% 65%, transparent 48%, rgba(102, 112, 188, .34) 54%, rgba(57, 146, 162, .47) 60%, transparent 72%),
+    radial-gradient(ellipse 61% 57% at 67% 57%, transparent 49%, rgba(248, 230, 171, .69) 56%, rgba(87, 170, 166, .39) 63%, transparent 72%);
+  --lunar-horizon-stars:
+    radial-gradient(circle at 17px 29px, #426884 0 1px, transparent 1.65px),
+    radial-gradient(circle at 59px 44px, #5b7297 0 1.15px, transparent 1.7px),
+    radial-gradient(circle at 87px 69px, #fff6db 0 1.2px, transparent 2.1px);
+  --lunar-horizon-star-size: 115px 91px, 173px 139px, 131px 161px;
+  --lunar-horizon-star-motion: dsLunarStars 12s linear infinite alternate;
+  --login-static-sky-glow: var(--lunar-horizon-light);
+  --login-static-sky-motion: dsHorizonDrift 22s ease-in-out infinite alternate;
+  --login-static-core-orbit-color: #236671;
+  --login-static-core-orbit-width: 2px;
+  --login-static-core-orbit-secondary: #736ba2;
+  --login-static-core-orbit-motion: dsLunarOrbit 25s linear infinite;
+
+  --header-bg: var(--core-surface);
+  --header-underlay: var(--core-surface-strong);
+  --header-border: var(--core-border);
+  --header-icon-bg: var(--core-control);
+  --header-icon-border: var(--core-border);
+  --nav-group-bg: var(--core-panel);
+  --nav-group-border: var(--core-border);
+  --nav-group-text: var(--core-text-secondary);
+  --nav-group-hover-bg: var(--core-panel-hover);
+  --nav-group-hover-text: var(--core-primary-strong);
+  --nav-group-icon-bg: var(--core-control);
+  --nav-group-icon-text: var(--core-primary);
+  --nav-item-bg: var(--core-panel);
+  --nav-item-border: var(--core-border);
+  --nav-item-text: var(--core-text-secondary);
+  --nav-item-hover-bg: var(--core-panel-hover);
+  --nav-item-hover-text: var(--core-primary-strong);
+  --nav-item-icon-bg: var(--core-control);
+  --nav-item-icon-text: var(--core-primary);
+  --nav-active-bg: #28676c;
+  --nav-active-border: #1e555a;
+  --nav-active-text: #f2f7f6;
+  --nav-active-icon-bg: #d7e9e7;
+  --nav-active-icon-text: #1b5d62;
+
+  --chart-series-1: #236e74;
+  --chart-series-2: #475d92;
+  --chart-series-3: #416e5b;
+  --chart-series-4: #9b5934;
+  --chart-series-5: #765785;
+  --chart-series-6: #8e475e;
+  --chart-series-7: #5b6940;
+  --chart-series-8: #356e8f;
+  --chart-series-9: #80622e;
+  --chart-series-10: #58677f;
+  --chart-panel-bg: var(--core-panel);
+  --chart-panel-soft: var(--core-surface);
+  --chart-stage-bg: var(--core-bg);
+  --chart-table-head: var(--core-bg-secondary);
+
+  --management-root-background: var(--core-bg);
+  --management-page-header-background: var(--core-panel);
+  --management-metric-card-background: var(--core-panel);
+  --management-toolbar-background: var(--core-panel);
+  --management-table-shell-background: var(--core-panel);
+  --management-drawer-background: var(--core-surface-strong);
+  --management-modal-background: var(--core-surface-strong);
+  --management-floating-surface-background: var(--core-surface-strong);
+  --management-table-head-background: var(--core-bg-secondary);
+  --management-table-footer-background: var(--core-bg-secondary);
+  --management-input-background: var(--core-control);
+  --management-input-color: var(--core-text);
+  --management-primary-action-background: var(--nav-active-bg);
+  --management-primary-action-border-color: var(--nav-active-border);
+  --management-primary-action-color: var(--nav-active-text);
+  --management-secondary-action-background: var(--core-control-hover);
+  --management-secondary-action-color: var(--core-primary-strong);
+
+  --login-gateway-login-solaris-mode-color-color: var(--core-text);
+  --login-gateway-login-solaris-mode-background-color: rgba(248, 228, 187, .42);
+  --login-gateway-login-solaris-mode-background-color-2: rgba(101, 147, 164, .24);
+  --login-gateway-login-solaris-mode-background-color-3: #e1e9eb;
+  --login-gateway-login-solaris-mode-background-color-4: #cbdde0;
+  --login-gateway-login-solaris-mode-background-color-5: #bcced8;
+  --login-gateway-login-solaris-mode-login-portal-vignette-background-color: rgba(59, 83, 102, .15);
+  --login-gateway-login-solaris-mode-class-text-sky-color-color: var(--core-primary-strong);
+  --login-gateway-login-solaris-mode-class-text-slate-color-color: var(--core-text-secondary);
+  --login-gateway-login-solaris-mode-login-brand-subtitle-color-color: var(--core-text-secondary);
+  --login-gateway-login-solaris-mode-login-brand-logo-filter-color: rgba(49, 84, 105, .24);
+  --login-gateway-login-hud-surface-solaris-background-color: rgba(252, 229, 184, .52);
+  --login-gateway-login-hud-surface-solaris-background-color-2: rgba(238, 245, 245, .94);
+  --login-gateway-login-hud-surface-solaris-background-color-3: rgba(209, 226, 231, .91);
+  --login-gateway-login-hud-surface-solaris-border-color-color: var(--core-border-strong);
+  --login-gateway-login-hud-surface-solaris-color-color: var(--core-text);
+  --login-gateway-login-hud-surface-solaris-box-shadow-color: rgba(35, 65, 83, .19);
+  --login-gateway-login-hud-surface-solaris-box-shadow-color-2: rgba(41, 110, 115, .11);
+  --login-gateway-login-hud-surface-solaris-box-shadow-color-3: rgba(255, 255, 255, .7);
+  --login-gateway-login-solaris-mode-login-hud-surface-class-bg-background-color-color: rgba(219, 232, 235, .72);
+  --login-gateway-login-solaris-mode-login-hud-surface-input-background-color: var(--core-surface-strong);
+  --login-gateway-login-solaris-mode-login-hud-surface-input-border-color-color: var(--core-border-strong);
+  --login-gateway-login-solaris-mode-login-hud-surface-input-color-color: var(--core-text);
+  --login-gateway-login-solaris-mode-login-hud-surface-input-box-shadow-color: rgba(42, 75, 89, .08);
+  --login-gateway-login-solaris-mode-login-hud-surface-input-placeholder-color-color: var(--core-text-muted);
+  --lunar-dawn-login-action-bg: var(--core-control-hover);
+  --lunar-dawn-login-action-border: var(--core-border-strong);
+  --lunar-dawn-status-text: #23564d;
+
+  --daily-header-bg: linear-gradient(100deg, var(--core-bg-secondary), var(--core-surface-strong));
+  --daily-title-image: linear-gradient(90deg, var(--core-primary-strong), var(--core-text));
+  --daily-title-filter: none;
+  --daily-fullscreen-title-filter: none;
+  --daily-period-text: var(--core-text);
+  --daily-preview-border: var(--core-border);
+  --daily-preview-bg: var(--core-control);
+  --daily-preview-text: var(--core-primary-strong);
+
+  --account-accent: var(--core-primary);
+  --account-accent-2: var(--chart-series-2);
+  --account-accent-soft: rgba(31, 113, 116, .11);
+  --account-input: var(--core-control);
+  --account-backdrop-background: rgba(31, 53, 67, .25);
+  --account-alert-error-color: var(--core-danger-text);
+  --account-alert-success-color: var(--core-success-text);
+
+  --briefing-palette-page-bg: var(--lunar-dawn-sky);
+  --briefing-palette-shell-bg: linear-gradient(150deg, var(--core-surface-strong), var(--core-panel));
+  --briefing-palette-surface: var(--core-panel);
+  --briefing-palette-surface-strong: var(--core-surface-strong);
+  --briefing-palette-surface-soft: var(--core-control-hover);
+  --briefing-palette-text: var(--core-text);
+  --briefing-palette-secondary: var(--core-text-secondary);
+  --briefing-palette-muted: var(--core-text-muted);
+  --briefing-palette-border: var(--core-border);
+  --briefing-palette-border-strong: var(--core-border-strong);
+  --briefing-palette-accent: var(--core-primary);
+  --briefing-palette-friday: var(--core-primary-strong);
+  --briefing-palette-positive: var(--core-success-text);
+  --briefing-palette-negative: var(--core-danger-text);
+  --briefing-palette-chart-grid: var(--core-border);
+  --briefing-palette-chart-area: rgba(31, 113, 116, .13);
+  --briefing-palette-chart-line: var(--chart-series-1);
+
+  --dashboard-daylight-company-theme-root-company-bg-color: var(--core-bg);
+  --dashboard-daylight-company-theme-root-company-surface-color: var(--core-surface);
+  --dashboard-daylight-company-theme-root-company-surface-strong-color: var(--core-surface-strong);
+  --dashboard-daylight-company-theme-root-company-surface-soft-color: var(--core-panel-hover);
+  --dashboard-daylight-company-theme-root-company-chart-color: var(--core-panel);
+  --dashboard-daylight-company-theme-root-company-text-color: var(--core-text);
+  --dashboard-daylight-company-theme-root-company-muted-color: var(--core-text-secondary);
+  --dashboard-daylight-company-theme-root-company-primary-color: var(--core-primary);
+  --dashboard-daylight-company-theme-root-company-primary-soft-color: var(--core-primary-soft);
+  --dashboard-daylight-company-theme-root-company-primary-strong-color: var(--core-primary-strong);
+  --dashboard-daylight-company-theme-root-company-border-color: var(--core-border);
+  --dashboard-daylight-company-theme-root-company-border-strong-color: var(--core-border-strong);
+}

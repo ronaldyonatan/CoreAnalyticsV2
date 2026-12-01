@@ -63,6 +63,10 @@ export function DashboardEnvironment() {
   const { theme, themeId, isStaticTheme } = useTheme();
   const environment = getThemeEnvironment(theme);
 
+  if (environment === 'lunar-horizon') {
+    return <div className="ds-environment-lunar-horizon" aria-hidden="true" />;
+  }
+
   if (environment === 'field') {
     return (
       <div className={`ds-environment-field ds-environment-field--${isStaticTheme ? 'static' : 'animated'}`} aria-hidden="true">

@@ -115,5 +115,8 @@
   font: inherit;
   cursor: pointer;
 }
-.rc-sort span { opacity: .5; }
-.rc-table-scroll th[aria-sort] .rc-sort span { color: var(--core-primary); opacity: 1; }
+.rc-table-scroll th[aria-sort] .rc-sort { text-decoration: underline; text-underline-offset: .2em; }
+.rc-table-scroll thead tr:nth-child(2) th { text-align: right; }
+.revenue-composition .rc-table-scroll thead tr:nth-child(2) .rc-sort { padding-inline-end: 0; }
+.rc-matrix-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .65rem; }
+.rc-matrix-title span { color: var(--rc-muted); font-size: .73rem; }

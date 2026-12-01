@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 
 from flask import Flask
 from requests import Timeout
@@ -105,6 +105,27 @@ class RevenueCompositionTests(unittest.TestCase):
         response = self.client.get(self.url, query_string={"period": "2024-11", "healthcare_id": "A01"})
         self.assertEqual(response.status_code, 504)
         self.assertIn("timed out", response.json["message"])
+
+    def test_client_retries_only_reported_database_connection_errors(self):
+        from app.clients.core_api_client import CoreApiClient, CoreApiError
+
+        failed = Mock(ok=False, status_code=500)
+        failed.json.return_value = {"error": "database connection error"}
+        success = Mock(ok=True, status_code=200)
+        success.json.return_value = {"data": []}
+        client = CoreApiClient()
+        with patch("app.clients.core_api_client.time.sleep") as sleep, patch.object(
+            client.session, "post", side_effect=[failed, failed, success]
+        ) as post:
+            self.assertEqual(client.revenue_composition("A01", "2024-11"), {"data": []})
+            self.assertEqual(post.call_count, 3)
+            self.assertEqual(sleep.call_count, 2)
+
+        failed.json.return_value = {"error": "another error"}
+        with patch.object(client.session, "post", return_value=failed) as post:
+            with self.assertRaises(CoreApiError):
+                client.revenue_composition("A01", "2024-11")
+            post.assert_called_once()
 
     def test_client_uses_existing_endpoint_with_legacy_fields(self):
         from app.clients.core_api_client import CoreApiClient

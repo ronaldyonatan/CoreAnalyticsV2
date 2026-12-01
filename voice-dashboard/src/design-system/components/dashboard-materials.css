@@ -1375,14 +1375,15 @@
 }
 
 .login-static-core__diamond {
+  position: var(--login-static-core-position, static);
   width: 42%;
   aspect-ratio: 1;
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  clip-path: var(--login-static-core-shape, polygon(50% 0, 100% 50%, 50% 100%, 0 50%));
   border: 1px solid var(--core-border-strong);
-  background:
+  background: var(--login-static-core-fill,
     linear-gradient(135deg,
       color-mix(in srgb, var(--core-primary) 14%, var(--core-panel)),
-      color-mix(in srgb, var(--core-bg) 84%, var(--core-primary)));
+      color-mix(in srgb, var(--core-bg) 84%, var(--core-primary))));
   box-shadow:
     inset 0 0 0 9px color-mix(in srgb, var(--core-primary) 3%, transparent),
     0 12px 24px var(--dashboard-base-login-static-core__diamond-shadow-color);
@@ -1392,7 +1393,47 @@
   content: "";
   position: absolute;
   inset: 18%;
-  border: 1px solid color-mix(in srgb, var(--core-primary) 45%, transparent);
+  border-radius: var(--login-static-core-inset-radius, 0);
+  border: 1px solid var(--login-static-core-inset-border, color-mix(in srgb, var(--core-primary) 45%, transparent));
+}
+
+
+.login-static-core__surface {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: flex;
+  width: 200%;
+  pointer-events: none;
+  opacity: var(--login-static-core-surface-opacity, 0);
+  filter: blur(clamp(2px, .3vw, 6px));
+  animation: var(--login-static-core-surface-motion, none);
+}
+
+.login-static-core__surface > i {
+  position: relative;
+  flex: 0 0 50%;
+}
+
+@keyframes dsLunarSurfaceScroll {
+  from { transform: translateX(-50%); }
+  to { transform: translateX(0); }
+}
+
+.login-static-core__surface > i::before,
+.login-static-core__surface > i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.login-static-core__surface > i::before {
+  background: var(--login-static-core-surface-a, none);
+  clip-path: var(--login-static-core-surface-a-shape, none);
+}
+
+.login-static-core__surface > i::after {
+  background: var(--login-static-core-surface-b, none);
+  clip-path: var(--login-static-core-surface-b-shape, none);
 }
 
 .login-static-core__caption {
@@ -1484,4 +1525,39 @@
     linear-gradient(145deg, var(--dashboard-daylight-daily-themed-card-background-color-2), var(--dashboard-daylight-daily-themed-card-background-color-3)) !important;
   backdrop-filter: blur(7px) saturate(1.05) !important;
   -webkit-backdrop-filter: blur(7px) saturate(1.05) !important;
+}
+
+.login-static-sky::after {
+  content: "";
+  position: absolute;
+  inset: -12%;
+  pointer-events: none;
+  background: var(--login-static-sky-glow, none);
+  animation: var(--login-static-sky-motion, none);
+}
+
+.login-static-core::before {
+  border-inline-start-color: var(--login-static-core-orbit-color, var(--core-border-strong));
+  border-inline-start-width: var(--login-static-core-orbit-width, 1px);
+  border-inline-end-color: var(--login-static-core-orbit-secondary, var(--core-border-strong));
+  animation: var(--login-static-core-orbit-motion, none);
+}
+
+.login-static-core {
+  filter: var(--login-static-core-aura, none);
+  animation: var(--login-static-core-aura-motion, none);
+}
+
+@keyframes dsLunarAura {
+  from { filter: var(--login-static-core-aura); }
+  to { filter: var(--login-static-core-aura) brightness(1.08); }
+}
+
+@keyframes dsLunarOrbit {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-static-sky::after, .login-static-core, .login-static-core::before,
+  .login-static-core__surface { animation: none; }
 }

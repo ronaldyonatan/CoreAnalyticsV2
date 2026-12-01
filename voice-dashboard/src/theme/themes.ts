@@ -8,7 +8,7 @@ import.meta.glob('./themes/*.css', { eager: true });
 export type CoreThemeAppearance = 'dark' | 'light';
 export type CoreThemePerformance = 'immersive' | 'static';
 export type CoreSurfaceFamily = 'holographic' | 'luminous' | 'daylight' | 'clinical';
-export type CoreEnvironment = 'space' | 'curtains' | 'solar-wind' | 'technical-grid' | 'field';
+export type CoreEnvironment = 'space' | 'curtains' | 'solar-wind' | 'technical-grid' | 'field' | 'lunar-horizon';
 
 export interface CoreThemeDefinition {
   id: string;
@@ -157,6 +157,45 @@ export const CORE_THEMES = {
       wall: '#f7fcfe',
       wallSecondary: '#e9f6fa',
       wallAccent: '#7acbe0',
+    },
+  },
+
+  'lunar-dawn': {
+    id: 'lunar-dawn',
+    name: 'Lunar Dawn',
+    description: 'Soft lunar mist, ink-blue type and muted teal accents with slow lunar motion.',
+    icon: '◒',
+    appearance: 'light',
+    performance: 'immersive',
+    surfaceFamily: 'daylight',
+    environment: 'lunar-horizon',
+    login: {
+      ...lightStaticLogin,
+      rootClassName: 'login-solaris-mode login-lunar-dawn-mode',
+      hudSolarClassName: solarLogin.hudSolarClassName,
+      staticSkyClassName: 'bg-[image:var(--lunar-dawn-sky)]',
+      sidewashClassName: 'bg-[image:var(--lunar-dawn-sidewash)]',
+      portalBaseClassName: 'bg-[color:var(--core-bg)]',
+      portalRadialClassName: 'bg-[image:var(--lunar-dawn-sky)]',
+      activePortalBaseClassName: 'bg-[color:var(--core-bg)]',
+      activePortalRadialClassName: 'bg-[image:var(--lunar-dawn-sky)]',
+      gatewayTitle: 'LUNAR DAWN GATEWAY',
+      networkLabel: 'LUNAR OBSERVATORY',
+      staticCoreLabel: 'LUNAR CORE',
+      statusDotClassName: 'bg-[color:var(--core-primary)]',
+    },
+    three: {
+      renderers: daylightCharts,
+      background: '#d9e3e7',
+      fog: '#ccdbe0',
+      star: '#267678',
+      ambientIntensity: 1.1,
+      floor: '#b6c9cf',
+      gridPrimary: '#477f83',
+      gridSecondary: '#8ba8b0',
+      wall: '#dce7e9',
+      wallSecondary: '#cbd9df',
+      wallAccent: '#7086a5',
     },
   },
 
