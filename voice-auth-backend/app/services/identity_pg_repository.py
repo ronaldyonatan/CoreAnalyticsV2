@@ -264,7 +264,8 @@ class IdentityPgRepository:
 
     def issue_password_reset(self, *, user_id: str, token_hash: str,
                              ip_address: str | None = None, ttl_minutes: int = 10,
-                             max_requests: int = 3, window_minutes: int = 15) -> dict[str, Any]:
+                             max_requests: int = 3, window_minutes: int = 15,
+                             expected_email: str | None = None) -> dict[str, Any]:
         if not (5 <= ttl_minutes <= 30 and 1 <= max_requests <= 10 and 1 <= window_minutes <= 60):
             raise ValueError('Invalid reset rate settings')
         if len(token_hash) != 64 or any(c not in '0123456789abcdef' for c in token_hash):
@@ -274,7 +275,8 @@ class IdentityPgRepository:
             # A row lock on user serializes issuance for this user, including rate checks.
             cur.execute('''SELECT user_id FROM ca_identity.user_account
                            WHERE user_id=%s AND is_active AND NOT is_locked AND email IS NOT NULL
-                           FOR UPDATE''', (uid,))
+                             AND (%s::text IS NULL OR email=%s)
+                           FOR UPDATE''', (uid, expected_email, expected_email))
             if cur.fetchone() is None:
                 return _response({'success': False, 'code': 'RESET_NOT_AVAILABLE'})
             cur.execute('''SELECT count(*) AS n FROM ca_identity.password_reset_token
@@ -346,7 +348,8 @@ class IdentityPgRepository:
             return _response({'success': True, 'code': 'RESET_CODE_VERIFIED'})
 
     def apply_password_reset(self, *, reset_token_hash: str, password_hash: str) -> dict[str, Any]:
-        # Phase 3F2B preview: reset only the disposable test account.
+        from app.services.identity_provider import pg_reset_production_enabled
+
         if len(reset_token_hash) != 64 or any(c not in '0123456789abcdef' for c in reset_token_hash):
             raise ValueError('Invalid reset token digest')
         if not password_hash.startswith('$argon2id$'):
@@ -356,10 +359,11 @@ class IdentityPgRepository:
             # user -> challenge (same order as issue/verify).
             cur.execute('''SELECT t.user_id FROM ca_identity.password_reset_token t
                            JOIN ca_identity.user_account u ON u.user_id=t.user_id
-                           WHERE u.username='ca_phase3f_test' AND t.reset_session_hash=%s AND t.verified_at IS NOT NULL
+                           WHERE (%s OR u.username='ca_phase3f_test')
+                             AND t.reset_session_hash=%s AND t.verified_at IS NOT NULL
                              AND t.used_at IS NULL AND t.revoked_at IS NULL
                              AND t.expires_at > (clock_timestamp() AT TIME ZONE 'Asia/Jakarta')
-                           LIMIT 1''', (reset_token_hash,))
+                           LIMIT 1''', (pg_reset_production_enabled(), reset_token_hash))
             owner = cur.fetchone()
             if owner is None:
                 return _response({'success': False, 'code': 'RESET_TOKEN_INVALID'})

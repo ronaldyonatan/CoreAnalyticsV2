@@ -44,18 +44,13 @@ def publish_outputs(root,run_id,outputs,progress=None):
             persisted=frame.sparkSession.read.parquet(str(path))
             row_count = persisted.count()
             manifest['outputs'].append({'id':item['id'],'name':item['name'],'path':relative,'row_count':row_count,'schema':persisted.schema.jsonValue()})
-        with (staging/'manifest.json').open('x',encoding='utf-8') as file:
-            json.dump(manifest,file,ensure_ascii=False,allow_nan=False);file.flush();os.fsync(file.fileno())
-        # Same filesystem, unique immutable run ID; never overwrite an existing version.
-        # An exclusive reservation prevents concurrent writers from replacing a completed directory.
-        reservation=root/('.publish-'+run_id)
-        try:fd=os.open(reservation,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-        except FileExistsError:raise BatchError('OUTPUT_ALREADY_EXISTS') from None
-        try:
-            os.close(fd)
-            if final.exists():raise BatchError('OUTPUT_ALREADY_EXISTS')
-            staging.rename(final)
-        finally:reservation.unlink(missing_ok=True)
+        if os.getenv('STUDIO_PARQUET_STORAGE', 'local') != 'local':
+            from oss_parquet_storage import configured_storage
+            configured_storage().publish(staging, manifest)
+        else:
+            with (staging/'manifest.json').open('x',encoding='utf-8') as file:
+                json.dump(manifest,file,ensure_ascii=False,allow_nan=False);file.flush();os.fsync(file.fileno())
+            _commit_local(root, run_id, staging, final)
         if progress:
             for item in manifest['outputs']:
                 progress(item['id'], 'COMPLETE', {'main': item['row_count']})
@@ -64,22 +59,28 @@ def publish_outputs(root,run_id,outputs,progress=None):
         if staging.exists():shutil.rmtree(staging)
 
 
+def _commit_local(root, run_id, staging, final):
+    # Same filesystem, unique immutable run ID; never overwrite an existing version.
+    # An exclusive reservation prevents concurrent writers from replacing a completed directory.
+    reservation=root/('.publish-'+run_id)
+    try:fd=os.open(reservation,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+    except FileExistsError:raise BatchError('OUTPUT_ALREADY_EXISTS') from None
+    try:
+        os.close(fd)
+        if final.exists():raise BatchError('OUTPUT_ALREADY_EXISTS')
+        staging.rename(final)
+    finally:reservation.unlink(missing_ok=True)
+
+
 def publish_receipt(root,run_id,receipt):
     """Commit metadata only for an external destination, never analytical rows."""
     uuid_id(run_id);root=Path(root).resolve();final=contained(root,root/run_id)
     staging=contained(root,root/('.receipt-'+run_id+'-'+uuid.uuid4().hex));staging.mkdir(mode=0o700)
-    reservation=root/('.publish-'+run_id)
     manifest={'version':1,'run_id':run_id,'outputs':[receipt]}
     try:
         with (staging/'manifest.json').open('x') as stream:
             json.dump(manifest,stream,allow_nan=False);stream.flush();os.fsync(stream.fileno())
-        try:fd=os.open(reservation,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-        except FileExistsError:raise BatchError('OUTPUT_ALREADY_EXISTS') from None
-        try:
-            os.close(fd)
-            if final.exists():raise BatchError('OUTPUT_ALREADY_EXISTS')
-            staging.rename(final)
-        finally:reservation.unlink(missing_ok=True)
+        _commit_local(root, run_id, staging, final)
         return manifest
     finally:
         if staging.exists():shutil.rmtree(staging)

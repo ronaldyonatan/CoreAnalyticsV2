@@ -27,6 +27,8 @@ def _uuid(value):
 
 
 def _root():
+    if os.getenv('STUDIO_PARQUET_STORAGE', 'local') != 'local':
+        raise DeleteError('PARQUET_DELETE_UNAVAILABLE',503)
     raw=os.environ.get('STUDIO_BATCH_STORAGE_ROOT','')
     if not raw or not Path(raw).is_absolute():
         raise DeleteError('PARQUET_STORAGE_NOT_CONFIGURED',503)
@@ -90,6 +92,8 @@ def _artifact(root,run_id,relative):
 
 
 def capability(owner,kind,target_id,run_id):
+    if os.getenv('STUDIO_PARQUET_STORAGE', 'local') != 'local':
+        return {'allowed':False,'reason':'PARQUET_DELETE_UNAVAILABLE'}
     try:
         root=_root()
         run_id,output_id=_resolve(owner,kind,target_id,run_id)

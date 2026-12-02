@@ -1,9 +1,4 @@
-"""Phase 3G-C1-A: dormant PG management user writes.
-
-NOT wired to routes. Existing Phase 3G-B before_request blocks every mutation.
-Explicit C1 flag + local connection guard required if called directly.
-Never enable this module in production or grant table UPDATE as part of C1-A.
-"""
+"""Audited PostgreSQL user management writes with operation-specific gates."""
 from __future__ import annotations
 
 import json
@@ -45,6 +40,17 @@ def c1_write_enabled() -> bool:
         and os.getenv("CORE_IDENTITY_PG_PORT", "") == "5433"
         and os.getenv("CORE_IDENTITY_PG_DATABASE", "") == "coreanalytics"
         and os.getenv("CORE_IDENTITY_PG_USER", "") == "coreanalytics_app"
+    )
+
+
+def production_profile_write_enabled() -> bool:
+    return (
+        os.getenv("CORE_IDENTITY_PG_PROFILE_WRITE_PRODUCTION") == "YES"
+        and os.getenv("CORE_IDENTITY_PG_MANAGEMENT_READ_PROVIDER", "").lower() == "postgres"
+        and os.getenv("CORE_IDENTITY_PASSWORD_PROVIDER", "").lower() == "postgres"
+        and os.getenv("CORE_IDENTITY_PG_ENABLE_WRITES") == "YES_LOCAL_ONLY"
+        and os.getenv("CORE_IDENTITY_PG_DATABASE") == "coreanalytics"
+        and os.getenv("CORE_IDENTITY_PG_USER") == "coreanalytics_app"
     )
 
 
@@ -215,17 +221,29 @@ class ManagementPgWriteAdapter:
                             actor_id: str, session_id: str | None = None) -> dict[str, Any]:
         uid = _valid_uuid(user_id)
         actor = _actor(actor_id, uid)
-        _require_disposable_target(uid)
         name, email, normalized = _validate_profile(display_name, email)
-        with _write_conn() as c:
+        production = production_profile_write_enabled()
+        if production:
+            from app.services.identity_pg_repository import _connect
+            connection = _connect(write=True)
+        else:
+            _require_disposable_target(uid)
+            connection = _write_conn()
+        with connection as c:
             _authorize_locked(c, actor_id=actor, session_id=session_id)
-            if _get_locked(c, uid) is None:
+            previous = _get_locked(c, uid)
+            if previous is None:
                 return _result(None, "USER_UPDATED", "")
             # Unique index ux_core_user_email_normalized_ci enforces concurrency safety.
             c.execute(f"""UPDATE ca_identity.user_account
                 SET display_name=%s, email=%s, email_normalized=%s,
                     updated_at={NOW_SQL} WHERE user_id=%s::uuid""",
                 (name, email, normalized, uid))
+            if production and previous["email"] != email:
+                # An OTP sent to the previous address must not survive an email change.
+                c.execute(f"""UPDATE ca_identity.password_reset_token
+                    SET revoked_at={NOW_SQL}
+                    WHERE user_id=%s::uuid AND used_at IS NULL AND revoked_at IS NULL""", (uid,))
             _audit(c, actor_id=actor, target_id=uid, action="UPDATE_USER_PROFILE",
                    session_id=session_id)
             return _result(_get_after(c, uid), "USER_UPDATED", "Profil user berhasil diperbarui.")

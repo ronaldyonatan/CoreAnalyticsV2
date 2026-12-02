@@ -47,6 +47,8 @@ def driver_environment(environment):
     allowed.update({'STUDIO_FILE_SOURCE_ROOT','STUDIO_TYPESENSE_ALLOWED_NETWORKS','STUDIO_TYPESENSE_HTTP_ALLOWED_ENDPOINTS'})
     allowed.update({'STUDIO_POSTGRESQL_SCRIPT_DEV_CONNECTION_ID','STUDIO_POSTGRESQL_SCRIPT_DATASET_DEV_ENABLED','SPARK_SUBMIT_OPTS'})
     allowed.add('STUDIO_SQL_SCRIPT_ALL_CONNECTIONS_ENABLED')
+    allowed.update({'STUDIO_PARQUET_STORAGE','STUDIO_PARQUET_OSS_BUCKET',
+                    'STUDIO_PARQUET_OSS_ENDPOINT','STUDIO_PARQUET_OSS_PREFIX'})
     return {k:v for k,v in environment.items() if k in allowed or k.startswith('STUDIO_SPARK_')}
 
 
@@ -73,9 +75,16 @@ def driver_launch(environment):
 
 def committed_outputs(root,run_id,graph):
     root=Path(root).resolve();directory=root/run_id;path=directory/'manifest.json'
-    if not path.exists():return None
-    if directory.is_symlink() or path.is_symlink() or path.stat().st_size>1024*1024:raise ValueError('BATCH_MANIFEST_INVALID')
-    manifest=json.loads(path.read_text())
+    remote = (os.getenv('STUDIO_PARQUET_STORAGE', 'local') != 'local'
+              and not any('destination' in output for output in graph['outputs']))
+    if remote:
+        from oss_parquet_storage import configured_storage
+        manifest = configured_storage().manifest(run_id)
+        if manifest is None:return None
+    else:
+        if not path.exists():return None
+        if directory.is_symlink() or path.is_symlink() or path.stat().st_size>1024*1024:raise ValueError('BATCH_MANIFEST_INVALID')
+        manifest=json.loads(path.read_text())
     expected={o['id']:o['name'] for o in graph['outputs']}
     if manifest.get('version')!=1 or manifest.get('run_id')!=run_id or not isinstance(manifest.get('outputs'),list) or len(manifest['outputs'])!=len(expected):raise ValueError('BATCH_MANIFEST_INVALID')
     found=set();outputs=[]
@@ -101,7 +110,7 @@ def committed_outputs(root,run_id,graph):
             found.add(item['id']);outputs.append(item);continue
         if item.get('id') not in expected or item['id'] in found or item.get('name')!=expected[item['id']] or item.get('path')!='output-'+str(index) or type(item.get('row_count'))is not int or item['row_count']<0 or not isinstance(item.get('schema'),dict) or item['schema'].get('type')!='struct':raise ValueError('BATCH_MANIFEST_INVALID')
         data=directory/item['path']
-        if not data.is_dir() or data.is_symlink() or not data.resolve().is_relative_to(root):raise ValueError('BATCH_MANIFEST_INVALID')
+        if not remote and (not data.is_dir() or data.is_symlink() or not data.resolve().is_relative_to(root)):raise ValueError('BATCH_MANIFEST_INVALID')
         found.add(item['id']);outputs.append({**item,'path':run_id+'/'+item['path']})
     return outputs
 

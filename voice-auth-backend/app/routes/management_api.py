@@ -67,10 +67,12 @@ _C1_ENDPOINTS = {
 
 
 def _c1_http_guard(session):
-    from app.services.management_pg_write_repository import c1_write_enabled
-    if not c1_write_enabled():
+    from app.services.management_pg_write_repository import c1_write_enabled, production_profile_write_enabled
+    production_profile = (request.endpoint == 'management.update_user_profile'
+                          and production_profile_write_enabled())
+    if not production_profile and not c1_write_enabled():
         return jsonify({'success': False, 'code': 'PG_MANAGEMENT_WRITE_DISABLED'}), 503
-    if (
+    if not production_profile and (
         request.host not in (
             '127.0.0.1:5011',
             'localhost:5173',

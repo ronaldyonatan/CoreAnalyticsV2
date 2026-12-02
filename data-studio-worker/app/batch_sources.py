@@ -65,7 +65,7 @@ def restricted_rows(frame, policy):
     return frame.filter(F.encode(col(column), 'UTF-8').isin(*encoded))
 
 
-def read_sources(spark,definitions,root):
+def read_sources(spark,definitions,root,staging=None):
     frames={}
     for item in definitions:
         if not isinstance(item,dict) or item.get('id') in frames:raise BatchError('INVALID_SOURCE')
@@ -89,13 +89,25 @@ def read_sources(spark,definitions,root):
             if not isinstance(item['path'],str):raise BatchError('INVALID_SOURCE')
             raw_path=Path(root)/item['path']
             path=contained(root,raw_path)
-            if not path.is_dir():raise BatchError('SOURCE_NOT_FOUND')
             if pinned:
                 if (not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/output-[0-5]', item['path'])
                         or raw_path.is_symlink() or raw_path.parent.is_symlink()
                         or type(item['expected_row_count']) is not int or item['expected_row_count'] < 0
                         or not isinstance(item['expected_schema'],dict)):
                     raise BatchError('INVALID_SOURCE')
+            if os.getenv('STUDIO_PARQUET_STORAGE', 'local') != 'local':
+                from oss_parquet_storage import configured_storage
+                if staging is None or not re.fullmatch(r'[0-9a-f-]{36}/output-[0-5]', item['path']):
+                    raise BatchError('INVALID_SOURCE')
+                run_id, directory = item['path'].split('/')
+                store = configured_storage()
+                manifest = store.manifest(run_id)
+                index = int(directory[-1])
+                if manifest is None or index >= len(manifest['outputs']):
+                    raise BatchError('SOURCE_NOT_FOUND')
+                path = Path(staging) / ('oss-source-' + str(len(frames)))
+                store.download_output(manifest, manifest['outputs'][index], path)
+            if not path.is_dir():raise BatchError('SOURCE_NOT_FOUND')
             frame=spark.read.parquet(str(path))
             if pinned and (frame.schema.jsonValue() != item['expected_schema'] or frame.count() != item['expected_row_count']):
                 raise BatchError('PARQUET_VERSION_MISMATCH')

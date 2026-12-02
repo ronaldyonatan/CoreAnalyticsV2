@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 
 const API_BASE =
   import.meta.env.VITE_VOICE_API_URL ||
-  'http://127.0.0.1:5001';
+  '/voice-api';
 
 interface StoredAuthenticatedUser {
   user_id?: string;

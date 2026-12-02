@@ -8,9 +8,14 @@ from typing import Any
 from flask import Blueprint, jsonify, request
 
 from app.clients.core_api_client import core_api
-from app.services.identity_provider import pg_password_enabled, pg_reset_enabled, pg_voice_enabled
+from app.services.identity_provider import (
+    pg_password_enabled, pg_reset_enabled, pg_reset_production_enabled, pg_voice_enabled,
+)
 from app.services.identity_pg_repository import identity_pg
-from app.services.session_security import (issue_session, current_session, clear_session, valid_csrf, revoke_current_session, SESSION_COOKIE)
+from app.services.session_security import (
+    _same_origin, issue_session, current_session, clear_session, valid_csrf,
+    revoke_current_session, SESSION_COOKIE,
+)
 from app.services.duplicate_voice_guard import VoiceDuplicateError
 from app.services.enrollment_service import enrollment_service
 
@@ -40,6 +45,8 @@ def _guard_unported_pg_identity_routes():
         try:
             if pg_password_enabled() and not pg_reset_enabled():
                 return jsonify({'success': False, 'code': 'PG_PASSWORD_RESET_DISABLED'}), 503
+            if pg_reset_production_enabled() and not _same_origin():
+                return jsonify({'success': False, 'code': 'RESET_ORIGIN_REJECTED'}), 403
         except RuntimeError:
             return jsonify({'success': False, 'code': 'IDENTITY_CONFIG_ERROR'}), 503
         return None

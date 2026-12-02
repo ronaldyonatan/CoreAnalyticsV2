@@ -1,5 +1,7 @@
 **
 !parquet_reader.py
 !chart_aggregate_duckdb.py
+!chart_calculated_columns.py
+!oss_parquet_storage.py
 !server.py
 !Dockerfile

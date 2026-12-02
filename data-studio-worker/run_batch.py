@@ -107,7 +107,7 @@ def run(request,spark=None):
                 frames={script_sources[0]['id']:spark.read.parquet(str(query_path))}
             else:
                 files=[source for source in request['sources'] if source.get('kind')=='file']
-                frames=read_sources(spark,[source for source in request['sources'] if source.get('kind')!='file'],root) if len(files)<len(request['sources']) else {}
+                frames=read_sources(spark,[source for source in request['sources'] if source.get('kind')!='file'],root,staging) if len(files)<len(request['sources']) else {}
                 if files:
                     from integration_runtime.files import read_batches
                     import hashlib

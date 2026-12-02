@@ -5,6 +5,8 @@
 !data-studio-worker/app/**
 !data-studio-worker/run_batch.py
 !data-studio-worker/run_preview.py
+!data-studio-worker/reader/
+!data-studio-worker/reader/oss_parquet_storage.py
 !data-studio-worker/drivers/
 !data-studio-worker/drivers/*.jar
 **/__pycache__

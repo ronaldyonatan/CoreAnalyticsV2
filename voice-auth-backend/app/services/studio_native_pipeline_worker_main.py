@@ -93,6 +93,9 @@ def main():
     parser.add_argument('--check', action='store_true', help='Check configuration and grants without processing jobs')
     args = parser.parse_args()
     options, root = configuration(os.environ)
+    if os.getenv('STUDIO_PARQUET_STORAGE', 'local') != 'local':
+        from oss_parquet_storage import configured_storage
+        configured_storage()
     direct_sources = os.getenv('C1_PIPELINE_DIRECT_SOURCES') == 'YES_LOCAL_ONLY'
     allowed_ips = tuple(filter(None, os.getenv('C1_PIPELINE_ALLOWED_IPS', '').split(',')))
     trusted_cert_ips = tuple(filter(None, os.getenv('C1_PIPELINE_TRUSTED_CERT_IPS', '').split(',')))

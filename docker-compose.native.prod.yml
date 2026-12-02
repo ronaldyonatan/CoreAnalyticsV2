@@ -1,0 +1,8 @@
+services:
+  voice-auth:
+    extra_hosts: &postgres-host
+      - "${CORE_STUDIO_DOCKER_PG_HOST:?Set PostgreSQL certificate hostname}=${CORE_STUDIO_DOCKER_PG_HOSTADDR:?Set PostgreSQL production IP}"
+  studio-worker:
+    extra_hosts: *postgres-host
+  studio-scheduler:
+    extra_hosts: *postgres-host

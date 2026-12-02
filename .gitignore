@@ -13,6 +13,8 @@ voice-auth-backend/storage/dataset-catalog.sqlite3*
 *token*
 *secret*
 harbor-images.env
+/studio-compose.env
+/studio-compose-prod.env
 
 # Python
 __pycache__/

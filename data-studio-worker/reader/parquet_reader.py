@@ -119,11 +119,11 @@ def build_output_index(root_name, run_id, node_id):
 output_index = functools.lru_cache(maxsize=8)(build_output_index)
 
 
-def read_page(root, value):
+def read_page(root, value, *, index=None):
     import pyarrow as pa
     import pyarrow.parquet as pq
     run_id, node_id, page = validate_request(value)
-    schema, groups, count = output_index(str(Path(root).resolve()), run_id, node_id)
+    schema, groups, count = (index or output_index)(str(Path(root).resolve()), run_id, node_id)
     fields = schema['fields']
     columns = [{'name': f['name'], 'type': f['type'] if isinstance(f.get('type'), str) else json.dumps(f.get('type'), ensure_ascii=False)} for f in fields]
     selected = [f['name'] for f in fields[:MAX_COLUMNS]]

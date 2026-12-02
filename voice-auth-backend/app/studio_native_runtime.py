@@ -32,6 +32,15 @@ def register_native_studio(app):
         if request.path.rstrip('/') in ('/api/auth/login','/api/auth/logout'):
             return None
         if request.method == 'POST' and request.endpoint in (
+            'auth.forgot_password_request', 'auth.forgot_password_verify', 'auth.forgot_password_reset',
+        ):
+            from app.services.identity_provider import pg_reset_enabled
+            try:
+                if pg_reset_enabled():
+                    return None
+            except RuntimeError:
+                return jsonify(success=False, code='IDENTITY_CONFIG_ERROR'), 503
+        if request.method == 'POST' and request.endpoint in (
             'voice_auth.identify_voice', 'voice_auth.verify_archive_voice',
             'auth.voice_profile_self', 'auth.voice_enroll_self',
         ):
@@ -47,6 +56,11 @@ def register_native_studio(app):
             from app.services.management_pg_read_repository import pg_management_reads_enabled
 
             if pg_management_reads_enabled():
+                return None
+        if request.method == 'PATCH' and request.endpoint == 'management.update_user_profile':
+            from app.services.management_pg_write_repository import production_profile_write_enabled
+
+            if production_profile_write_enabled():
                 return None
         if request.endpoint == 'c1_studio_native_access.change_access' and os.getenv(
             'C1_STUDIO_NATIVE_ACCESS_ENABLED'

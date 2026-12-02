@@ -1,4 +1,10 @@
 # Supply environment-specific paths and image tags via --env-file.
+x-parquet-environment: &parquet-environment
+  STUDIO_PARQUET_STORAGE: ${STUDIO_PARQUET_STORAGE:-local}
+  STUDIO_PARQUET_OSS_BUCKET: ${STUDIO_PARQUET_OSS_BUCKET:-}
+  STUDIO_PARQUET_OSS_ENDPOINT: ${STUDIO_PARQUET_OSS_ENDPOINT:-}
+  STUDIO_PARQUET_OSS_PREFIX: ${STUDIO_PARQUET_OSS_PREFIX:-coreanalytics/parquet}
+
 x-parquet: &parquet
   type: bind
   source: ${STUDIO_PARQUET_HOST_PATH:?Set the existing Parquet directory}
@@ -14,6 +20,7 @@ x-worker: &worker
   restart: unless-stopped
   env_file: ${CORE_STUDIO_WORKER_ENV_FILE:?Set the private worker env file}
   environment: &worker-environment
+    <<: *parquet-environment
     CORE_STUDIO_UID: ${CORE_STUDIO_UID:-185}
     CORE_STUDIO_GID: ${CORE_STUDIO_GID:-185}
     CORE_STUDIO_RUNTIME_ROLE: native-worker
@@ -38,6 +45,7 @@ services:
     restart: unless-stopped
     env_file: ${CORE_STUDIO_APP_ENV_FILE:?Set the private application env file}
     environment:
+      <<: *parquet-environment
       CORE_IDENTITY_PG_HOST: ${CORE_STUDIO_DOCKER_PG_HOST:-host.docker.internal}
       CORE_IDENTITY_PG_PORT: ${CORE_STUDIO_DOCKER_PG_PORT:-5433}
       CORE_IDENTITY_PASSWORD_PROVIDER: postgres
@@ -92,6 +100,7 @@ services:
     platform: ${CORE_PLATFORM:-linux/amd64}
     restart: unless-stopped
     environment:
+      <<: *parquet-environment
       STUDIO_READER_UID: ${CORE_STUDIO_UID:-185}
       STUDIO_READER_GID: ${CORE_STUDIO_GID:-185}
     volumes:

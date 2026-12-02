@@ -24,10 +24,14 @@ def password_backend():
 
 
 def pg_reset_enabled() -> bool:
-    """Explicit secondary gate: PostgreSQL reset is only for a local test account."""
     if not pg_password_enabled():
         return False
-    return os.getenv('CORE_IDENTITY_PG_RESET_ENABLED') == 'YES_LOCAL_ONLY'
+    return pg_reset_production_enabled() or os.getenv('CORE_IDENTITY_PG_RESET_ENABLED') == 'YES_LOCAL_ONLY'
+
+
+def pg_reset_production_enabled() -> bool:
+    return (os.getenv('CORE_IDENTITY_PASSWORD_PROVIDER', 'beam').strip().lower() == 'postgres'
+            and os.getenv('CORE_IDENTITY_PG_RESET_PRODUCTION') == 'YES')
 
 
 def beam_voice_allowed() -> bool:
@@ -41,7 +45,7 @@ def beam_voice_allowed() -> bool:
 
 
 def pg_voice_enabled() -> bool:
-    """Explicit isolated local trial; never a BEAM fallback."""
+    """Enable native voice for an explicitly configured PostgreSQL deployment."""
     provider = os.getenv('CORE_IDENTITY_VOICE_PROVIDER', 'beam').strip().lower()
     if provider not in ('beam', 'postgres'):
         raise RuntimeError('Invalid voice identity provider')
@@ -49,4 +53,5 @@ def pg_voice_enabled() -> bool:
         return False
     if not pg_password_enabled():
         raise RuntimeError('Native voice requires native password identity')
-    return os.getenv('CORE_IDENTITY_PG_VOICE_TRIAL') == 'YES_LOCAL_ONLY'
+    return (os.getenv('CORE_IDENTITY_PG_VOICE_TRIAL') == 'YES_LOCAL_ONLY'
+            or os.getenv('CORE_IDENTITY_PG_VOICE_PRODUCTION') == 'YES')

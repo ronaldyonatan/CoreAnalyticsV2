@@ -1,8 +1,9 @@
-"""Native speaker verification: isolated localhost trial, not production MFA.
+"""Native PostgreSQL speaker verification.
 No BEAM calls. No biometric data in HTTP responses or logs.
 """
 from __future__ import annotations
 import math
+import os
 import subprocess
 import tempfile
 import threading
@@ -16,7 +17,10 @@ import numpy as np
 from flask import jsonify, request
 from app.services.identity_pg_repository import _connect, identity_pg
 from app.services.identity_provider import pg_voice_enabled
-from app.services.session_security import _same_origin, issue_session, current_session, valid_csrf, SESSION_COOKIE
+from app.services.session_security import (
+    _canonical_origin, _same_origin, _secure_cookie, issue_session,
+    current_session, valid_csrf, SESSION_COOKIE,
+)
 from app.services.auth_service import get_user_access_profile
 from app.services.audio_processing import inspect_wav
 from app.services.speaker_engine import speaker_engine
@@ -142,17 +146,21 @@ def _archive_allowed(uid):
                for item in access.get('menus', []))
 
 
+def voice_origin_allowed():
+    origin = _canonical_origin(request.headers.get('Origin', ''))
+    if not origin or not _same_origin():
+        return False
+    if os.getenv('CORE_IDENTITY_PG_VOICE_PRODUCTION') == 'YES':
+        configured = _canonical_origin(os.getenv('CORE_IDENTITY_PG_VOICE_ORIGIN', ''))
+        return bool(configured and configured.startswith('https://')
+                    and origin == configured and _secure_cookie())
+    return urlsplit(origin).hostname in ('localhost', '127.0.0.1', '::1')
+
+
 def native_identify(*, archive=False):
     if not pg_voice_enabled():
         return fail('PG_VOICE_NOT_MIGRATED',503)
-    # The local trial is deliberately confined to loopback browser origins.
-    # Origin is a browser CSRF control, not a network access control; keep
-    # the Compose frontend bound to loopback and do not expose the API.
-    try:
-        origin=urlsplit(request.headers.get('Origin',''))
-        if origin.hostname not in ('localhost','127.0.0.1','::1') or not _same_origin():
-            return fail('VOICE_ORIGIN_REJECTED',403)
-    except ValueError:
+    if not voice_origin_allowed():
         return fail('VOICE_ORIGIN_REJECTED',403)
     if not _LOCK.acquire(blocking=False):
         return fail('VOICE_BUSY',429)

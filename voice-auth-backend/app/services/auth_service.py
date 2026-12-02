@@ -14,7 +14,7 @@ import html
 from pathlib import Path
 
 from app.clients.core_api_client import core_api
-from app.services.identity_provider import password_backend, pg_password_enabled
+from app.services.identity_provider import password_backend, pg_password_enabled, pg_reset_production_enabled
 from app.services.password_service import (
     hash_password,
     validate_password_policy,
@@ -1563,7 +1563,8 @@ def request_password_reset(
         or not user.get("email")
         or not bool(user.get("is_active", False))
         or bool(user.get("is_locked", False))
-        or (pg_password_enabled() and str(user.get("username") or "").casefold() != "ca_phase3f_test")
+        or (pg_password_enabled() and not pg_reset_production_enabled()
+            and str(user.get("username") or "").casefold() != "ca_phase3f_test")
     ):
         return PasswordResetResult(
             True,
@@ -1583,6 +1584,7 @@ def request_password_reset(
         otp = _generate_otp()
         otp_hash = _reset_digest("otp", otp, user_id)
 
+        issuer_options = {"expected_email": str(user["email"])} if pg_password_enabled() else {}
         issue_response = password_backend().issue_password_reset(
             user_id=user_id,
             token_hash=otp_hash,
@@ -1590,6 +1592,7 @@ def request_password_reset(
             ttl_minutes=ttl_minutes,
             max_requests=3,
             window_minutes=15,
+            **issuer_options,
         )
         issue_row = _first_data_row(issue_response)
 
@@ -1598,7 +1601,7 @@ def request_password_reset(
 
         # Rate-limit response remains generic to the browser.
         if issue_row.get("success") is False:
-            if str(issue_row.get("code") or "") == "RESET_RATE_LIMITED":
+            if str(issue_row.get("code") or "") in {"RESET_RATE_LIMITED", "RESET_NOT_AVAILABLE"}:
                 return PasswordResetResult(
                     True,
                     "RESET_REQUEST_ACCEPTED",
@@ -1671,7 +1674,8 @@ def verify_password_reset_code(
         or not user.get("user_id")
         or not bool(user.get("is_active", False))
         or bool(user.get("is_locked", False))
-        or (pg_password_enabled() and str(user.get("username") or "").casefold() != "ca_phase3f_test")
+        or (pg_password_enabled() and not pg_reset_production_enabled()
+            and str(user.get("username") or "").casefold() != "ca_phase3f_test")
     ):
         return PasswordResetResult(
             False,
