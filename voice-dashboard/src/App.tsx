@@ -46,6 +46,8 @@ import UserManagement from './management/UserManagement';
 import GroupManagement from './management/GroupManagement';
 import DataStudioWorkspace from './dataStudio/DataStudioWorkspace';
 import Lobby from './lobby/Lobby';
+import EnterpriseArchitecture from './enterpriseArchitecture/EnterpriseArchitecture';
+import { ARCHITECTURE_ROUTE, canOpenArchitectureTrial } from './enterpriseArchitecture/access';
 import DashboardFolder from './lobby/DashboardFolder';
 import ExecutiveBriefing from './executiveIntelligence/components/ExecutiveBriefing';
 import { queueExecutiveBriefingAutoRun } from './executiveIntelligence/engine/executiveBriefingTrigger';
@@ -460,7 +462,24 @@ function AppContent() {
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   const [sessionChecking, setSessionChecking] = useState<boolean>(true);
   const [isWidgetMode, setIsWidgetMode] = useState(false);
-  const [lobbyPage, setLobbyPage] = useState<'home' | 'dashboards' | 'app'>('home');
+  const [lobbyPage, setLobbyPage] = useState<'home' | 'dashboards' | 'app' | 'architecture'>('home');
+  const [architectureGrant, setArchitectureGrant] = useState<string | null>(null);
+  const sessionUserId = authenticatedUser?.user_id;
+  const architectureBuild = import.meta.env.VITE_ENTERPRISE_ARCHITECTURE_TRIAL === 'YES_LOCAL_ONLY';
+  const canArchitecture = Boolean(isLoggedIn && !isWidgetMode && sessionUserId && architectureGrant === sessionUserId);
+
+  useEffect(() => {
+    setArchitectureGrant(null);
+    if (!isLoggedIn || isWidgetMode || !sessionUserId || !architectureBuild) return;
+    let alive = true;
+    void fetchVerifiedSession().then(session => {
+      if (alive && session?.user.user_id === sessionUserId &&
+          canOpenArchitectureTrial(window.location.hostname, sessionUserId, session.access, architectureBuild)) {
+        setArchitectureGrant(sessionUserId);
+      }
+    }).catch(() => { /* Preserve the Coming Soon tile when verification fails. */ });
+    return () => { alive = false; };
+  }, [isLoggedIn, isWidgetMode, sessionUserId, architectureBuild]);
   const [revenueVoiceRequest, setRevenueVoiceRequest] = useState<{ transcript: string }>();
   const [designerTarget, setDesignerTarget] = useState<string | undefined>();
   const [designerTargetNative, setDesignerTargetNative] = useState(false);
@@ -1388,7 +1407,7 @@ function AppContent() {
         data-surface-family={getSurfaceFamily(theme)}
         data-performance={theme.performance}
         data-shell-composition={getShellComposition(theme)}
-        inert={!isWidgetMode && (lobbyPage === 'home' || lobbyPage === 'dashboards') || undefined}
+        inert={!isWidgetMode && (lobbyPage === 'home' || lobbyPage === 'dashboards' || lobbyPage === 'architecture') || undefined}
         data-theme-appearance={isLight ? 'light' : 'dark'}
         data-rendering-mode={isStaticTheme ? 'static-2.5d' : 'immersive-3d'}
         className="fixed inset-0 z-50 m-0 flex h-screen w-screen flex-col overflow-hidden p-1.5 font-mono select-none md:p-2"
@@ -1883,7 +1902,9 @@ function AppContent() {
               className={`core-dashboard-route relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden transition-all duration-300${legacyDashboardView ? ' lobby-legacy-view' : ''}`}
             >
               {legacyDashboardView && effectiveRoute !== 'executive_briefing' && <div className="lobby-legacy-toolbar"><button type="button" className="lobby-home-button" onClick={() => {setDashboardFolderOrigin(null); setLobbyPage('dashboards'); setIsSidebarExpanded(false);}}>← Daftar dashboard</button><VoiceCommandToggle /></div>}
-              {!isWidgetMode && lobbyPage === 'home' ? <Lobby name={authenticatedUser?.display_name || authenticatedUser?.username || 'Anda'} canStudio={canAccess('data_studio')} onStudio={() => {setDesignerTarget(undefined); transitionUniverse(() => navigateTo('data_studio'));}} onDashboards={origin => {setDashboardFolderOrigin(origin); setLobbyPage('dashboards');}} user={authenticatedUser} authorizedRoutes={authorizedRouteList} activeRoute={effectiveRoute} onPasswordChanged={handleResetToLogin} onLogout={handleResetToLogin} onUsers={canAccess('user_management') ? openUserManagement : undefined} onGroups={canAccess('group_management') ? openGroupManagement : undefined} onTour={() => setPostLoginTourReplaySignal(value => value + 1)} /> : !isWidgetMode && lobbyPage === 'dashboards' ? <DashboardFolder origin={dashboardFolderOrigin} onClose={() => {setLobbyPage('home');}} legacy={authorizedMenus.flatMap(group => group.children || []).map(item => ({id:item.id,label:item.label}))} onOpenLegacy={navigateTo} canStudio={canAccess('data_studio')} onEdit={(id, native) => {setDesignerTarget(id); setDesignerTargetNative(native === true); transitionUniverse(() => navigateTo('data_studio'));}}/> : effectiveRoute === 'data_studio' && !isWidgetMode && canAccess('data_studio') ? <DataStudioWorkspace onManageGroups={canAccess('group_management') ? openGroupManagement : undefined} onManageUsers={canAccess('user_management') ? openUserManagement : undefined} initialDashboardId={designerTarget} initialDashboardNative={designerTargetNative} tourUserId={authenticatedUser?.user_id} authorizedRoutes={authorizedRouteList} onExit={() => transitionUniverse(() => {setDesignerTarget(undefined); setLobbyPage('home');})}/> : effectiveRoute === 'executive_briefing' && !isWidgetMode && canAccess('executive_briefing') ? createPortal(<div className="ebi5-cinematic-shell" data-active-theme={themeId} data-surface-family={getSurfaceFamily(theme)} data-performance={theme.performance} data-theme-appearance={isLight ? 'light' : 'dark'}><ExecutiveBriefing onExit={() => {setDashboardFolderOrigin(null); setLobbyPage('dashboards'); resumeListening();}} /></div>, document.body) : ActiveDashboardComponent ? (
+              {!isWidgetMode && lobbyPage === 'architecture' && canArchitecture ? createPortal(
+                <div data-core-route={ARCHITECTURE_ROUTE}><EnterpriseArchitecture onExit={() => setLobbyPage('home')} /></div>, document.body
+              ) : !isWidgetMode && (lobbyPage === 'home' || lobbyPage === 'architecture') ? <Lobby onArchitecture={canArchitecture ? () => setLobbyPage('architecture') : undefined} name={authenticatedUser?.display_name || authenticatedUser?.username || 'Anda'} canStudio={canAccess('data_studio')} onStudio={() => {setDesignerTarget(undefined); transitionUniverse(() => navigateTo('data_studio'));}} onDashboards={origin => {setDashboardFolderOrigin(origin); setLobbyPage('dashboards');}} user={authenticatedUser} authorizedRoutes={authorizedRouteList} activeRoute={effectiveRoute} onPasswordChanged={handleResetToLogin} onLogout={handleResetToLogin} onUsers={canAccess('user_management') ? openUserManagement : undefined} onGroups={canAccess('group_management') ? openGroupManagement : undefined} onTour={() => setPostLoginTourReplaySignal(value => value + 1)} /> : !isWidgetMode && lobbyPage === 'dashboards' ? <DashboardFolder origin={dashboardFolderOrigin} onClose={() => {setLobbyPage('home');}} legacy={authorizedMenus.flatMap(group => group.children || []).map(item => ({id:item.id,label:item.label}))} onOpenLegacy={navigateTo} canStudio={canAccess('data_studio')} onEdit={(id, native) => {setDesignerTarget(id); setDesignerTargetNative(native === true); transitionUniverse(() => navigateTo('data_studio'));}}/> : effectiveRoute === 'data_studio' && !isWidgetMode && canAccess('data_studio') ? <DataStudioWorkspace onManageGroups={canAccess('group_management') ? openGroupManagement : undefined} onManageUsers={canAccess('user_management') ? openUserManagement : undefined} initialDashboardId={designerTarget} initialDashboardNative={designerTargetNative} tourUserId={authenticatedUser?.user_id} authorizedRoutes={authorizedRouteList} onExit={() => transitionUniverse(() => {setDesignerTarget(undefined); setLobbyPage('home');})}/> : effectiveRoute === 'executive_briefing' && !isWidgetMode && canAccess('executive_briefing') ? createPortal(<div className="ebi5-cinematic-shell" data-active-theme={themeId} data-surface-family={getSurfaceFamily(theme)} data-performance={theme.performance} data-theme-appearance={isLight ? 'light' : 'dark'}><ExecutiveBriefing onExit={() => {setDashboardFolderOrigin(null); setLobbyPage('dashboards'); resumeListening();}} /></div>, document.body) : ActiveDashboardComponent ? (
                 <ActiveDashboardComponent
                   selectedHealthcareId={selectedHealthcareId}
                   healthcareList={healthcareList}

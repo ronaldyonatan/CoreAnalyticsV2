@@ -1,0 +1,65 @@
+import { LoginIdleCore } from '../LoginPortal';
+import { useState } from 'react';
+import type { CSSProperties } from 'react';
+
+export const nodes = [
+  { id: 'renstra', short: 'Renstra', title: 'Renstra 5 Tahun', note: 'Arah strategis', x: 11, y: 59, icon: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15' },
+  { id: 'kpi', short: 'Corporate KPI', title: 'Corporate KPI', note: 'Target tahunan', x: 28, y: 30, icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18m0 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10m0 4v2' },
+  { id: 'annual', short: 'Annual RKAT', title: 'Annual RKAT', note: 'Activity & budget', x: 50, y: 64, icon: 'M5 4h14v17H5zM9 4V2h6v2M9 9h6m-6 4h6m-6 4h4' },
+  { id: 'unit', short: 'Konsolidasi', title: 'Unit & Konsolidasi RKAT', note: 'Cabang & corporate', x: 72, y: 30, icon: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4' },
+  { id: 'finance', short: 'P&L', title: 'P&L Projection', note: 'Proyeksi finansial', x: 89, y: 59, icon: 'M3 3v18h18M7 16l4-5 4 2 5-7M16 6h4v4' },
+  { id: 'cascade', short: 'KPI Cascading', title: 'KPI Cascading', note: 'Sampai individu', x: 66, y: 75, icon: 'M7 4v10a5 5 0 0 0 5 5h5M7 9h10M7 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4M19 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4M19 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4' },
+  { id: 'project-management', short: 'Project', title: 'Project Management', note: 'Aktivitas & proyeksi', x: 34, y: 75, icon: 'M3 7h18v13H3zM8 7V4h8v3M3 12h18m-11 0v2h4v-2' },
+] as const;
+export type Workspace = 'atlas' | 'template' | typeof nodes[number]['id'] | 'activity' | 'budget' | 'coa' | 'project';
+// Each leg travels for 1.5 seconds and leaves a brief pause at the destination.
+const legInterval = 1.7;
+const legTravel = 1.5;
+const paths = [
+  'M110 295 Q175 138 280 150',
+  'M280 150 Q410 150 500 320',
+  'M500 320 Q590 150 720 150',
+  'M720 150 Q824 138 890 295',
+  'M890 295 Q820 428 660 375',
+  'M660 375 Q500 465 340 375',
+];
+
+export function StrategyAtlas({ year, start, counts, paused, onNavigate }: {
+  year: number; start: number; counts: number[]; paused: boolean; onNavigate: (page: Workspace) => void;
+}) {
+  const [focus, setFocus] = useState<number | null>(null);
+  return <>
+    <header className="ea-intro">
+      <div><p className="ea-kicker">CoreAnalytics / Strategy Atlas</p><h1>From vision to performance.</h1>
+        <p>Jelajahi hubungan strategi perusahaan, perencanaan tahunan, proyeksi keuangan, dan KPI individu.</p></div>
+      <div className="ea-period"><strong>{start} — {start + 4}</strong><span>Renstra · RKAT {year}</span></div>
+    </header>
+    <section className="ea-atlas" aria-label="Strategic Flightpath">
+      <span className="ea-flight-label">Strategic Flightpath / {year}</span>
+      <div className="ea-stars" aria-hidden="true"><i /><i /></div>
+      <svg className="ea-flight" viewBox="0 0 1000 500" preserveAspectRatio="none" aria-hidden="true">
+        {paths.map((d, i) => <g key={d} className={focus === i || focus === i + 1 ? 'ea-path-focus' : ''}>
+          <path className="ea-track" d={d} />
+          <path pathLength="100" className="ea-energy" style={{ '--delay': `${i * legInterval}s` } as CSSProperties} d={d} />
+        </g>)}
+      </svg>
+      <div className="ea-orb" aria-hidden="true">
+        <div className="ea-ring ea-ring-solid"><i /></div><div className="ea-ring ea-ring-dotted"><i /></div>
+        <div className="ea-ring ea-ring-dashed"><i /></div>
+        <div className="ea-theme-orb"><LoginIdleCore paused={paused} motionRate={0.75} /></div>
+      </div>
+      {nodes.map((node, i) => <button type="button" key={node.id}
+        aria-label={node.title} title={node.title}
+        className={`ea-node ${node.id === 'annual' ? 'is-central' : ''} ${focus !== null && focus !== i ? 'is-subdued' : ''}`}
+        style={{ '--x': `${node.x}%`, '--y': `${node.y}%`, '--delay': `${i === 0 ? 0 : (i - 1) * legInterval + legTravel}s` } as CSSProperties}
+        onMouseEnter={() => setFocus(i)} onMouseLeave={() => setFocus(null)} onFocus={() => setFocus(i)}
+        onBlur={() => setFocus(null)} onClick={() => onNavigate(node.id)}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d={node.icon} /></svg>
+        <strong><span className="ea-node-full">{node.title}</span><span className="ea-node-short" aria-hidden="true">{node.short}</span></strong><small>{node.note}</small>
+      </button>)}
+    </section>
+    <footer className="ea-atlas-footer"><dl className="ea-summary">{['Sasaran Renstra', 'Corporate KPI', 'Activities', 'KPI turunan'].map((label, i) =>
+      <div key={label}><dt>{label}</dt><dd>{counts[i]}</dd></div>)}</dl>
+    <section className="ea-next"><div><h2>Mulai dari arah strategis</h2><p>Tinjau sasaran Renstra sebelum menyusun KPI dan RKAT.</p></div><button type="button" onClick={() => onNavigate('renstra')}>Buka Renstra →</button></section></footer>
+  </>;
+}

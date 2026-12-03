@@ -19,7 +19,7 @@ import './lobby.css';
 type LobbyProps = {
   name: string; canStudio: boolean; onStudio: () => void; onDashboards: (origin:DOMRect | null) => void;
   user: AuthenticatedUser | null; authorizedRoutes: string[]; activeRoute: string; onPasswordChanged: () => void; onLogout: () => void;
-  onUsers?: () => void; onGroups?: () => void; onTour?: () => void;
+  onUsers?: () => void; onGroups?: () => void; onTour?: () => void; onArchitecture?: () => void;
 };
 type LobbyNode = { id: string; label: string; description: string; symbol: string; action: () => void; comingSoon?: false } | { id: string; label: string; description: string; comingSoon: true };
 // Symmetric side rows; the seventh announcement has its own axial route.
@@ -43,7 +43,7 @@ function ArchitectureIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3 22 8 12 13 2 8 12 3Z"/><path d="m2 12 10 5 10-5M2 16l10 5 10-5"/><path d="M12 6v4m-2-2h4"/></svg>;
 }
 
-export default function Lobby({ name, canStudio, onStudio, onDashboards, user, authorizedRoutes, activeRoute, onPasswordChanged, onLogout, onUsers, onGroups, onTour }: LobbyProps) {
+export default function Lobby({ name, canStudio, onStudio, onDashboards, user, authorizedRoutes, activeRoute, onPasswordChanged, onLogout, onUsers, onGroups, onTour, onArchitecture }: LobbyProps) {
   const { language } = useSpotlightLanguage();
   const en = language === 'en';
   const voice = useContext(VoiceControlContext);
@@ -70,13 +70,14 @@ export default function Lobby({ name, canStudio, onStudio, onDashboards, user, a
     onGroups ? { id: 'groups', label: en?'Groups & access':'Grup & akses', description: en?'Manage groups and permissions':'Kelola grup dan izin akses', symbol: '◉', action: () => setFolder('groups') } : canStudio ? guideNode : onTour ? {id:'tour',label:en?'Application tour':'Tur aplikasi',description:en?'Learn to navigate your workspace':'Pelajari cara menjelajahi ruang kerja',symbol:'▷',action:onTour} : null,
     onGroups && canStudio ? guideNode : tourInStage && (canStudio && !onGroups || !canStudio && onGroups) ? {id:'tour',label:en?'Application tour':'Tur aplikasi',description:en?'Learn to navigate your workspace':'Pelajari cara menjelajahi ruang kerja',symbol:'▷',action:onTour!} : null,
   ];
-  // A public announcement only: no route, permission, or action is registered.
   // Fill a vacant right-hand slot first for restricted-access layouts.
-  const architecture: LobbyNode = {
+  const architectureCopy = {
     id: 'enterprise-architecture', label: 'Enterprise Architecture',
     description: en ? 'Business, data & technology blueprint' : 'Cetak biru bisnis, data & teknologi',
-    comingSoon: true,
   };
+  const architecture: LobbyNode = onArchitecture
+    ? { ...architectureCopy, symbol: '◇', action: onArchitecture }
+    : { ...architectureCopy, comingSoon: true };
   const vacant = nodes.findIndex((node, index) => index >= 3 && node === null);
   if (vacant >= 0) nodes[vacant] = architecture;
   else nodes.push(architecture);
