@@ -2,6 +2,22 @@
 .studio-portal-host{height:100%;min-height:0}
 .studio-workspace{position:relative;display:flex;flex-direction:column;height:100%;min-width:0;min-height:0;color:var(--core-text);background:var(--core-bg);text-align:left;font-family:inherit}
 .studio-workspace.is-full-page{position:fixed;inset:0;z-index:10000;width:100%;height:100dvh;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.studio-workspace[data-studio-transition]{z-index:10001;pointer-events:none}
+.studio-workspace[data-studio-transition="prepare"]{visibility:hidden}
+.studio-workspace[data-studio-transition="intro"]{animation:studio-portal-in 950ms ease-in-out both}
+.studio-workspace[data-studio-transition="intro"] :is(.studio-workspace-header,.studio-command-heading,.studio-network,.studio-core-reticle,.studio-orb-caption){animation:studio-portal-content-in 1000ms ease-out 300ms both}
+.studio-workspace[data-studio-transition="intro"] .studio-command-card{animation:studio-portal-content-in 1000ms ease-out both}
+.studio-workspace[data-studio-transition="intro"] .studio-command-card:nth-of-type(1){animation-delay:350ms}
+.studio-workspace[data-studio-transition="intro"] .studio-command-card:nth-of-type(2){animation-delay:500ms}
+.studio-workspace[data-studio-transition="intro"] .studio-command-card:nth-of-type(3){animation-delay:650ms}
+.studio-workspace[data-studio-transition="intro"] .studio-command-card:nth-of-type(4){animation-delay:800ms}
+.studio-workspace[data-studio-transition="intro"] .studio-command-card:nth-of-type(5){animation-delay:950ms}
+.studio-workspace[data-studio-transition="intro"] .studio-command-card:nth-of-type(6){animation-delay:1100ms}
+.studio-workspace:is([data-studio-transition="travel"],[data-studio-transition="handoff"]) :is(.studio-workspace-header,.studio-command-heading,.studio-network,.studio-command-card,.studio-core-reticle,.studio-orb-caption,.studio-window-overlay:not([hidden])){animation:studio-portal-out 550ms ease-out both!important}
+.studio-workspace[data-studio-transition="handoff"]{animation:studio-portal-out 1000ms ease-in-out both}
+@keyframes studio-portal-in{from{opacity:0}to{opacity:1}}
+@keyframes studio-portal-out{to{opacity:0}}
+@keyframes studio-portal-content-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
 .studio-workspace *,.studio-workspace *::before,.studio-workspace *::after{box-sizing:border-box}
 .studio-workspace-header{position:absolute;z-index:5;top:clamp(14px,2vw,26px);right:clamp(16px,3vw,42px)}
 .studio-header-button{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:8px 14px;border:1px solid var(--core-border);border-radius:999px;background:color-mix(in srgb,var(--core-surface-strong) 70%,transparent);color:var(--core-text);font:inherit;font-size:10px;font-weight:700;cursor:pointer;backdrop-filter:var(--studio-node-backdrop-filter,blur(8px));-webkit-backdrop-filter:var(--studio-node-backdrop-filter,blur(8px));transition:border-color .2s,box-shadow .2s}

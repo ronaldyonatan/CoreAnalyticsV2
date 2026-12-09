@@ -1,6 +1,14 @@
 import { LoginIdleCore } from '../LoginPortal';
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
+import { useTheme } from '../theme/ThemeContext';
+import loginGatewayStyles from '../design-system/components/styles/login-gateway.css?raw';
+
+const auroraOrbStart = loginGatewayStyles.indexOf('.aurora-orb-visual {');
+const auroraOrbEnd = loginGatewayStyles.indexOf('           SOLARIS AZURE LOGIN', auroraOrbStart);
+const auroraOrbStyles = auroraOrbStart >= 0 && auroraOrbEnd > auroraOrbStart
+  ? loginGatewayStyles.slice(auroraOrbStart, loginGatewayStyles.lastIndexOf('/*', auroraOrbEnd))
+  : '';
 
 export const nodes = [
   { id: 'renstra', short: 'Renstra', title: 'Renstra 5 Tahun', note: 'Arah strategis', x: 11, y: 59, icon: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15' },
@@ -9,8 +17,9 @@ export const nodes = [
   { id: 'unit', short: 'Konsolidasi', title: 'Unit & Konsolidasi RKAT', note: 'Cabang & corporate', x: 72, y: 30, icon: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4' },
   { id: 'finance', short: 'P&L', title: 'P&L Projection', note: 'Proyeksi finansial', x: 89, y: 59, icon: 'M3 3v18h18M7 16l4-5 4 2 5-7M16 6h4v4' },
   { id: 'cascade', short: 'KPI Cascading', title: 'KPI Cascading', note: 'Sampai individu', x: 66, y: 75, icon: 'M7 4v10a5 5 0 0 0 5 5h5M7 9h10M7 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4M19 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4M19 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4' },
-  { id: 'project-management', short: 'Project', title: 'Project Management', note: 'Aktivitas & proyeksi', x: 34, y: 75, icon: 'M3 7h18v13H3zM8 7V4h8v3M3 12h18m-11 0v2h4v-2' },
+  { id: 'project-management', short: 'Project', title: 'Project Management', note: 'Gantt & task', x: 34, y: 75, icon: 'M3 7h18v13H3zM8 7V4h8v3M3 12h18m-11 0v2h4v-2' },
 ] as const;
+const availableWorkspaces = new Set(['renstra', 'kpi', 'annual', 'project-management']);
 export type Workspace = 'atlas' | 'template' | typeof nodes[number]['id'] | 'activity' | 'budget' | 'coa' | 'project';
 // Each leg travels for 1.5 seconds and leaves a brief pause at the destination.
 const legInterval = 1.7;
@@ -25,14 +34,16 @@ const paths = [
 ];
 
 export function StrategyAtlas({ year, start, counts, paused, onNavigate }: {
-  year: number; start: number; counts: number[]; paused: boolean; onNavigate: (page: Workspace) => void;
+  year: number; start: number; counts: number[]; paused: boolean; onNavigate: (page: Workspace, origin?: Element) => void;
 }) {
   const [focus, setFocus] = useState<number | null>(null);
+  const { themeId } = useTheme();
   return <>
+    {themeId === 'aurora' && <style>{`@scope (.ea-theme-orb) { ${auroraOrbStyles} }`}</style>}
     <header className="ea-intro">
-      <div><p className="ea-kicker">CoreAnalytics / Strategy Atlas</p><h1>From vision to performance.</h1>
+      <div className="ea-intro-content"><div><p className="ea-kicker">CoreAnalytics / Strategy Atlas</p><h1>From vision to performance.</h1>
         <p>Jelajahi hubungan strategi perusahaan, perencanaan tahunan, proyeksi keuangan, dan KPI individu.</p></div>
-      <div className="ea-period"><strong>{start} — {start + 4}</strong><span>Renstra · RKAT {year}</span></div>
+      <div className="ea-period"><strong>{start} — {start + 4}</strong><span>Renstra · RKAT {year}</span></div></div>
     </header>
     <section className="ea-atlas" aria-label="Strategic Flightpath">
       <span className="ea-flight-label">Strategic Flightpath / {year}</span>
@@ -48,12 +59,14 @@ export function StrategyAtlas({ year, start, counts, paused, onNavigate }: {
         <div className="ea-ring ea-ring-dashed"><i /></div>
         <div className="ea-theme-orb"><LoginIdleCore paused={paused} motionRate={0.75} /></div>
       </div>
-      {nodes.map((node, i) => <button type="button" key={node.id}
-        aria-label={node.title} title={node.title}
+      {nodes.map((node, i) => <button type="button" key={node.id} data-ea-node={node.id}
+        aria-label={availableWorkspaces.has(node.id) ? node.title : `${node.title} · tersedia nanti`}
+        title={availableWorkspaces.has(node.id) ? node.title : `${node.title} · tersedia nanti`}
+        disabled={!availableWorkspaces.has(node.id)}
         className={`ea-node ${node.id === 'annual' ? 'is-central' : ''} ${focus !== null && focus !== i ? 'is-subdued' : ''}`}
         style={{ '--x': `${node.x}%`, '--y': `${node.y}%`, '--delay': `${i === 0 ? 0 : (i - 1) * legInterval + legTravel}s` } as CSSProperties}
         onMouseEnter={() => setFocus(i)} onMouseLeave={() => setFocus(null)} onFocus={() => setFocus(i)}
-        onBlur={() => setFocus(null)} onClick={() => onNavigate(node.id)}>
+        onBlur={() => setFocus(null)} onClick={event => onNavigate(node.id, event.currentTarget.querySelector('svg') ?? event.currentTarget)}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d={node.icon} /></svg>
         <strong><span className="ea-node-full">{node.title}</span><span className="ea-node-short" aria-hidden="true">{node.short}</span></strong><small>{node.note}</small>
       </button>)}

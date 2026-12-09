@@ -30,7 +30,7 @@ const BASE = nativeTrial ? '/voice-api/api/studio/native-connections' : '/voice-
 const connectionErrors: Record<string, string> = {
   REDSHIFT_CONNECTION_FAILED: 'Redshift connection failed. Verify endpoint, TLS and read-only credentials.',
   REDSHIFT_SERVER_UNVERIFIED: 'The server did not identify itself as Amazon Redshift.',
-  SQL_PRIVATE_DESTINATION_DISABLED: 'Alamat ini berada di jaringan privat. Jalankan trial dengan --allow-sql-host untuk IP sumber ini.',
+  SQL_PRIVATE_DESTINATION_DISABLED: 'Koneksi ke jaringan privat belum diaktifkan di server. Hubungi administrator untuk memeriksa konfigurasi Data Studio.',
   UNTRUSTED_CERT_DISABLED: 'SQL Server certificate verification is required. Use a trusted certificate with Trust Server Certificate disabled, or ask the administrator to configure a host-specific local trial exception. The connection remains inactive.',
   SQL_OPENSSL_UNAVAILABLE: 'Driver SQL Server belum dapat memuat OpenSSL. Mulai ulang backend lokal.',
   SQL_TLS_CERTIFICATE_UNTRUSTED: 'Sertifikat SQL Server tidak dipercaya atau nama server tidak cocok.',

@@ -1,13 +1,11 @@
 import { useCallback, useContext, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import coreLogo from '../../img/logohorizontal.png';
 import { coraOrbState } from '../theme/orbState';
-import { LoginAtmosphere, LoginIdleCore } from '../LoginPortal';
+import { LoginIdleCore } from '../LoginPortal';
 import type { AuthenticatedUser } from '../LoginPortal';
 import MyAccount from '../components/MyAccount';
 import VoiceCommandGuide from '../components/VoiceCommandGuide';
 import VoiceCommandToggle, { VoiceControlContext } from '../components/VoiceCommandToggle';
-import { ComponentStyles } from '../design-system/ComponentStyles';
 import ThemeSwitcher from '../components/ThemeSwitcher';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import useSpotlightLanguage from '../onboarding/spotlightLanguage';
@@ -19,7 +17,7 @@ import './lobby.css';
 type LobbyProps = {
   name: string; canStudio: boolean; onStudio: () => void; onDashboards: (origin:DOMRect | null) => void;
   user: AuthenticatedUser | null; authorizedRoutes: string[]; activeRoute: string; onPasswordChanged: () => void; onLogout: () => void;
-  onUsers?: () => void; onGroups?: () => void; onTour?: () => void; onArchitecture?: () => void;
+  onUsers?: () => void; onGroups?: () => void; onTour?: () => void; onArchitecture?: () => void; architectureEntering?: boolean; architectureReturning?: 'travel' | 'handoff' | null;
 };
 type LobbyNode = { id: string; label: string; description: string; symbol: string; action: () => void; comingSoon?: false } | { id: string; label: string; description: string; comingSoon: true };
 // Symmetric side rows; the seventh announcement has its own axial route.
@@ -43,7 +41,7 @@ function ArchitectureIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3 22 8 12 13 2 8 12 3Z"/><path d="m2 12 10 5 10-5M2 16l10 5 10-5"/><path d="M12 6v4m-2-2h4"/></svg>;
 }
 
-export default function Lobby({ name, canStudio, onStudio, onDashboards, user, authorizedRoutes, activeRoute, onPasswordChanged, onLogout, onUsers, onGroups, onTour, onArchitecture }: LobbyProps) {
+export default function Lobby({ name, canStudio, onStudio, onDashboards, user, authorizedRoutes, activeRoute, onPasswordChanged, onLogout, onUsers, onGroups, onTour, onArchitecture, architectureEntering = false, architectureReturning = null }: LobbyProps) {
   const { language } = useSpotlightLanguage();
   const en = language === 'en';
   const voice = useContext(VoiceControlContext);
@@ -84,10 +82,8 @@ export default function Lobby({ name, canStudio, onStudio, onDashboards, user, a
   const expanded = nodes.length === positions.length;
   const five = nodes.filter(Boolean).length === 5;
   const activePaths = expanded ? crownPaths : five ? fivePaths : paths;
-  return createPortal(<section className="studio-workspace is-full-page lobby-command-workspace" aria-label="CoreAnalytics Lobby">
-    <ComponentStyles name="login-gateway" />
-    <main className="studio-content lobby-command-content" inert={!!folder || undefined}>
-      <LoginAtmosphere paused={!!folder} motionRate={0.75} />
+  return <section className={`studio-workspace is-full-page lobby-command-workspace${architectureEntering ? ' is-entering-architecture' : ''}${architectureReturning ? ` is-returning-architecture is-returning-${architectureReturning}` : ''}`} aria-label="CoreAnalytics Lobby">
+    <main className="studio-content lobby-command-content" data-lobby-folder-open={Boolean(folder) || undefined} inert={!!folder || architectureEntering || !!architectureReturning || undefined}>
       <div className="studio-command lobby-command">
         <header className="studio-command-heading lobby-command-heading"><div><img className="studio-command-brand" src={coreLogo} alt="CoreAnalytics"/><div className="studio-command-eyebrow"><span/> CORE ANALYTICS / LOBBY</div><h1>{en?'Welcome':'Selamat datang'}, {name}<span>.</span></h1><p>{en?'Choose a space to start your data journey.':'Pilih ruang untuk memulai perjalanan data Anda.'}</p></div></header>
         <div className="lobby-command-tools">
@@ -112,5 +108,5 @@ export default function Lobby({ name, canStudio, onStudio, onDashboards, user, a
       {folder === 'groups' && onGroups && <div className="lobby-folder-management"><GroupManagement /></div>}
       {folder === 'voice' && <VoiceCommandGuide open authorizedRoutes={authorizedRoutes} activeRoute={activeRoute} onClose={requestFolderClose} embedded/>}
     </FolderShell>}
-  </section>, document.body);
+  </section>;
 }

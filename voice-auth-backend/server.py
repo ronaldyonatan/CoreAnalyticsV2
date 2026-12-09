@@ -11,6 +11,7 @@ from flask_cors import CORS
 from speechbrain.inference.speaker import SpeakerRecognition
 from app.routes.management_api import management_bp
 from app.routes.revenue_composition_api import revenue_composition_bp
+from app.routes.enterprise_architecture_api import enterprise_architecture_bp
 from app.routes.voice_auth_api import voice_auth_bp
 from app.services.auth_api import auth_bp
 from app.routes.studio_destinations_api import studio_destinations_bp
@@ -30,6 +31,7 @@ CORS(app)  # Mengizinkan akses dari front-end React/Vite
 
 app.register_blueprint(management_bp)
 app.register_blueprint(revenue_composition_bp)
+app.register_blueprint(enterprise_architecture_bp)
 app.register_blueprint(voice_auth_bp)
 app.register_blueprint(auth_bp)
 app.register_blueprint(studio_connections_bp)

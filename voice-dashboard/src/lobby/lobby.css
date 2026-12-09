@@ -122,6 +122,23 @@
 @media(prefers-reduced-motion:reduce){.lobby-command .studio-network-pulse,.lobby-command .studio-command-node-icon::before,.lobby-command .studio-command-card::after,.lobby-command .studio-command-node-icon i{animation:none}}
 @media(min-width:1081px){.lobby-command-heading>div{max-width:46%}.lobby-command-stage.studio-command-stage--left3-right3 .studio-orb-area{width:min(35%,380px)}}
 .lobby-command-workspace.is-full-page{border:0;border-radius:0;width:100%;height:100dvh}
+.lobby-command-workspace.is-entering-architecture :is(.studio-command-heading,.lobby-command-tools,.studio-network,.studio-command-card,.studio-core-reticle,.studio-orb-caption){animation:lobby-architecture-dissolve 600ms ease-out both!important;pointer-events:none}
+@keyframes lobby-architecture-dissolve{to{opacity:0}}
+.lobby-command-workspace.is-returning-travel :is(.studio-command-heading,.lobby-command-tools,.studio-network,.studio-command-card,.studio-core-reticle,.studio-orb-caption){opacity:0!important}
+.lobby-command-workspace.is-returning-architecture{z-index:9999}
+.lobby-command-workspace.is-returning-handoff :is(.studio-command-heading,.lobby-command-tools,.studio-network,.studio-command-card,.studio-core-reticle,.studio-orb-caption){animation:lobby-architecture-return 1200ms ease-out both!important}
+/* The returning Solar orb is already travelling towards this position. Keep
+   the destination hidden until handoff so two suns are never visible apart. */
+[data-theme="lunar-dawn"] .lobby-command-workspace.is-returning-travel .studio-orb-area .studio-login-core{opacity:0}
+[data-theme="lunar-dawn"] .lobby-command-workspace.is-returning-handoff .studio-orb-area .studio-login-core{animation:lobby-solar-orb-handoff 1000ms ease-in-out both}
+[data-theme="solaris"] .lobby-command-workspace.is-returning-travel .studio-orb-area .studio-login-core{opacity:0}
+[data-theme="solaris"] .lobby-command-workspace.is-returning-handoff .studio-orb-area .studio-login-core{animation:lobby-solar-orb-handoff 1000ms ease-in-out both}
+[data-theme="jec-skywave"] .lobby-command-workspace.is-returning-travel .studio-orb-area .studio-login-core{opacity:0}
+[data-theme="jec-skywave"] .lobby-command-workspace.is-returning-handoff .studio-orb-area .studio-login-core{animation:lobby-solar-orb-handoff 1000ms ease-in-out both}
+[data-theme="saturn-veil"] .lobby-command-workspace.is-returning-travel .studio-orb-area .studio-login-core{opacity:0}
+[data-theme="saturn-veil"] .lobby-command-workspace.is-returning-handoff .studio-orb-area .studio-login-core{animation:lobby-solar-orb-handoff 1000ms ease-in-out both}
+@keyframes lobby-solar-orb-handoff{from{opacity:0}to{opacity:1}}
+@keyframes lobby-architecture-return{from{opacity:0}to{opacity:1}}
 .studio-command-brand{display:block;width:145px;max-width:40vw;height:30px;object-fit:contain;object-position:left center;margin-bottom:10px}
 @media(max-width:600px){.studio-command-brand{width:120px;height:25px;margin-bottom:8px}}
 /* Brief full-viewport veil covers the point where the two WebGL scenes change. */

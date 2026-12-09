@@ -21,6 +21,7 @@ x-worker: &worker
   env_file: ${CORE_STUDIO_WORKER_ENV_FILE:?Set the private worker env file}
   environment: &worker-environment
     <<: *parquet-environment
+    STUDIO_SQL_ALLOW_PRIVATE: ${STUDIO_SQL_ALLOW_PRIVATE:-true}
     CORE_STUDIO_UID: ${CORE_STUDIO_UID:-185}
     CORE_STUDIO_GID: ${CORE_STUDIO_GID:-185}
     CORE_STUDIO_RUNTIME_ROLE: native-worker
@@ -35,11 +36,11 @@ x-worker: &worker
   volumes:
     - *parquet
     - ${CORE_STUDIO_PG_CA_FILE:?Set the PostgreSQL CA}:/run/studio/pg-ca.crt:ro
-    - ${CORE_STUDIO_VAULT_KEY_FILE:?Set the existing vault key}:/run/studio/vault.key:ro
+    - ${CORE_STUDIO_WORKER_VAULT_KEY_FILE:-${CORE_STUDIO_VAULT_KEY_FILE:?Set the existing vault key}}:/run/studio/vault.key:ro
 
 services:
   voice-auth:
-    image: ${CORE_STUDIO_WORKER_IMAGE:-coreanalytics-studio-worker:native}
+    image: ${CORE_VOICE_AUTH_RUNTIME_IMAGE:-${CORE_STUDIO_WORKER_IMAGE:-coreanalytics-studio-worker:native}}
     command: ["python", "server.py"]
     platform: ${CORE_PLATFORM:-linux/amd64}
     restart: unless-stopped
@@ -85,6 +86,18 @@ services:
     depends_on: [voice-auth]
     ports: ["${CORE_DASHBOARD_BIND:-127.0.0.1}:${CORE_DASHBOARD_PORT:-8080}:80"]
     restart: unless-stopped
+  ea-invitation-worker:
+    image: ${CORE_VOICE_AUTH_RUNTIME_IMAGE:-${CORE_STUDIO_WORKER_IMAGE:-coreanalytics-studio-worker:native}}
+    platform: ${CORE_PLATFORM:-linux/amd64}
+    command: ["python", "-m", "app.services.ea_invitation_worker"]
+    restart: unless-stopped
+    env_file: ${CORE_STUDIO_APP_ENV_FILE:?Set the private application env file}
+    environment:
+      CORE_IDENTITY_PG_HOST: ${CORE_STUDIO_DOCKER_PG_HOST:-host.docker.internal}
+      CORE_IDENTITY_PG_PORT: ${CORE_STUDIO_DOCKER_PG_PORT:-5433}
+      CORE_IDENTITY_PG_SSLROOTCERT: /run/studio/pg-ca.crt
+    volumes:
+      - ${CORE_STUDIO_PG_CA_FILE:?Set the PostgreSQL CA}:/run/studio/pg-ca.crt:ro
   studio-worker:
     <<: *worker
     environment:

@@ -1,6 +1,6 @@
 // Versions are reconstructed from dashboard image tags and source changes in
 // Git. These dates are Git snapshot dates, not unverified registry push times.
-export const RELEASE_NOTES_VERSION = '1.2.0';
+export const RELEASE_NOTES_VERSION = '1.3.0';
 
 export interface ReleaseNote {
   version: string;
@@ -97,8 +97,8 @@ const RELEASE_1_1_0: ReleaseNote = {
   },
 };
 
-export const APP_RELEASE: ReleaseNote = {
-  version: RELEASE_NOTES_VERSION,
+const RELEASE_1_2_0: ReleaseNote = {
+  version: '1.2.0',
   date: '2026-11-26',
   "title": "Native Data Intelligence",
   "summary": "Data Studio native PostgreSQL dan Parquet dengan katalog koneksi dan pengalaman kerja yang lebih konsisten.",
@@ -140,8 +140,21 @@ export const APP_RELEASE: ReleaseNote = {
   }
 };
 
+export const APP_RELEASE: ReleaseNote = {
+  version: RELEASE_NOTES_VERSION,
+  date: '2026-12-08',
+  title: 'Enterprise Architecture & perencanaan terintegrasi',
+  summary: 'Strategi, RKAT dan pengelolaan proyek terhubung dalam Enterprise Architecture.',
+  sections: [
+    { title: 'Enterprise Architecture', items: ['Strategy Atlas menghubungkan Renstra, Corporate KPI, Annual RKAT dan Project Management.', 'Activity Plan mendukung narasi presentasi, anggaran, kolaborasi dan Balanced Scorecard.', 'Project Management menyediakan Gantt chart, tugas, subtask, pertemuan dan dokumen.'] },
+    { title: 'Data Studio dan pengalaman pengguna', items: ['Koneksi sumber data pada jaringan privat dapat diaktifkan melalui konfigurasi lingkungan.', 'Pembaruan theme, transisi dan tutorial Spotlight.'] },
+  ],
+  evidence: { label: 'Catatan versi', references: ['CoreAnalytics 1.3.0'], description: 'Disusun berdasarkan perubahan aplikasi yang disiapkan untuk versi ini.' },
+};
+
 export const RELEASE_HISTORY: readonly ReleaseNote[] = [
   APP_RELEASE,
+  RELEASE_1_2_0,
   RELEASE_1_1_0,
   RELEASE_1_0_4,
   {

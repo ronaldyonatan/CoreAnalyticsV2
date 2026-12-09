@@ -1,0 +1,73 @@
+/* Solar Ember retains the lunar-dawn ID to preserve saved preferences. */
+[data-theme="lunar-dawn"][data-theme][data-theme][data-theme] {
+  --core-bg:#242333;
+  --core-bg-secondary:#493847;
+  --core-surface:rgba(42,35,49,.48);
+  --core-surface-strong:rgba(37,31,45,.92);
+  --core-panel:rgba(52,39,50,.80);
+  --core-panel-hover:rgba(97,65,67,.86);
+  --core-text:#fff5e8;
+  --core-text-secondary:#ead0bf;
+  --core-text-muted:#cfb3a8;
+  --core-primary:#f3bf83;
+  --core-primary-soft:#ffe0af;
+  --core-primary-strong:#ffd39b;
+  --core-primary-rgb:243,191,131;
+  --core-border:rgba(255,218,178,.25);
+  --core-border-strong:rgba(255,205,150,.55);
+  --core-glow:rgba(244,161,94,.24);
+  --core-sidebar:rgba(38,31,44,.78);
+  --core-control:rgba(52,39,48,.92);
+  --core-control-hover:rgba(100,67,67,.94);
+  --core-frame-shadow:0 22px 60px rgba(19,13,25,.36),0 0 38px rgba(242,157,94,.08),inset 0 1px rgba(255,235,208,.08);
+  --core-purple-surface:rgba(75,51,81,.76);
+  --core-purple-border:rgba(203,166,217,.50);
+  --core-purple-text:#f0dcfa;
+  --briefing-palette-page-bg:linear-gradient(145deg,#222536,#514052 55%,#80594f);
+  --briefing-palette-chart-area:rgba(243,191,131,.13);
+  --management-primary-action-background:linear-gradient(135deg,#bb7958,#efbd88);
+  --management-primary-action-color:#251d26;
+  --management-primary-action-border-color:rgba(255,218,178,.45);
+  --environment-solar-sun-bg:radial-gradient(circle,#fff1c9 0%,#f5b679 22%,rgba(218,111,70,.45) 48%,transparent 72%);
+  --environment-solar-sun-box-shadow:0 0 90px rgba(242,158,95,.22),0 0 170px rgba(207,102,77,.12);
+  --environment-solar-corona-bg:radial-gradient(ellipse at 61% 37%,rgba(255,197,119,.26),transparent 63%);
+  --environment-solar-dust-bg-image:radial-gradient(circle at 17px 23px,rgba(255,210,156,.62) 0 1px,transparent 1.4px),radial-gradient(circle at 72px 87px,rgba(255,235,210,.48) 0 1px,transparent 1.4px);
+  --environment-solar-dust-filter:drop-shadow(0 0 3px rgba(255,190,130,.24));
+  --environment-solar-field-before-bg:radial-gradient(ellipse at 64% 49%,rgba(247,156,105,.22),transparent 68%);
+  --environment-solar-field-after-bg:radial-gradient(ellipse at 72% 41%,rgba(242,156,105,.16),transparent 49%),radial-gradient(ellipse at 25% 64%,rgba(163,120,157,.14),transparent 46%);
+  --settings-shadow:0 20px 60px rgba(20,13,24,.42),0 0 30px rgba(247,178,112,.10);
+  --navigation-overlay-bg:rgba(24,18,30,.58);
+  --shell-nebula-bg:radial-gradient(ellipse at 76% 17%,rgba(237,171,122,.18),transparent 43%),radial-gradient(ellipse at 18% 78%,rgba(152,114,169,.12),transparent 37%);
+  --header-bg:linear-gradient(105deg,rgba(36,31,45,.92),rgba(98,65,65,.80));
+  --nav-group-bg:rgba(45,36,48,.82);
+  --nav-item-hover-bg:var(--core-control-hover);
+  --nav-active-bg:linear-gradient(90deg,rgba(207,129,91,.35),rgba(62,40,50,.35));
+  --nav-active-icon-bg:rgba(196,120,84,.28);
+  --settings-popover-background:linear-gradient(145deg,rgba(35,29,43,.98),rgba(93,61,63,.96));
+  --settings-action-active-background:linear-gradient(135deg,#a46148,#ce9469);
+  --daily-header-bg:linear-gradient(90deg,rgba(38,31,44,.96),rgba(100,67,68,.92));
+  --daily-title-image:linear-gradient(90deg,#fff5e8,#ffd39b,#efaf86);
+  --management-root-background:radial-gradient(ellipse at 80% 0%,rgba(243,191,131,.12),transparent 42%),var(--core-bg);
+  --management-page-header-background:linear-gradient(112deg,rgba(39,32,46,.95),rgba(100,66,67,.88));
+  --management-metric-card-background:linear-gradient(145deg,rgba(45,36,48,.90),rgba(102,68,68,.72));
+  --management-table-head-background:rgba(75,48,54,.94);
+  --management-table-footer-background:rgba(75,48,54,.94);
+  --management-input-background:rgba(39,31,43,.94);
+  --login-gateway-login-solaris-mode-background-color:rgba(243,191,131,.12);
+  --login-gateway-login-solaris-mode-background-color-2:rgba(152,114,169,.10);
+  --login-gateway-login-solaris-mode-background-color-3:#222536;
+  --login-gateway-login-solaris-mode-background-color-4:#514052;
+  --login-gateway-login-solaris-mode-background-color-5:#92705e;
+  --login-gateway-login-hud-surface-solaris-background-color:rgba(243,191,131,.12);
+  --login-gateway-login-hud-surface-solaris-background-color-2:rgba(38,30,43,.95);
+  --login-gateway-login-hud-surface-solaris-background-color-3:rgba(93,59,58,.92);
+  --login-gateway-login-hud-surface-solaris-box-shadow-color-2:rgba(243,191,131,.12);
+  --login-gateway-login-solaris-mode-login-hud-surface-class-bg-background-color-color:rgba(41,32,44,.78);
+  --login-gateway-login-solaris-sidewash-background-color:rgba(30,23,34,.48);
+  --login-gateway-login-solaris-sidewash-background-color-2:rgba(45,30,39,.22);
+}
+[data-theme="lunar-dawn"] .login-solaris-mode .login-hud-surface :is(input,button){color-scheme:dark}
+[data-theme="lunar-dawn"] .login-solaris-core-surface{background:radial-gradient(circle at 31% 24%,#fff1cd 0 4%,#ffd29b 12%,transparent 28%),radial-gradient(circle at 65% 63%,rgba(255,187,110,.8),transparent 36%),conic-gradient(from 214deg at 51% 48%,#6c3541,#b95e42,#f2a767,#fbd39d,#b95e42,#6c3541)!important;border-color:rgba(255,224,175,.6)!important;box-shadow:inset -18px -22px 34px rgba(87,34,44,.5),inset 10px 9px 28px rgba(255,239,204,.45),0 0 32px rgba(255,190,110,.40),0 0 72px rgba(232,137,89,.24)!important}
+[data-theme="lunar-dawn"] .login-solaris-core :is(.login-solaris-core-stream,.login-solaris-core-granulation,.login-solaris-core-hotspot,.login-solaris-core-inner,.login-solaris-core-limb,.login-solaris-core-rayfield,.login-solaris-core-aura){filter:hue-rotate(175deg) saturate(1.1)}
+[data-theme="lunar-dawn"] .login-solaris-core-orbit{border-color:rgba(255,209,154,.50)}
+[data-theme="lunar-dawn"] .login-solaris-core-orbit::after{background:#ffddb0;box-shadow:0 0 14px #f7b979}

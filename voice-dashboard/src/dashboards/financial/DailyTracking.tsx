@@ -97,7 +97,10 @@ export default function DailyTracking({
 }: DailyTrackingProps) {
 
   const [selectedId, setSelectedId] = useState<string>(selectedHealthcareId);
-  const [selectedDate, setSelectedDate] = useState<string>('2026-10');
+  const [selectedDate, setSelectedDate] = useState<string>(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
   const [expandedCard, setExpandedCard] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const lastVoiceHandledRef = useRef<{ transcript: string; at: number }>({ transcript: '', at: 0 });
@@ -271,6 +274,13 @@ export default function DailyTracking({
         now - lastVoiceHandledRef.current.at < 1100
       ) return;
       lastVoiceHandledRef.current = { transcript, at: now };
+
+      const monthMatch = transcript.match(/\b(?:pilih|ganti|ubah|tampilkan|set|select)\s+(?:bulan|month)\s+(januari|january|februari|february|maret|march|april|mei|may|juni|june|juli|july|agustus|august|september|oktober|october|november|desember|december)(?:\s+(20\d{2}))?\b/);
+      if (monthMatch) {
+        const months: Record<string, number> = { januari: 1, january: 1, februari: 2, february: 2, maret: 3, march: 3, april: 4, mei: 5, may: 5, juni: 6, june: 6, juli: 7, july: 7, agustus: 8, august: 8, september: 9, oktober: 10, october: 10, november: 11, desember: 12, december: 12 };
+        setSelectedDate(current => `${monthMatch[2] || current.slice(0, 4)}-${String(months[monthMatch[1]]).padStart(2, '0')}`);
+        return;
+      }
 
       // Healthcare selector voice commands use the same state path as the manual selector.
       // Supported selector terms: healthcare, cabang, unit bisnis, business unit, site, node.

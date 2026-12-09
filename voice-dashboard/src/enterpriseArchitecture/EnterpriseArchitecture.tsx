@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { LoginAtmosphere } from '../LoginPortal';
 import { useTheme } from '../theme/ThemeContext';
 import ThemeSwitcher from '../components/ThemeSwitcher';
 import { AnnualWizard } from './AnnualWizard';
+import { ProjectManagement } from './ProjectManagement';
+import { emptyProjectWorkspace } from './projectRecords';
+import { supportProjectTasks } from './projectTimeline';
+import { useEnterpriseWorkspace } from './workspaceRepository';
+import { useEaDock } from './useEaDock';
 import { TemplateBuilder, TemplateField } from './TemplateBuilder';
 import { StrategyAtlas, nodes } from './StrategyAtlas';
 import type { Workspace } from './StrategyAtlas';
 import {
-  annualTemplate, categories, consolidate, demoRepository, departments, entities,
+  annualTemplate, categories, consolidate, departments, entities,
   months, newActivity, newBudget, organizationUnits, perspectives, profitRows, projectProjection, scope, uid,
 } from './model';
 import type { Activity, Budget, KPI, Plan } from './model';
@@ -16,14 +20,10 @@ import './enterpriseArchitecture.css';
 
 const navigation: { id: Workspace; title: string }[] = [
   { id: 'atlas', title: 'Strategy Atlas' }, ...nodes.slice(0, 2),
-  { id: 'template', title: 'Template RKAT' }, ...nodes.slice(2),
-  { id: 'activity', title: 'Activity Business Case' }, { id: 'budget', title: 'Budgeting' },
-  { id: 'coa', title: 'COA Mapping' }, { id: 'project', title: 'Project P&L' },
+  nodes[2],
+  { id: 'project-management', title: 'Project Management' },
+  { id: 'project', title: 'Project P&L' },
 ];
-const navigationGroups = [
-  ['Strategic planning', 1, 3], ['Annual planning', 3, 6],
-  ['Financial planning', 6, 7], ['Performance', 7, 8], ['Project tools', 8, navigation.length],
-] as const;
 const corporateDivisions: string[] = ['Legal', 'IT', 'Operasional', 'Business Development', 'Marketing', 'Finance Accounting', 'HC', 'SPI', 'Optik', 'SNM', 'Procurement', 'Logistik'];
 const amount = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
 const format = (number: number) => amount.format(number);
@@ -46,7 +46,7 @@ function Select({ name, label, options, initial, required = true }: {
 function Table({ heads, rows }: { heads: string[]; rows: ReactNode[][] }) {
   return <div className="ea-table"><table><thead><tr>{heads.map(head => <th key={head} scope="col">{head}</th>)}</tr></thead>
     <tbody>{rows.length ? rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>) :
-      <tr><td colSpan={heads.length}>Belum ada data demo.</td></tr>}</tbody></table></div>;
+      <tr><td colSpan={heads.length}>Belum ada data.</td></tr>}</tbody></table></div>;
 }
 function Pnl({ projection }: { projection: ReturnType<typeof projectProjection> }) {
   const rows = profitRows(projection.rows);
@@ -81,7 +81,7 @@ function ActivityWizard({ initial, kpis, onSave, onCancel }: {
     event.preventDefault();
     setError('');
     const data = new FormData(event.currentTarget);
-    if (step === 0) setDraft(old => ({ ...old, name: value(data, 'name'), kpi: value(data, 'kpi'), pic: value(data, 'pic'), target: value(data, 'target'), perspective: value(data, 'perspective'), notes: value(data, 'notes') }));
+    if (step === 0) setDraft(old => ({ ...old, name: value(data, 'name'), kpi: value(data, 'kpi'), pic: value(data, 'pic'), target: value(data, 'target'), perspective: value(data, 'perspective'), notes: value(data, 'notes'), notesHtml: value(data, 'notes') === old.notes ? old.notesHtml : undefined }));
     if (step === 1) {
       const from = numeric(data, 'from'), to = numeric(data, 'to');
       if (to < from) { setError('Bulan selesai harus sama atau setelah bulan mulai.'); return; }
@@ -130,18 +130,31 @@ function ActivityWizard({ initial, kpis, onSave, onCancel }: {
   </section>;
 }
 
-export default function EnterpriseArchitecture({ onExit }: { onExit: () => void }) {
+export default function EnterpriseArchitecture({ onExit, userId, userName, preparing = false, intro = false, returning }: { onExit: () => void; userId?: string; userName?: string; preparing?: boolean; intro?: boolean; returning?: 'travel' | 'handoff' | null }) {
   const { isStaticTheme } = useTheme();
-  const [data, setData] = useState(demoRepository.load);
-  const [page, setPage] = useState<Workspace>('atlas');
-  const [year, setYear] = useState(2027);
-  const [start, setStart] = useState(2027);
+  const workspace = useEnterpriseWorkspace();
+  const { data, setData } = workspace;
+  const [page, setPage] = useState<Workspace>(() => {
+    try {
+      const stored = JSON.parse(sessionStorage.getItem('coreanalytics:ea-page') || 'null');
+      const allowed: Workspace[] = ['atlas', 'renstra', 'kpi', 'annual', 'project-management'];
+      return stored?.userId === userId && allowed.includes(stored.page) ? stored.page : 'atlas';
+    } catch { return 'atlas'; }
+  });
+  useEffect(() => {
+    if (!userId || preparing) return;
+    try { sessionStorage.setItem('coreanalytics:ea-page', JSON.stringify({ userId, page })); } catch { /* Storage is optional. */ }
+  }, [page, userId, preparing]);
+  const [selectedYear, setYear] = useState(() => { try { const saved = JSON.parse(sessionStorage.getItem('coreanalytics:ea-context') || 'null'); return saved?.userId === userId && Number.isInteger(saved.year) ? saved.year : 2027; } catch { return 2027; } });
+  const start = data.renstraStart ?? 2027;
+  const year = selectedYear >= start && selectedYear <= start + 4 ? selectedYear : start;
   const [entity, setEntity] = useState('corporate');
+  const [annualDivision, setAnnualDivision] = useState(() => { try { const saved = JSON.parse(sessionStorage.getItem('coreanalytics:ea-context') || 'null'); return saved?.userId === userId && typeof saved.division === 'string' && organizationUnits.some(unit => unit.id === saved.division && unit.id.startsWith('div-')) ? saved.division : ''; } catch { return ''; } });
+  useEffect(() => { if (!userId || preparing) return; try { sessionStorage.setItem('coreanalytics:ea-context', JSON.stringify({ userId, year: selectedYear, division: annualDivision })); } catch { /* Storage is optional. */ } }, [userId, preparing, selectedYear, annualDivision]);
   const [selection, setSelection] = useState(entities.map(item => item.id));
   const [combined, setCombined] = useState(false);
   const [motion, setMotion] = useState(true);
   const [hidden, setHidden] = useState(document.hidden);
-  const [stored, setStored] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<{ kind: 'plan' | 'kpi'; id: string; name: string } | null>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const [templateError, setTemplateError] = useState('');
@@ -156,6 +169,8 @@ export default function EnterpriseArchitecture({ onExit }: { onExit: () => void 
   const shell = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLElement>(null);
   const workspaceTitle = useRef<HTMLHeadingElement>(null);
+  const atlasOrigin = useRef<Workspace>('annual');
+  const dock = useEaDock(scroll, motion && !isStaticTheme && !hidden && !preparing && !returning);
 
   useEffect(() => {
     const dialog = deleteDialog.current;
@@ -168,8 +183,23 @@ export default function EnterpriseArchitecture({ onExit }: { onExit: () => void 
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
-  useEffect(() => { setStored(demoRepository.save(data)); }, [data]);
   useEffect(() => { scroll.current?.scrollTo(0, 0); workspaceTitle.current?.focus(); }, [page]);
+
+  useEffect(() => {
+    if (workspace.status !== 'ready' || !workspace.canEdit) return;
+    const needsImport = data.activities.some(item => item.roles?.some(role => role.description?.trim()) && !data.projectWorkspaces?.[item.id]?.supportImported);
+    if (!needsImport) return;
+    setData(old => {
+      const projectTasks = { ...old.projectTasks }, projectWorkspaces = { ...old.projectWorkspaces };
+      for (const item of old.activities) {
+        if (!item.roles?.some(role => role.description?.trim()) || projectWorkspaces[item.id]?.supportImported) continue;
+        const existing = projectTasks[item.id] ?? [];
+        projectTasks[item.id] = [...existing, ...supportProjectTasks(item).filter(task => !existing.some(row => row.id === task.id))];
+        projectWorkspaces[item.id] = { ...(projectWorkspaces[item.id] ?? emptyProjectWorkspace), supportImported: true };
+      }
+      return { ...old, projectTasks, projectWorkspaces };
+    });
+  }, [workspace.status, workspace.canEdit, data, setData]);
 
   const plans = data.plans.filter(item => item.year === year);
   const kpis = data.kpis.filter(item => item.year === year);
@@ -184,15 +214,20 @@ export default function EnterpriseArchitecture({ onExit }: { onExit: () => void 
   const budgetLines = [...regular, ...projects.filter(item => item.entity === entity).flatMap(item => item.budget)];
   const selectedProject = projects.find(item => item.id === project) ?? projects[0];
   const section = template[Math.min(unitStep, template.length - 1)];
-  const navigate = (target: Workspace) => {
-    setActivity(null);
-    setDeleteMessage('');
-    setPlanEditor(false);
-    setPlan(null);
-    setKpiEditor(false);
-    setKpi(null);
-    if (target === 'finance' && !entities.some(item => item.id === entity)) setEntity('corporate');
-    setPage(target);
+  const navigate = (target: Workspace, origin?: Element) => {
+    if (target === page) return;
+    if (page === 'atlas') atlasOrigin.current = target;
+    const atlasTarget = target === 'atlas' ? (nodes.some(node => node.id === page) ? page : atlasOrigin.current) : undefined;
+    dock.run(() => {
+      setActivity(null);
+      setDeleteMessage('');
+      setPlanEditor(false);
+      setPlan(null);
+      setKpiEditor(false);
+      setKpi(null);
+      if (target === 'finance' && !entities.some(item => item.id === entity)) setEntity('corporate');
+      setPage(target);
+    }, target === 'atlas' || (page === 'project' && target === 'project-management') ? 'back' : 'forward', 'page', page === 'atlas' ? origin : undefined, atlasTarget);
   };
   const saveTemplate = (next: typeof template) => setData(old => (published || !!old.templateDrafts?.[year])
     ? { ...old, templateDrafts: { ...old.templateDrafts, [year]: next } }
@@ -203,44 +238,43 @@ export default function EnterpriseArchitecture({ onExit }: { onExit: () => void 
   }));
   const fullscreen = async () => {
     try {
-      if (document.fullscreenElement === shell.current) await document.exitFullscreen();
-      else await shell.current?.requestFullscreen();
+      if (document.fullscreenElement === document.documentElement || document.fullscreenElement === shell.current) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
     } catch { /* The workspace remains available in the app shell. */ }
   };
   const paused = !motion || isStaticTheme || hidden;
   const nav = navigation.find(item => item.id === page);
-  return <section ref={shell} className="ea-shell" data-motion={!paused ? 'on' : 'off'} aria-label="Enterprise Architecture">
-    <div className="ea-atmosphere"><LoginAtmosphere paused={paused} motionRate={0.65} /></div>
-    <aside className="ea-sidebar">
-      <div className="ea-brand"><span>CORE ANALYTICS</span><h2>Enterprise<br />Architecture</h2></div>
-      <nav aria-label="Menu Enterprise Architecture">
-        <button type="button" onClick={() => navigate('atlas')} aria-current={page === 'atlas' ? 'page' : undefined}>✦ Strategy Atlas</button>
-        {navigationGroups.map(([label, first, end]) => <div className="ea-nav-group" key={label}>
-          <span>{label}</span>
-          {navigation.slice(first, end).map(item => <button type="button" key={item.id} onClick={() => navigate(item.id)} aria-current={item.id === page ? 'page' : undefined}>{item.title}</button>)}
-        </div>)}
-      </nav>
-    </aside>
+  return <section ref={shell} className="ea-shell" data-motion={!paused ? 'on' : 'off'} data-preparing={preparing || undefined} data-intro={intro || undefined} data-returning={returning || undefined} aria-label="Enterprise Architecture" aria-hidden={preparing || undefined}>
+    <div className="ea-atmosphere" aria-hidden="true"><div className="ea-meteors"><i /><i /><i /></div></div>
     <main className="ea-main" ref={scroll}>
-      <header className="ea-toolbar"><span className="ea-kicker">Prototype · Data demo</span><div className="ea-actions lobby-command-tools">
+      <header className="ea-toolbar"><span className="ea-kicker">Enterprise Architecture</span><div className="ea-actions lobby-command-tools">
         <label>Tahun RKAT<select value={year} onChange={e => { setYear(Number(e.target.value)); setPlanEditor(false); setPlan(null); setKpi(null); setActivity(null); setUnitStep(0); }}>
           {Array.from({ length: 5 }, (_, i) => start + i).map(y => <option key={y}>{y}</option>)}</select></label>
         <div className="ea-theme-control lobby-theme-switcher"><ThemeSwitcher compact align="right" label="Tampilan" menuZIndex={12050} /></div>
         <button type="button" className="studio-header-button" aria-pressed={motion && !isStaticTheme} disabled={isStaticTheme} onClick={() => setMotion(!motion)}>Animasi {motion && !isStaticTheme ? 'On' : 'Off'}</button>
         <button type="button" className="studio-header-button" onClick={() => void fullscreen()}>Fullscreen</button>
-        <button type="button" className="studio-header-button" onClick={() => { if (document.fullscreenElement === shell.current) void document.exitFullscreen(); onExit(); }}>↙ Kembali ke Lobby</button>
+        <button type="button" className="studio-header-button" disabled={workspace.pending} onClick={() => { dock.cancel(); if (document.fullscreenElement === document.documentElement || document.fullscreenElement === shell.current) void document.exitFullscreen(); onExit(); }}>↙ Kembali ke Lobby</button>
       </div></header>
-      {!stored && <p role="status">Penyimpanan browser tidak tersedia. Perubahan demo hanya tersimpan selama sesi ini.</p>}
+      {workspace.status === 'loading' ? <p role="status">Memuat workspace PostgreSQL…</p> :
+        workspace.status === 'unavailable' || !workspace.canEdit ? <div className="ea-actions">
+          <p role="alert">Workspace PostgreSQL belum bisa dibuka.</p><button type="button" onClick={workspace.reloadData}>Coba lagi</button>
+        </div> : <>
+      {(workspace.status === 'conflict' || workspace.status === 'failed') && <div className="ea-actions ea-workspace-storage">
+        <p role="status">{workspace.status === 'conflict' ? 'Ada versi yang lebih baru di database. Memuat versi terbaru akan membuang perubahan yang belum tersimpan.' :
+          'Perubahan belum tersimpan. Coba simpan kembali.'}</p>
+        {workspace.status === 'failed' && <button type="button" onClick={workspace.retrySave}>Coba simpan lagi</button>}
+        {(workspace.status === 'conflict' || workspace.status === 'failed') && <button type="button" onClick={workspace.reloadData}>Buang perubahan dan muat versi database</button>}
+      </div>}
       {page === 'atlas' ? <StrategyAtlas year={year} start={start} paused={paused} counts={[plans.length, kpis.length, projects.length, cascade.length]} onNavigate={navigate} /> :
         <div className="ea-workspace" key={page}>
-          <header className="ea-workspace-heading">
+          {page !== 'annual' && page !== 'project-management' && <header className="ea-workspace-heading">
             <div><button className="ea-atlas-link" type="button" onClick={() => navigate('atlas')}>Strategy Atlas</button>
               <h1 tabIndex={-1} ref={workspaceTitle}>{page === 'renstra' ? 'Renstra · Arah lima tahun' : nav?.title}</h1></div>
             <span>{year} · RKAT</span>
-          </header>
+          </header>}
           {page === 'renstra' && <>
             <div className="ea-renstra-period"><div className="ea-period-head"><div><h2>Periode {start}–{start + 4}</h2><p>Pilih tahun untuk melihat sasarannya.</p></div><label>Awal Renstra<input aria-label="Awal Renstra" type="number" min={2000} max={2096} value={start}
-              onChange={e => { const next = e.target.valueAsNumber; if (next >= 2000 && next <= 2096) { setStart(next); setYear(next); setPlanEditor(false); setPlan(null); } }} /></label></div>
+              onChange={e => { const next = e.target.valueAsNumber; if (next >= 2000 && next <= 2096) { setData(old => ({ ...old, renstraStart: next })); setYear(next); setPlanEditor(false); setPlan(null); } }} /></label></div>
               <div className="ea-timeline">{Array.from({ length: 5 }, (_, i) => start + i).map(y =>
                 <button aria-pressed={year === y} key={y} onClick={() => { setYear(y); setPlanEditor(false); setPlan(null); }}>{y}<small>{data.plans.filter(p => p.year === y).length} sasaran</small></button>)}</div></div>
             <section className="ea-panel ea-renstra-objectives">
@@ -321,14 +355,29 @@ export default function EnterpriseArchitecture({ onExit }: { onExit: () => void 
             <TemplateBuilder sections={editorTemplate} published={published && !revision} onChange={saveTemplate} />
 
           </>}
-          {(['annual', 'unit', 'activity', 'budget', 'coa'] as Workspace[]).includes(page) && <section className="ea-panel ea-scope">
+          {(['unit', 'activity', 'budget', 'coa'] as Workspace[]).includes(page) && <section className="ea-panel ea-scope">
             <label>Enterprise / Corporate / Cabang<select value={entity} onChange={e => { setEntity(e.target.value); setActivity(null); setUnitStep(0); }}>
               {organizationUnits.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
             {entity === 'corporate' && <p>Corporate · Divisi dan departemen simulasi · {departments.join(', ')}</p>}
           </section>}
-          {page === 'annual' && <AnnualWizard key={`${year}/${entity}`} year={year} scopeKey={key} scopeName={organizationUnits.find(item => item.id === entity)?.name ?? entity} rows={data.unitRows}
+          {page === 'annual' && <AnnualWizard key={year} year={year} entity={annualDivision} scopeKey={scope(year, annualDivision)} onBack={() => navigate('atlas')} divisions={organizationUnits.filter(item => item.id.startsWith('div-')).map(item => ({ id: item.id, name: item.name.replace('Corporate / ', '') }))} onChangeDivision={division => { setAnnualDivision(division); if (division) setEntity(division); setActivity(null); setUnitStep(0); }} rows={data.unitRows} activities={data.activities} kpis={kpis}
+            saveStatus={workspace.status} savePending={workspace.pending} saveError={workspace.errorCode} retrySave={workspace.retrySave}
             onSave={(rowKey, entries) => setData(old => ({ ...old, unitRows: { ...old.unitRows, [rowKey]: entries } }))}
-            onOpenActivity={() => navigate('activity')} onOpenBudget={() => navigate('budget')} onOpenFinance={() => navigate('finance')} />}
+            onSaveActivity={item => setData(old => {
+              const previous = old.activities.find(activity => activity.id === item.id);
+              const existing = old.projectTasks?.[item.id] ?? [];
+              const previousIds = new Set(previous ? supportProjectTasks(previous).map(task => task.id) : []);
+              const additions = supportProjectTasks(item).filter(task => !previousIds.has(task.id) && !existing.some(row => row.id === task.id));
+              return { ...old, activities: updateById(old.activities, item), projectTasks: { ...old.projectTasks, [item.id]: [...existing, ...additions] }, projectWorkspaces: { ...old.projectWorkspaces, [item.id]: { ...(old.projectWorkspaces?.[item.id] ?? emptyProjectWorkspace), supportImported: true } } };
+            })}
+            onDeleteActivity={id => setData(old => {
+              const projectTasks = { ...old.projectTasks };
+              const projectWorkspaces = { ...old.projectWorkspaces };
+              delete projectTasks[id];
+              delete projectWorkspaces[id];
+              return { ...old, projectTasks, projectWorkspaces, activities: old.activities.filter(item => item.id !== id) };
+            })}
+            />}
           {page === 'unit' && section && <>
             <section className="ea-panel"><h2>Pengisian RKAT · {section.title}</h2><p>Langkah {unitStep + 1} dari {template.length}</p>
               <div className="ea-actions"><button disabled={unitStep === 0} onClick={() => setUnitStep(unitStep - 1)}>Back</button>
@@ -373,18 +422,23 @@ export default function EnterpriseArchitecture({ onExit }: { onExit: () => void 
               {b.coa && <small role="status">Tersimpan · {b.coa}</small>}
             </form>) : <p>Tambahkan anggaran melalui Activity Plan atau Budgeting.</p>}
           </section>}
-          {page === 'project-management' && <section className="ea-panel">
-            <div className="ea-period-head"><h2>Portofolio proyek · {year}</h2>
-              <button type="button" onClick={() => navigate('activity')}>Activity Business Case →</button></div>
-            {projects.length ? <Table heads={['Proyek', 'PIC', 'Anggaran (Rp juta)', 'Aksi']}
-              rows={projects.map(item => [item.name, item.pic, format(item.budget.reduce((total, line) => total + line.amount, 0)),
-                <button type="button" onClick={() => { setProject(item.id); navigate('project'); }}>Lihat P&L</button>])} />
-              : <p>Belum ada proyek untuk tahun ini. Tambahkan aktivitas melalui Activity Business Case.</p>}
-          </section>}
+          {page === 'project-management' && <ProjectManagement key={year} year={year} projects={projects}
+            actor={{ id: userId, name: userName || 'Pengguna' }}
+            canEdit={workspace.canEdit}
+            onDock={dock.run}
+            onAtlas={() => navigate('atlas')}
+            tasksByProject={data.projectTasks} workspaceByProject={data.projectWorkspaces}
+            onWorkspaceChange={(id, update) => setData(old => ({
+              ...old, projectWorkspaces: { ...old.projectWorkspaces, [id]: update(old.projectWorkspaces?.[id] ?? emptyProjectWorkspace) },
+            }))}
+            onTasksChange={(id, tasks) => setData(old => ({ ...old, projectTasks: { ...old.projectTasks, [id]: tasks } }))}
+            onAnnualRkat={() => navigate('annual')}
+            onProjection={id => { setProject(id); navigate('project'); }} />}
           {page === 'project' && <section className="ea-panel"><h2>Proyeksi aktivitas · Rp juta</h2>
+            <button type="button" onClick={() => navigate('project-management')}>← Gantt proyek</button>
             <label>Project<select value={selectedProject?.id ?? ''} onChange={e => setProject(e.target.value)}>
               {!projects.length && <option value="">Belum ada project</option>}{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select></label>{selectedProject && <Pnl projection={projectProjection(selectedProject)} />}
+            </select></label>{selectedProject && <>{selectedProject.revenueTarget == null && selectedProject.price === 0 && <p>Target revenue belum ditentukan; proyeksi revenue saat ini 0, bukan target final.</p>}{selectedProject.revenueTarget != null && <p>Target revenue dibagi rata per bulan selama periode kegiatan sebagai asumsi proyeksi.</p>}<Pnl projection={projectProjection(selectedProject)} /></>}
           </section>}
           {page === 'finance' && <section className="ea-panel"><h2>Proyeksi keuangan · Rp juta</h2>
             <label>Mode<select value={combined ? 'combined' : 'single'} onChange={e => setCombined(e.target.value === 'combined')}><option value="single">Standalone</option><option value="combined">Konsolidasi</option></select></label>
@@ -415,12 +469,13 @@ export default function EnterpriseArchitecture({ onExit }: { onExit: () => void 
             </form>}
           </section>}
         </div>}
+      </>}
     </main>
     <dialog ref={deleteDialog} className="ea-delete-dialog" aria-labelledby="ea-delete-title" aria-describedby="ea-delete-description"
       onCancel={() => setDeleteTarget(null)}>
       {deleteTarget && <>
         <h2 id="ea-delete-title">Hapus {deleteTarget.kind === 'plan' ? 'sasaran Renstra' : 'Corporate KPI'}?</h2>
-        <p id="ea-delete-description">Anda akan menghapus <strong>{deleteTarget.name}</strong> dari data demo.</p>
+        <p id="ea-delete-description">Anda akan menghapus <strong>{deleteTarget.name}</strong> dari workspace EA.</p>
         <div className="ea-delete-actions">
           <button type="button" autoFocus onClick={() => setDeleteTarget(null)}>Batal</button>
           <button type="button" className="ea-delete-confirm" onClick={() => {

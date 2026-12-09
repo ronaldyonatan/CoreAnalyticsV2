@@ -1,0 +1,20 @@
+.supernova-atmosphere{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:radial-gradient(ellipse at 76% 28%,rgba(151,55,131,.30),transparent 38%),radial-gradient(ellipse at 35% 80%,rgba(79,58,139,.35),transparent 44%),linear-gradient(140deg,#0b1024,#251831 55%,#36213d)}
+.supernova-atmosphere i{position:absolute;display:block;pointer-events:none;animation-delay:var(--atmosphere-clock,0ms)}
+.supernova-nebula{inset:-20%;background:radial-gradient(ellipse at 68% 25%,rgba(224,118,183,.26),transparent 30%),radial-gradient(ellipse at 31% 68%,rgba(118,88,207,.38),transparent 34%),radial-gradient(ellipse at 75% 75%,rgba(228,149,125,.17),transparent 26%);animation:supernova-nebula-flow 30s ease-in-out infinite alternate}
+.supernova-dust{inset:-15%;background:radial-gradient(ellipse at 46% 54%,transparent 12%,rgba(224,136,207,.08) 30%,transparent 46%),radial-gradient(ellipse at 55% 55%,transparent 25%,rgba(146,116,225,.10) 40%,transparent 58%);animation:supernova-dust-flow 48s ease-in-out infinite alternate}
+.supernova-stars{inset:-40%;background-image:radial-gradient(circle at 17px 31px,rgba(251,231,255,.78) 0 1px,transparent 1.8px),radial-gradient(circle at 73px 84px,rgba(216,181,255,.58) 0 1px,transparent 1.7px),radial-gradient(circle at 37px 15px,rgba(255,216,173,.60) 0 1px,transparent 1.8px);background-size:163px 137px,233px 191px,307px 241px;animation:supernova-star-turn 190s linear infinite}
+.supernova-pressure{inset:-12%;background:radial-gradient(ellipse at 50% 53%,rgba(245,183,251,.16),rgba(203,102,215,.11) 24%,transparent 55%);animation:supernova-pressure 18s ease-in-out infinite}
+.supernova-wave{left:50%;top:52%;width:min(72vw,950px);aspect-ratio:1;border-radius:50%;border:1px solid rgba(239,185,255,.30);box-shadow:0 0 20px rgba(226,140,240,.14),inset 0 0 20px rgba(190,124,240,.09);transform:translate(-50%,-50%);opacity:0;animation:supernova-wave 18s ease-out infinite}
+.supernova-wave--two{animation-delay:calc(var(--atmosphere-clock,0ms) - 9s)!important;border-color:rgba(255,183,199,.25)}
+.supernova-ejecta{width:clamp(55px,8vw,145px);height:2px;background:linear-gradient(90deg,transparent,rgba(219,147,255,.38) 55%,rgba(255,235,245,.9));border-radius:50%;box-shadow:0 0 9px rgba(217,144,255,.34);opacity:0;animation:supernova-ejecta 15s ease-in-out infinite}
+.supernova-ejecta--one{left:55%;top:39%;--ejecta-rotation:-22deg;--ejecta-x:19vw;--ejecta-y:-9vh}
+.supernova-ejecta--two{left:30%;top:63%;--ejecta-rotation:158deg;--ejecta-x:-16vw;--ejecta-y:9vh;animation-delay:calc(var(--atmosphere-clock,0ms) - 5s)!important}
+.supernova-ejecta--three{left:59%;top:64%;--ejecta-rotation:27deg;--ejecta-x:15vw;--ejecta-y:9vh;animation-delay:calc(var(--atmosphere-clock,0ms) - 10s)!important}
+.supernova-atmosphere[data-paused] i{animation-play-state:paused}
+@keyframes supernova-nebula-flow{from{transform:translate3d(-7%,3%,0) rotate(-3deg) scale(.96)}to{transform:translate3d(7%,-4%,0) rotate(3deg) scale(1.06)}}
+@keyframes supernova-dust-flow{from{transform:scale(.96) rotate(-4deg)}to{transform:scale(1.04) rotate(4deg)}}
+@keyframes supernova-star-turn{to{transform:rotate(360deg)}}
+@keyframes supernova-pressure{0%,100%{opacity:.35;transform:scale(.92)}42%{opacity:.8;transform:scale(1)}75%{opacity:.45;transform:scale(1.08)}}
+@keyframes supernova-wave{0%{transform:translate(-50%,-50%) scale(.22);opacity:0}20%{opacity:.48}78%{opacity:.16}100%{transform:translate(-50%,-50%) scale(1.25);opacity:0}}
+@keyframes supernova-ejecta{0%,15%{opacity:0;transform:translate(0,0) rotate(var(--ejecta-rotation)) scaleX(.4)}30%{opacity:.8}75%{opacity:.4}100%{opacity:0;transform:translate(var(--ejecta-x),var(--ejecta-y)) rotate(var(--ejecta-rotation)) scaleX(1)}}
+@media(prefers-reduced-motion:reduce){.supernova-atmosphere i{animation:none!important}}

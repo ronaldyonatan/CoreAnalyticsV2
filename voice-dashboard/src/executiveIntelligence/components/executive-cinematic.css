@@ -84,3 +84,29 @@
 @keyframes ebi-holo-dematerialize{0%{opacity:1;clip-path:inset(0 0 0 0);filter:none}100%{opacity:0;clip-path:inset(0 0 0 100%);filter:blur(3px) brightness(1.3)}}
 @keyframes ebi-holo-data-glow{from{filter:brightness(1);opacity:.8}to{filter:brightness(1.24) drop-shadow(0 0 5px var(--cyan));opacity:1}}
 @media(prefers-reduced-motion:reduce){.ebi5-page--cinematic .ebi5-cinematic-atmosphere i,.ebi5-page--cinematic .ebi5-cinematic-atmosphere::before,.ebi5-page--cinematic .ebi5-cinematic-atmosphere::after,.ebi5-page--cinematic .ebi5-holo-assembly,.ebi5-page--cinematic .ebi5-scan-incoming,.ebi5-page--cinematic .ebi5-scan-scene--active .ebi5-scan-incoming,.ebi5-page--cinematic .ebi5-scan-scene--active .ebi5-scan-previous,.ebi5-page--cinematic .ebi5-scan-scene--active::after,.ebi5-page--cinematic :is(.ebi5-metric-panel,.ebi5-chart-panel,.ebi5-flow-panel,.ebi5-delta-panel,.ebi5-summary-item,.ebi5-service-bars)::before,.ebi5-page--cinematic .ebi5-slope-line,.ebi5-page--cinematic .ebi5-diverge .fill,.ebi5-page--cinematic .ebi5-profit-flow::before{animation:none}.ebi5-page--cinematic .ebi5-holo-assembly,.ebi5-page--cinematic .ebi5-scan-scene--active .ebi5-scan-previous{display:none}}
+
+/* Adapt the archive presentation to the newer cosmic theme palettes. */
+:is([data-active-theme="solaris"], [data-active-theme="lunar-dawn"], [data-active-theme="saturn-veil"], [data-active-theme="jec-skywave"]) .ebi5-page {
+  --ebi-page-bg: radial-gradient(ellipse at 80% 10%, color-mix(in srgb, var(--core-primary) 20%, transparent), transparent 55%), linear-gradient(145deg, var(--core-bg), var(--core-bg-secondary));
+  --ebi-shell-bg: var(--core-surface-strong);
+  --ebi-surface: var(--core-panel);
+  --ebi-surface-strong: var(--core-surface-strong);
+  --ebi-surface-soft: var(--core-control);
+  --ebi-text: var(--core-text);
+  --ebi-secondary: var(--core-text-secondary);
+  --ebi-muted: var(--core-text-muted);
+  --ebi-border: var(--core-border);
+  --ebi-border-strong: var(--core-border-strong);
+  --ebi-accent: var(--core-primary);
+  --ebi-chart-grid: var(--core-border);
+  --ebi-chart-line: var(--core-primary);
+  --ebi-chart-area: color-mix(in srgb, var(--core-primary) 16%, transparent);
+  --ebi-card-highlight: color-mix(in srgb, var(--core-primary) 18%, var(--core-panel));
+  background: var(--ebi-page-bg) !important;
+  color: var(--core-text) !important;
+}
+
+:is([data-active-theme="solaris"], [data-active-theme="lunar-dawn"], [data-active-theme="saturn-veil"], [data-active-theme="jec-skywave"]) .ebi5-page--cinematic .ebi5-presentation {
+  background: transparent !important;
+  box-shadow: none !important;
+}

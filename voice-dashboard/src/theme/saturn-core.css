@@ -1,0 +1,21 @@
+.saturn-core{filter:none;overflow:visible}
+.saturn-core__halo{position:absolute;inset:1%;border-radius:50%;background:radial-gradient(circle,rgba(255,182,213,.24),rgba(172,102,153,.12) 38%,transparent 69%)}
+.saturn-core .saturn-core__shell{width:40%!important;z-index:2;animation:none!important}
+.saturn-core__planet{position:absolute;inset:0;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 31% 24%,rgba(255,236,245,.85),transparent 30%),repeating-linear-gradient(169deg,rgba(255,211,230,.20) 0 7%,rgba(130,76,104,.18) 10%,transparent 15% 23%),linear-gradient(145deg,#f8d9e8,#cf91ae 49%,#684456);box-shadow:inset -18px -17px 30px rgba(45,23,40,.68),inset 5px 5px 18px rgba(255,243,249,.35),0 0 36px rgba(244,157,198,.25)}
+.saturn-core__rings{position:absolute;inset:-5%;z-index:1;transform:rotate(-19deg) scaleY(.32);border-radius:50%;pointer-events:none}
+.saturn-core__rings--front{z-index:3;clip-path:inset(50% -10% -10% -10%)}
+.saturn-core__meteor{position:absolute;inset:-5%;width:110%;height:110%;z-index:4;pointer-events:none}
+.saturn-core__particles{position:absolute;inset:0;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 0 3px rgba(255,176,216,.5))}
+.saturn-core__particle-layer{transform-origin:250px 250px;animation:saturn-ring-turn 76s linear infinite}
+.saturn-core__particle-layer--1{animation-duration:103s}
+.saturn-core__particle-layer--2{animation-duration:137s}
+.saturn-core__ring-track{position:absolute;inset:2%;border-radius:50%;border:3px dotted rgba(255,201,226,.72);box-shadow:0 0 12px rgba(244,157,198,.35),inset 0 0 8px rgba(242,201,222,.28);animation:saturn-ring-turn 55s linear infinite}
+.saturn-core__ring-track i{position:absolute;left:50%;top:-5px;width:8px;height:8px;border-radius:50%;background:#fff1f7;box-shadow:0 0 15px 5px rgba(255,185,220,.7)}
+.saturn-core__ring-track i:nth-child(2){left:5%;top:25%;width:5px;height:5px;background:#f1d7ed}
+.saturn-core__ring-track i:nth-child(3){left:82%;top:82%;width:5px;height:5px}
+.saturn-core__ring-inner{position:absolute;inset:9%;border-radius:50%;border:1px dotted rgba(244,222,239,.65);box-shadow:0 0 10px rgba(224,169,206,.25)}
+.saturn-core__sweep{position:absolute;inset:4%;border-radius:50%;border:4px solid transparent;border-top-color:rgba(255,223,239,.85);opacity:0;animation:saturn-sweep 42s ease-in-out infinite}
+.saturn-core[data-paused] *{animation-play-state:paused!important}
+@keyframes saturn-ring-turn{to{transform:rotate(360deg)}}
+@keyframes saturn-sweep{0%,68%,100%{opacity:0;transform:rotate(0)}75%{opacity:.8}91%{opacity:.4}96%{opacity:0;transform:rotate(300deg)}}
+@media(prefers-reduced-motion:reduce){.saturn-core *{animation:none!important}}

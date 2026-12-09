@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { KeyboardEvent } from 'react';
 import { StudioManagementContext } from './StudioManagementContext';
@@ -31,12 +31,24 @@ function ComingSoon({ module }: { module: StudioModule }) {
   return <div className="studio-placeholder"><span className="studio-placeholder-icon"><StudioIcon module={module} /></span><span className="studio-placeholder-badge">COMING SOON</span><h1>{module.label}</h1><p>{module.description}. This module is planned for a future Data Studio release.</p></div>;
 }
 
-export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUsers, initialDashboardId, initialDashboardNative = false, tourUserId, authorizedRoutes = [] }: { onExit?: () => void; onManageGroups?: () => void; onManageUsers?: () => void; initialDashboardId?: string; initialDashboardNative?: boolean; tourUserId?: string; authorizedRoutes?: string[] } = {}) {
+export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUsers, initialDashboardId, initialDashboardNative = false, tourUserId, authorizedRoutes = [], transition, inUniverse = false }: { onExit?: () => void; onManageGroups?: () => void; onManageUsers?: () => void; initialDashboardId?: string; initialDashboardNative?: boolean; tourUserId?: string; authorizedRoutes?: string[]; transition?: 'prepare' | 'intro' | 'travel' | 'handoff' | null; inUniverse?: boolean } = {}) {
   const { language } = useSpotlightLanguage();
   const en = language === 'en';
-  const [selected, setSelected] = useState<StudioModuleId>(initialDashboardId ? 'designer' : 'overview');
+  const [selected, setSelected] = useState<StudioModuleId>(() => {
+    if (initialDashboardId) return 'designer';
+    try {
+      const stored = JSON.parse(sessionStorage.getItem('coreanalytics:studio-page') || 'null');
+      const allowed: StudioModuleId[] = ['overview', 'connections', 'datasets', 'pipelines', 'jobs', 'charts', 'designer', 'scheduler'];
+      return stored?.userId === tourUserId && allowed.includes(stored.page) ? stored.page : 'overview';
+    } catch { return 'overview'; }
+  });
   const [openingDashboard, setOpeningDashboard] = useState(initialDashboardId);
-  const [connectionsOpened, setConnectionsOpened] = useState(false);
+  const [connectionsOpened, setConnectionsOpened] = useState(selected === 'connections');
+  useEffect(() => {
+    if (!tourUserId || transition === 'prepare') return;
+    const page = selected === 'explorer' ? 'datasets' : selected;
+    try { sessionStorage.setItem('coreanalytics:studio-page', JSON.stringify({ userId: tourUserId, page })); } catch { /* Storage is optional. */ }
+  }, [selected, tourUserId, transition]);
   const [designerDirty, setDesignerDirty] = useState(false);
   const [datasetDirty, setDatasetDirty] = useState(false);
   const [explorerDataset, setExplorerDataset] = useState('');
@@ -57,10 +69,11 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
     return element;
   });
   useLayoutEffect(() => {
+    if (inUniverse) return;
     const target = fullPage ? document.body : containerRef.current;
     target?.appendChild(portalTarget);
     return () => { portalTarget.remove(); };
-  }, [fullPage, portalTarget]);
+  }, [fullPage, inUniverse, portalTarget]);
   useLayoutEffect(() => {
     if (selected === 'overview') {
       animationRef.current?.cancel();
@@ -143,7 +156,7 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
     if (event.shiftKey && (document.activeElement === first || !dialogRef.current?.contains(document.activeElement))) { event.preventDefault(); last.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   };
-  const workspace = <section className={`studio-workspace${fullPage ? ' is-full-page' : ''}`} aria-label="Data Studio workspace">
+  const workspace = <section className={`studio-workspace studio-universe-workspace${fullPage ? ' is-full-page' : ''}`} data-studio-transition={transition || undefined} aria-label="Data Studio workspace" aria-hidden={transition === 'prepare' || undefined}>
     <header className="studio-workspace-header" inert={selected !== 'overview' || undefined}>
       <LanguageSwitcher/>
       <VoiceCommandToggle/>
@@ -154,7 +167,8 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
     </header>
     {tourUserId && <PostLoginSpotlightTour mode="studio" enabled={selected === 'overview'} userId={tourUserId} authorizedRoutes={authorizedRoutes} replaySignal={tourReplaySignal} />}
     <main className="studio-content" aria-label="Data Studio command center" data-paused={selected !== 'overview' || undefined} inert={selected !== 'overview' || undefined}>
-      <ComponentStyles name="login-gateway" /><LoginAtmosphere paused={selected !== 'overview'} motionRate={0.75} /><DataStudioOverview onSelect={selectModule} paused={selected !== 'overview'} />
+      {!inUniverse && <><ComponentStyles name="login-gateway" /><LoginAtmosphere paused={selected !== 'overview'} motionRate={0.75} auroraLightweight /></>}
+      <DataStudioOverview onSelect={selectModule} paused={selected !== 'overview'} />
     </main>
     <div className="studio-window-overlay" hidden={selected === 'overview'}>
       <div className="studio-window" data-aurora-deck="v5" role="dialog" aria-modal="true" aria-labelledby="studio-window-title" ref={dialogRef} onKeyDown={handleDialogKeyDown}>
@@ -177,5 +191,7 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
     if ((datasetDirty || designerDirty) && !window.confirm('Perubahan belum disimpan. Buka pengelolaan dan buang perubahan?')) return;
     action();
   };
-  return <StudioManagementContext.Provider value={{ onGroups: onManageGroups ? leaveForManagement(onManageGroups) : undefined, onUsers: onManageUsers ? leaveForManagement(onManageUsers) : undefined }}><div className="studio-portal-host" ref={containerRef} />{createPortal(workspace, portalTarget)}</StudioManagementContext.Provider>;
+  return <StudioManagementContext.Provider value={{ onGroups: onManageGroups ? leaveForManagement(onManageGroups) : undefined, onUsers: onManageUsers ? leaveForManagement(onManageUsers) : undefined }}>
+    {inUniverse ? workspace : <><div className="studio-portal-host" ref={containerRef} />{createPortal(workspace, portalTarget)}</>}
+  </StudioManagementContext.Provider>;
 }

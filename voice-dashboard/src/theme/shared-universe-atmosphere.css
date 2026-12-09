@@ -1,0 +1,60 @@
+/* Keep the moving sky and the active workspace in one opaque scene. */
+.core-universe-scene {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--core-bg, #050b16);
+}
+.core-shared-universe-atmosphere,
+.core-shared-sky-layer,
+.core-workspace-starfield {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.core-shared-universe-atmosphere { overflow: hidden; }
+.core-workspace-starfield { width: 100%; height: 100%; z-index: 1; }
+.core-shared-universe-atmosphere :is(.venus-atmosphere-stardust, .solar-ember-stars, .supernova-stars, .saturn-atmosphere__stars) { display: none; }
+html[data-theme] .core-universe-scene :is(.lobby-command-workspace, .studio-universe-workspace, .ea-shell) { background: transparent; }
+.core-universe-scene .ea-atmosphere::after { display: none; }
+html:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="jec-skywave"], [data-theme="saturn-veil"]) .core-universe-scene .ea-stars { background-image: none; }
+html:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="jec-skywave"], [data-theme="saturn-veil"]) .core-universe-scene .ea-stars i:last-child { display: none; }
+
+/* Keep the drift of the large colored layers inside a bounded viewport. */
+.core-shared-sky-layer :is(.supernova-nebula, .supernova-dust, .saturn-atmosphere__haze) {
+  inset: -8%;
+  filter: none;
+  mask-image: none;
+  animation: core-workspace-sky-drift 65s ease-in-out infinite alternate;
+}
+html:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="jec-skywave"], [data-theme="saturn-veil"]) .core-universe-scene :is(.studio-command-card, .studio-header-button) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+@keyframes core-workspace-sky-drift {
+  from { transform: translate3d(-1%, -.5%, 0); }
+  to { transform: translate3d(1%, .5%, 0); }
+}
+.core-shared-universe-atmosphere[data-paused] *,
+.core-shared-universe-atmosphere[data-paused] *::before,
+.core-shared-universe-atmosphere[data-paused] *::after { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) {
+  .core-shared-sky-layer :is(.supernova-nebula, .supernova-dust, .saturn-atmosphere__haze) { animation: none; }
+}
+
+/* The document is the fullscreen element, so the same scene stays visible. */
+html:fullscreen:has(.ea-shell) .core-shared-sky-layer :is(.venus-atmosphere-clouds, .solar-ember-haze, .supernova-dust) { display: none; }
+html:fullscreen:has(.ea-shell) .core-shared-sky-layer .supernova-wave { width: min(55vw, 650px); box-shadow: none; }
+html:fullscreen .core-universe-scene .ea-shell :is(.ea-ring, .ea-ring i, .login-solaris-core-rayfield, .login-solaris-core-limb, .login-solaris-core-limb::before, .login-solaris-core-limb::after, .login-solaris-core-granulation, .login-solaris-core-surface::after) { animation: none; }
+html:fullscreen .ea-shell[data-intro] :is(.ea-intro > *, .ea-atlas-footer > *) { animation: none; clip-path: none; filter: none; opacity: 1; }
+html:fullscreen .ea-shell[data-intro] :is(.ea-intro, .ea-atlas-footer)::before,
+html:fullscreen .ea-shell[data-intro] :is(.ea-intro, .ea-atlas-footer)::after { display: none; }
+
+/* Freeze the scene behind either EA input folder. */
+.ea-shell:has(.ea-qa-dialog[open]) :not(.ea-qa-dialog, .ea-qa-dialog *),
+.ea-shell:has(.ea-qa-dialog[open]) :not(.ea-qa-dialog, .ea-qa-dialog *)::before,
+.ea-shell:has(.ea-qa-dialog[open]) :not(.ea-qa-dialog, .ea-qa-dialog *)::after { animation-play-state: paused !important; }
+.core-universe-scene :is(.ea-rkat-dialog, .ea-qa-dialog)[open] .ea-rkat-dialog-scroll { animation: none; }
+.core-universe-scene :is(.ea-rkat-dialog, .ea-qa-dialog)[open]::backdrop { backdrop-filter: none; }

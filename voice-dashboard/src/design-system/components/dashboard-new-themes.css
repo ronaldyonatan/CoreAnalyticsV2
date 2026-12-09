@@ -1,0 +1,78 @@
+/* Dashboard application surfaces use the active theme's dark palette. */
+:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="saturn-veil"], [data-theme="jec-skywave"]) :is(.company-theme-root, .company-panel, .company-pnl-card, .company-panel-frame, .company-view-shell) {
+  --company-panel-bg: linear-gradient(145deg, var(--core-surface-strong), var(--core-panel));
+  --company-panel-soft: var(--core-surface-strong);
+  --company-table-head: var(--core-bg-secondary);
+  --chart-panel-bg: var(--core-panel);
+  --chart-panel-soft: var(--core-surface-strong);
+  --chart-table-head: var(--core-bg-secondary);
+}
+
+:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="saturn-veil"], [data-theme="jec-skywave"]) :is(.company-performance-shell, .company-control-bar, .company-node-header, .company-panel-frame, .company-panel, .company-pnl-card, .daily-themed-card) {
+  background: linear-gradient(145deg, var(--core-surface-strong), var(--core-panel)) !important;
+  border-color: var(--core-border) !important;
+  color: var(--core-text);
+}
+
+:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="saturn-veil"], [data-theme="jec-skywave"]) :is(.company-control-surface, .company-tabs, .company-select, .company-control-pill, .company-icon-button) {
+  background: var(--core-control) !important;
+  border-color: var(--core-border) !important;
+  color: var(--core-text) !important;
+}
+
+:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="saturn-veil"], [data-theme="jec-skywave"]) .company-tab-active {
+  background: color-mix(in srgb, var(--core-primary) 28%, var(--core-control)) !important;
+  color: var(--core-text) !important;
+}
+
+/* Keep the Daily Tracking preview legible within each theme. */
+:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="saturn-veil"], [data-theme="jec-skywave"]) .daily-tracking-root :is(.daily-comingsoon-global-ribbon, .daily-comingsoon-ribbon) {
+  background: linear-gradient(100deg, var(--core-surface-strong), color-mix(in srgb, var(--core-primary) 16%, var(--core-surface-strong)), var(--core-surface-strong)) !important;
+  border-color: var(--core-border-strong) !important;
+  box-shadow: 0 4px 20px color-mix(in srgb, var(--core-bg) 55%, transparent) !important;
+}
+
+:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="saturn-veil"], [data-theme="jec-skywave"]) .daily-tracking-root .daily-comingsoon-global-tint {
+  background: color-mix(in srgb, var(--core-bg) 25%, transparent) !important;
+}
+
+:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="saturn-veil"], [data-theme="jec-skywave"]) .daily-tracking-root :is(.daily-comingsoon-global-title, .daily-comingsoon-global-divider, .daily-comingsoon-title) {
+  color: var(--core-primary-strong) !important;
+}
+
+:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="saturn-veil"], [data-theme="jec-skywave"]) .daily-tracking-root :is(.daily-comingsoon-global-subtitle, .daily-comingsoon-global-footnote, .daily-comingsoon-subtitle, .daily-comingsoon-footnote) {
+  color: var(--core-text-secondary) !important;
+}
+
+:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="saturn-veil"], [data-theme="jec-skywave"]) .daily-tracking-root :is(.daily-page-header, .daily-themed-inset, .daily-themed-input, select, input) {
+  background: var(--core-control) !important;
+  border-color: var(--core-border) !important;
+  color: var(--core-text) !important;
+}
+
+:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="saturn-veil"], [data-theme="jec-skywave"]) .daily-tracking-root .daily-page-title {
+  background-image: none !important;
+  color: var(--core-primary-strong) !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+
+:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="saturn-veil"], [data-theme="jec-skywave"]) :is(.daily-tracking-root, .company-theme-root) :is(.ds-clinic-daily-control, .ds-clinic-company-control, .ds-clinic-daily-popover, .ds-clinic-company-popover, .ds-clinic-daily-input, .ds-clinic-company-input, .company-compare-toggle) {
+  background: var(--core-control) !important;
+  border-color: var(--core-border-strong) !important;
+  color: var(--core-text) !important;
+  box-shadow: none !important;
+}
+
+:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="saturn-veil"], [data-theme="jec-skywave"]) :is(.daily-tracking-root, .company-theme-root) :is(.ds-clinic-daily-glyph, .ds-clinic-company-glyph) {
+  color: var(--core-primary) !important;
+}
+
+:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="saturn-veil"], [data-theme="jec-skywave"]) :is(.daily-tracking-root, .company-theme-root) :is(.ds-clinic-daily-option, .ds-clinic-company-option, .ds-clinic-daily-reset, .ds-clinic-company-reset) {
+  color: var(--core-text) !important;
+  background: transparent !important;
+}
+
+:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="saturn-veil"], [data-theme="jec-skywave"]) :is(.daily-tracking-root, .company-theme-root) :is(.ds-clinic-daily-option:hover, .ds-clinic-company-option:hover, .ds-clinic-daily-option--selected, .ds-clinic-company-option--selected, .company-compare-toggle--active) {
+  background: color-mix(in srgb, var(--core-primary) 24%, var(--core-control)) !important;
+  color: var(--core-primary-strong) !important;
+}

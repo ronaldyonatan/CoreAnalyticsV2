@@ -380,6 +380,12 @@ export const COMPANY_PERFORMANCE_VOICE_COMMANDS: VoiceCommandDefinition[] = [
 
 export const DAILY_TRACKING_VOICE_COMMANDS: VoiceCommandDefinition[] = [
   {
+    id: 'daily_select_month', scope: 'daily_tracking', section: 'Daily Tracking', label: 'Pilih bulan',
+    description: 'Mengubah periode Daily Tracking. Tahun dapat disebutkan setelah bulan.',
+    aliases: ['pilih bulan', 'ganti bulan', 'ubah bulan', 'tampilkan bulan', 'select month', 'set month'],
+    examples: ['Pilih bulan November', 'Pilih bulan Januari 2027'],
+  },
+  {
     id: 'daily_all_healthcare', scope: 'daily_tracking', section: 'Healthcare', label: 'Semua Healthcare / Cabang / Unit Bisnis / Site',
     description: 'Mengosongkan pilihan healthcare/cabang/unit bisnis/site pada Daily Tracking.', routeKey: 'daily_tracking',
     aliases: [

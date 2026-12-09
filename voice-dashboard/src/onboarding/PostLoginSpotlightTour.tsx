@@ -8,7 +8,7 @@ import useSpotlightLanguage, {
 } from './spotlightLanguage';
 
 export type PostLoginTourStepId =
-  | 'welcome' | 'dashboards' | 'studio' | 'account' | 'users' | 'groups'
+  | 'welcome' | 'dashboards' | 'studio' | 'architecture' | 'account' | 'users' | 'groups'
   | 'voice-command' | 'theme' | 'guide' | 'studio-connections' | 'studio-datasets'
   | 'studio-pipelines' | 'studio-charts' | 'studio-designer' | 'studio-scheduler' | 'studio-welcome' | 'studio-finish' | 'finish';
 
@@ -27,6 +27,7 @@ const POST_COPY: Record<SpotlightLanguage, Record<PostLoginTourStepId, {title:st
     welcome: {title:'Selamat datang di Lobby',description:'Lobby adalah titik awal untuk membuka dashboard, mengelola akun, dan mengakses fasilitas yang tersedia untuk Anda.'},
     dashboards: {title:'Dashboards',description:'Buka daftar dashboard aplikasi dan dashboard yang tersedia untuk akun Anda. Pilih dashboard untuk melihatnya.',tip:'Dashboard hasil Designer dapat diedit melalui Data Studio sesuai izin akses Anda.'},
     studio: {title:'Data Studio',description:'Masuk ke Data Studio untuk menghubungkan sumber data, mengolah data, dan membuat visualisasi serta dashboard.'},
+    architecture: {title:'Enterprise Architecture',description:'Jelajahi Strategy Atlas, sasaran Renstra, Corporate KPI, Annual RKAT, dan Project Management dalam satu ruang kerja.'},
     account: {title:'Akun Saya',description:'Kelola password dan identitas suara Anda di sini.'},
     users: {title:'Pengguna',description:'Kelola akun pengguna sesuai izin administrasi yang diberikan kepada Anda.'},
     groups: {title:'Grup & akses',description:'Kelola grup dan akses aplikasi sesuai izin administrasi Anda.'},
@@ -47,6 +48,7 @@ const POST_COPY: Record<SpotlightLanguage, Record<PostLoginTourStepId, {title:st
     welcome: {title:'Welcome to the Lobby',description:'The Lobby is your starting point for dashboards, your account, and the features available to you.'},
     dashboards: {title:'Dashboards',description:'Open the list of application dashboards and dashboards available to your account. Select one to view it.',tip:'Designer dashboards can be edited in Data Studio according to your access.'},
     studio: {title:'Data Studio',description:'Enter Data Studio to connect sources, process data, and create visualizations and dashboards.'},
+    architecture: {title:'Enterprise Architecture',description:'Explore Strategy Atlas, strategic plans, Corporate KPIs, Annual RKAT, and Project Management in one workspace.'},
     account: {title:'My Account',description:'Manage your password and voice identity here.'},
     users: {title:'Users',description:'Manage user accounts according to your administrative permissions.'},
     groups: {title:'Groups & access',description:'Manage groups and application access according to your administrative permissions.'},
@@ -80,6 +82,7 @@ interface PostLoginSpotlightTourProps {
   mode?: 'lobby' | 'studio';
   userId: string;
   authorizedRoutes: string[];
+  canArchitecture?: boolean;
   replaySignal?: number;
   onPrepareStep?: (stepId: PostLoginTourStepId, routeKey?: string) => void;
 }
@@ -115,6 +118,7 @@ export default function PostLoginSpotlightTour({
   mode = 'lobby',
   userId,
   authorizedRoutes,
+  canArchitecture = false,
   replaySignal = 0,
   onPrepareStep,
 }: PostLoginSpotlightTourProps) {
@@ -143,13 +147,14 @@ export default function PostLoginSpotlightTour({
     }
     const result = [make('welcome'), make('dashboards', '[data-tour="lobby-dashboards"]')];
     if (routeSet.has('data_studio')) result.push(make('studio', '[data-tour="lobby-studio"]'));
+    if (canArchitecture) result.push(make('architecture', '[data-tour="lobby-enterprise-architecture"]'));
     result.push(make('account', '[data-tour="lobby-account"]'));
     if (routeSet.has('user_management')) result.push(make('users', '[data-tour="lobby-users"]'));
     if (routeSet.has('group_management')) result.push(make('groups', '[data-tour="lobby-groups"]'));
     result.push(make('voice-command', '[data-tour="lobby-voice"]'), make('theme', '[data-tour="lobby-theme"]'), make('guide', '[data-tour="lobby-guide"]'));
     result.push(make('finish'));
     return result;
-  }, [language, mode, routeSet]);
+  }, [language, mode, routeSet, canArchitecture]);
 
   const safeStepIndex = Math.min(stepIndex, Math.max(steps.length - 1, 0));
   const step = steps[safeStepIndex];

@@ -1,0 +1,53 @@
+.venus-atmosphere {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 54% 65% at 86% 8%, rgba(178, 226, 237, .34), transparent 100%),
+    radial-gradient(ellipse 70% 54% at 48% 84%, rgba(39, 128, 157, .32), transparent 100%),
+    linear-gradient(147deg, #102b45 0%, #285776 55%, #638e9d 100%);
+}
+.venus-atmosphere i {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+}
+.venus-atmosphere-nebula,
+.venus-atmosphere-clouds {
+  inset: -8%;
+}
+.venus-atmosphere-nebula {
+  background:
+    radial-gradient(ellipse 43% 29% at 76% 29%, rgba(154, 221, 235, .24), rgba(116, 187, 211, .11) 50%, transparent 100%),
+    radial-gradient(ellipse 48% 29% at 36% 75%, rgba(83, 150, 208, .28), transparent 100%),
+    radial-gradient(ellipse 42% 30% at 83% 88%, rgba(255, 210, 153, .14), transparent 100%);
+  animation: venus-nebula-drift 54s ease-in-out var(--atmosphere-clock, 0ms) infinite alternate;
+}
+.venus-atmosphere-clouds {
+  background:
+    radial-gradient(ellipse 38% 18% at 41% 36%, rgba(140, 193, 228, .17), transparent 100%),
+    radial-gradient(ellipse 38% 29% at 70% 62%, rgba(111, 211, 216, .22), transparent 100%),
+    radial-gradient(ellipse 28% 36% at 23% 59%, rgba(22, 64, 99, .22), transparent 100%);
+  animation: venus-nebula-drift 45s ease-in-out var(--atmosphere-clock, 0ms) infinite alternate-reverse;
+}
+.venus-atmosphere-stardust {
+  inset: -45%;
+  background-image:
+    radial-gradient(circle at 19px 38px, rgba(224, 248, 255, .80) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 75px 84px, rgba(166, 222, 245, .60) 0 1px, transparent 1.8px),
+    radial-gradient(circle at 38px 17px, rgba(255, 232, 185, .72) 0 1.2px, transparent 2px);
+  background-size: 167px 131px, 229px 173px, 313px 241px;
+  animation: venus-star-orbit 160s linear var(--atmosphere-clock, 0ms) infinite;
+}
+.venus-atmosphere[data-paused] i { animation-play-state: paused; }
+
+@keyframes venus-nebula-drift {
+  from { transform: translate3d(-2.5%, -1.4%, 0) rotate(-.9deg); }
+  to { transform: translate3d(3.5%, 1.9%, 0) rotate(1.3deg); }
+}
+@keyframes venus-star-orbit { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .venus-atmosphere i { animation: none; }
+}

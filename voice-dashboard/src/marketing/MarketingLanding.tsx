@@ -3,21 +3,11 @@ import coreAnalyticsLogo from '../../img/logowithname.png';
 import { CosmicLandingBackground, CosmicLandingOrb } from './MarketingCosmicVisuals';
 import '../theme/themes/cosmic-black.css';
 import MarketingThemeShowcase from './MarketingThemeShowcase';
+import { MarketingArchitecturePreview } from './MarketingArchitecturePreview';
+import { SECTIONS, sectionFromHash } from './marketingSections';
+import type { SectionId } from './marketingSections';
 import './marketing-landing.css';
 
-type SectionId = 'home' | 'platform' | 'capabilities' | 'studio' | 'analytics' | 'themes' | 'intelligence' | 'security' | 'future' | 'contact';
-const SECTIONS: Array<{ id: SectionId; label: string }> = [
-  { id: 'home', label: 'Discover' },
-  { id: 'platform', label: 'Platform' },
-  { id: 'capabilities', label: 'Capabilities' },
-  { id: 'studio', label: 'Data Studio' },
-  { id: 'analytics', label: 'Analytics' },
-  { id: 'themes', label: 'Themes' },
-  { id: 'intelligence', label: 'Voice' },
-  { id: 'security', label: 'Governance' },
-  { id: 'future', label: 'Roadmap' },
-  { id: 'contact', label: 'Get Started' },
-];
 const SOURCE_FLOW = [
   { title: 'Sources', body: 'SQL Server · PostgreSQL · Online sources', step: '01' },
   { title: 'Processing', body: 'ETL · Pipelines · Scheduler', step: '02' },
@@ -26,12 +16,12 @@ const SOURCE_FLOW = [
 ];
 
 const CAPABILITIES = [
-  { icon: '◇', title: 'Data Connections', body: 'Manage SQL Server, PostgreSQL, and supported source connections through a unified workspace.', status: 'Available / evolving' },
-  { icon: '▦', title: 'Dataset Manager', body: 'Work with direct and stored datasets, metadata, exploration, and parquet-backed analytics.', status: 'Available / evolving' },
-  { icon: '⌘', title: 'ETL & Pipelines', body: 'Orchestrate Spark processing, transformation, execution history, and data lineage.', status: 'Available / evolving' },
-  { icon: '◷', title: 'Scheduler', body: 'Configure automated processing and inspect schedules, run history, and next-run information.', status: 'Available / evolving' },
-  { icon: '▥', title: 'Chart Library', body: 'Create and manage visualizations from datasets inside Data Studio.', status: 'Available / evolving' },
-  { icon: '◎', title: 'Ownership & Sharing', body: 'Owner-controlled access with Viewer/Editor roles; enforcement is being hardened across all endpoints.', status: 'DEV / hardening' },
+  { icon: '◇', title: 'Data Connections', body: 'Manage SQL Server, PostgreSQL, and supported source connections in Data Studio.' },
+  { icon: '▦', title: 'Dataset Manager', body: 'Explore direct and stored datasets, review their metadata, and work with Parquet-backed data.' },
+  { icon: '⌘', title: 'ETL & Pipelines', body: 'Build and run data transformations and review execution history.' },
+  { icon: '◷', title: 'Scheduler', body: 'Set refresh schedules and check past runs and upcoming executions.' },
+  { icon: '▥', title: 'Dashboard Designer', body: 'Combine reusable charts into dashboards, then preview and publish them.' },
+  { icon: '◎', title: 'Ownership & Sharing', body: 'Manage asset access with ownership and Viewer or Editor grants.' },
 ];
 
 function SectionHeading({ eyebrow, title, accent, description }: { eyebrow: string; title: string; accent: string; description: string }) {
@@ -61,6 +51,16 @@ export default function MarketingLanding({ onLogin }: { onLogin: () => void }) {
     activeSectionRef.current = id;
     setMobileMenu(false);
   }, []);
+
+  useEffect(() => {
+    const followHash = () => {
+      const section = sectionFromHash(window.location.hash);
+      if (section) jumpTo(section);
+    };
+    followHash();
+    window.addEventListener('hashchange', followHash);
+    return () => window.removeEventListener('hashchange', followHash);
+  }, [jumpTo]);
 
   const jumpRelative = useCallback((delta: number) => {
     const current = Math.max(0, SECTIONS.findIndex(section => section.id === activeSectionRef.current));
@@ -134,9 +134,9 @@ export default function MarketingLanding({ onLogin }: { onLogin: () => void }) {
           <img src={coreAnalyticsLogo} alt="CoreAnalytics" />
         </button>
         <nav className={`ca-landing-nav ${mobileMenu ? 'ca-landing-nav--open' : ''}`} aria-label="Landing navigation">
-          {(['platform', 'studio', 'analytics', 'themes', 'intelligence', 'security', 'future'] as SectionId[]).map(id => (
-            <button type="button" key={id} onClick={() => jumpTo(id)} className={activeSection === id ? 'is-active' : ''}>
-              {SECTIONS.find(section => section.id === id)?.label}
+          {SECTIONS.filter(section => 'inNav' in section).map(({ id, label }) => (
+            <button type="button" key={id} onClick={() => jumpTo(id)} className={activeSection === id ? 'is-active' : ''} aria-current={activeSection === id ? 'location' : undefined}>
+              {label}
             </button>
           ))}
         </nav>
@@ -153,15 +153,15 @@ export default function MarketingLanding({ onLogin }: { onLogin: () => void }) {
             <div className="ca-landing-hero-copy">
               <div className="ca-landing-eyebrow"><span className="ca-landing-live-dot" /> WELCOME TO THE INTELLIGENCE ERA</div>
               <h1><span>Beyond data.</span><em>Beyond limits.</em></h1>
-              <p>One intelligent universe to connect your data, orchestrate pipelines, explore insights, and turn complexity into decisive action.</p>
+              <p>Connect your data, brief leadership, and turn strategic priorities into annual plans and projects in one workspace.</p>
               <div className="ca-landing-cta-row">
                 <button className="ca-landing-btn ca-landing-btn--primary" type="button" onClick={() => jumpTo('platform')}>Explore the platform <span aria-hidden="true">↗</span></button>
                 <button className="ca-landing-btn ca-landing-btn--secondary" type="button" onClick={togglePresentation}>{presenting ? 'Exit Presentation' : 'Start Presentation'}</button>
               </div>
               <div className="ca-landing-hero-metrics">
-                <div><strong>01</strong><span>Unified workspace<br />End to end</span></div>
-                <div><strong>Data</strong><span>Processing<br />to intelligence</span></div>
-                <div><strong>Voice</strong><span>Conversational<br />experience</span></div>
+                <div><strong>Data Studio</strong><span>Sources to dashboards</span></div>
+                <div><strong>CoRa</strong><span>Voice and executive briefings</span></div>
+                <div><strong>Strategy Atlas</strong><span>Annual plans to project delivery</span></div>
               </div>
             </div>
             <div className="ca-landing-hero-art">
@@ -176,13 +176,12 @@ export default function MarketingLanding({ onLogin }: { onLogin: () => void }) {
 
         <section className="ca-landing-section" id="ca-platform">
           <div className="ca-landing-container">
-            <SectionHeading eyebrow="THE COREANALYTICS UNIVERSE" title="Every capability." accent="One connected platform." description="Reduce fragmentation across acquisition, transformation, analytics, visualization, and executive decision-making. One place to work with information." />
+            <SectionHeading eyebrow="THE COREANALYTICS UNIVERSE" title="One platform for" accent="data, insight, and execution." description="Prepare operational data, communicate what it means, and track how annual priorities turn into work." />
             <div className="ca-landing-three-cols">
-              <article className="ca-landing-card"><span className="ca-landing-step">01 / CONNECT</span><h3>Connect the data</h3><p>Bring operational sources into a managed analytical workspace.</p><span className="ca-landing-card-symbol">⌁</span></article>
-              <article className="ca-landing-card"><span className="ca-landing-step">02 / TRANSFORM</span><h3>Build intelligence</h3><p>Run pipelines, schedule refreshes, and publish datasets for reuse.</p><span className="ca-landing-card-symbol">◇</span></article>
-              <article className="ca-landing-card"><span className="ca-landing-step">03 / VISUALIZE</span><h3>See the insight</h3><p>Turn complex data into charts, dashboards, and executive narratives.</p><span className="ca-landing-card-symbol">▥</span></article>
+              <article className="ca-landing-card"><h3>Data Studio</h3><p>Connect sources, run pipelines, and publish reusable datasets and dashboards.</p><button className="ca-landing-section-link" type="button" onClick={() => jumpTo('studio')}>Explore Data Studio <span aria-hidden="true">↗</span></button></article>
+              <article className="ca-landing-card"><h3>Analytics &amp; CoRa</h3><p>Track operational and financial performance, then present the findings in an executive briefing.</p><button className="ca-landing-section-link" type="button" onClick={() => jumpTo('analytics')}>Explore analytics <span aria-hidden="true">↗</span></button></article>
+              <article className="ca-landing-card ca-landing-platform-ea"><h3>Enterprise Architecture</h3><p>Connect Renstra and Corporate KPI to Annual RKAT and manage the projects that follow.</p><button className="ca-landing-section-link" type="button" onClick={() => jumpTo('architecture')}>Explore Strategy Atlas <span aria-hidden="true">↗</span></button></article>
             </div>
-            <div className="ca-landing-platform-banner"><strong>One Data Universe.</strong> <span>From first connection to every decision.</span></div>
           </div>
         </section>
 
@@ -192,7 +191,7 @@ export default function MarketingLanding({ onLogin }: { onLogin: () => void }) {
             <div className="ca-landing-capability-grid">
               {CAPABILITIES.map(capability => (
                 <article className="ca-landing-card ca-landing-capability" key={capability.title}>
-                  <div className="ca-landing-capability-top"><span className="ca-landing-capability-icon">{capability.icon}</span><span className="ca-landing-status">{capability.status}</span></div>
+                  <div className="ca-landing-capability-top"><span className="ca-landing-capability-icon" aria-hidden="true">{capability.icon}</span></div>
                   <h3>{capability.title}</h3><p>{capability.body}</p>
                 </article>
               ))}
@@ -249,9 +248,21 @@ export default function MarketingLanding({ onLogin }: { onLogin: () => void }) {
               <div className="ca-landing-list">
                 <div><span>↗</span><div><strong>Company Performance</strong><p>Financial and executive performance insights.</p></div></div>
                 <div><span>↗</span><div><strong>Daily Tracking</strong><p>Operational monitoring across business activity.</p></div></div>
-                <div><span>↗</span><div><strong>Chart Library</strong><p>Reusable visualizations from managed data.</p></div></div>
+                <div><span>↗</span><div><strong>Revenue Composition</strong><p>Compare the revenue mix by guarantor across three reporting periods.</p></div></div>
               </div>
             </div>
+          </div>
+        </section>
+
+        <section className="ca-landing-section ca-landing-architecture-section" id="ca-architecture">
+          <div className="ca-landing-container">
+            <SectionHeading
+              eyebrow="ENTERPRISE ARCHITECTURE"
+              title="From strategic priorities"
+              accent="to projects you can track."
+              description="Strategy Atlas brings objectives, KPIs, annual work plans, and project delivery into the same planning workspace."
+            />
+            <MarketingArchitecturePreview />
           </div>
         </section>
 
@@ -297,7 +308,7 @@ export default function MarketingLanding({ onLogin }: { onLogin: () => void }) {
           <div className="ca-landing-container">
             <SectionHeading eyebrow="THE JOURNEY AHEAD" title="Built today." accent="Designed for what's next." description="CoreAnalytics is evolving toward a complete analytics SaaS, with a clear distinction between working product capabilities and future development." />
             <div className="ca-landing-roadmap">
-              <div><span className="ca-landing-roadmap-label">NOW</span><h3>Unified Analytics</h3><p>Existing dashboards, Data Studio, pipelines, scheduling, chart exploration, and voice experience.</p></div>
+              <div><span className="ca-landing-roadmap-label">CORE WORKSPACES</span><h3>Analytics &amp; Planning</h3><p>Data Studio, dashboards, executive briefings, and the Enterprise Architecture planning workspace. Access is managed by account.</p></div>
               <div><span className="ca-landing-roadmap-label">HARDENING</span><h3>Access Enforcement</h3><p>Complete Viewer, Editor, Owner enforcement throughout API, data, and execution paths.</p></div>
               <div><span className="ca-landing-roadmap-label">PLANNED</span><h3>Platform Independence</h3><p>Native CoreAnalytics APIs, reduced legacy gateway dependency, metadata modernization, and backup / recovery.</p></div>
               <div><span className="ca-landing-roadmap-label">FUTURE</span><h3>Full SaaS Experience</h3><p>Tenant onboarding, subscriptions, and customer self-service when those components are built.</p></div>

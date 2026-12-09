@@ -1,5 +1,9 @@
 /* aurora: theme values only. Component structure belongs to design-system. */
-[data-theme="aurora"] {
+[data-theme="aurora"],
+[data-theme="solaris"][data-theme="solaris"],
+[data-theme="lunar-dawn"][data-theme="lunar-dawn"],
+[data-theme="jec-skywave"][data-theme="jec-skywave"],
+[data-theme="saturn-veil"][data-theme="saturn-veil"] {
   --core-bg: #102f3d;
   --core-bg-secondary: #153946;
   --core-surface: rgba(10, 39, 52, .36);

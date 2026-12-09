@@ -1,0 +1,19 @@
+.login-solaris-core.solar-ember-core { filter: none; }
+.solar-ember-core__radiance, .solar-ember-core__plasma { position: absolute; inset: 0; pointer-events: none; }
+.solar-ember-core__radiance {
+  background:
+    radial-gradient(ellipse 53% 48% at 44% 43%, rgba(255, 213, 135, .46), rgba(246, 142, 70, .28) 49%, rgba(233, 100, 60, .09) 76%, transparent 100%),
+    radial-gradient(ellipse 41% 40% at 57% 58%, rgba(239, 109, 63, .23), transparent 100%);
+}
+.solar-ember-core .login-solaris-core-shell { width: 51%; animation: none; }
+.solar-ember-core__disk {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse at 36% 30%, #ffdfa5, rgba(250, 173, 102, .54) 28%, transparent 66%),
+    radial-gradient(ellipse at 63% 80%, rgba(117, 41, 37, .72), transparent 57%),
+    radial-gradient(circle at 48% 42%, #f7a65f 4%, #de7e4e 55%, #9c4a40 82%, #572a38);
+  box-shadow: inset 1px 2px 5px rgba(255, 219, 163, .47), inset -10px -13px 24px rgba(68, 20, 32, .4), 0 0 15px rgba(255, 173, 93, .48), 0 0 42px rgba(241, 123, 67, .33);
+}
+.solar-ember-core__plasma { width: 100%; height: 100%; z-index: 1; }

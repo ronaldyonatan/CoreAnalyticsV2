@@ -1,0 +1,63 @@
+.solar-ember-atmosphere {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 58% 57% at 91% 33%, rgba(245, 147, 73, .27), rgba(181, 83, 61, .10) 56%, transparent 100%),
+    radial-gradient(ellipse 60% 59% at 25% 86%, rgba(138, 73, 102, .23), transparent 100%),
+    linear-gradient(143deg, #211d2e 0%, #432d39 52%, #734735 100%);
+}
+.solar-ember-atmosphere i {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+}
+.solar-ember-nebula,
+.solar-ember-haze {
+  inset: -8%;
+}
+.solar-ember-nebula {
+  background:
+    radial-gradient(ellipse 49% 33% at 73% 34%, rgba(255, 155, 71, .25), rgba(217, 104, 62, .12) 61%, transparent 100%),
+    radial-gradient(ellipse 39% 45% at 28% 61%, rgba(144, 100, 147, .17), transparent 100%),
+    radial-gradient(ellipse 44% 34% at 82% 83%, rgba(232, 112, 52, .22), transparent 100%);
+  animation: solar-ember-cloud-drift 56s ease-in-out var(--atmosphere-clock, 0ms) infinite alternate;
+}
+.solar-ember-haze {
+  background:
+    radial-gradient(ellipse 39% 28% at 87% 57%, rgba(255, 153, 84, .20), transparent 100%),
+    radial-gradient(ellipse 43% 25% at 52% 43%, rgba(228, 119, 89, .12), transparent 100%),
+    radial-gradient(ellipse 35% 40% at 91% 81%, rgba(96, 39, 55, .18), transparent 100%);
+  animation: solar-ember-cloud-drift 43s ease-in-out var(--atmosphere-clock, 0ms) infinite alternate-reverse;
+}
+.solar-ember-wind {
+  position: absolute;
+  inset: -7%;
+  width: 114%;
+  height: 114%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.4s ease;
+}
+.solar-ember-wind[data-ready] { opacity: .87; }
+.solar-ember-stars {
+  inset: -45%;
+  background-image:
+    radial-gradient(circle at 19px 38px, rgba(255, 231, 194, .80) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 75px 84px, rgba(255, 199, 154, .60) 0 1px, transparent 1.8px),
+    radial-gradient(circle at 38px 17px, rgba(206, 214, 255, .62) 0 1.1px, transparent 2px);
+  background-size: 167px 131px, 229px 173px, 313px 241px;
+  animation: solar-ember-star-orbit 175s linear var(--atmosphere-clock, 0ms) infinite reverse;
+}
+.solar-ember-atmosphere[data-paused] :is(i, canvas) { animation-play-state: paused; }
+
+@keyframes solar-ember-cloud-drift {
+  from { transform: translate3d(-3%, 1.4%, 0) rotate(-1.2deg); }
+  to { transform: translate3d(3.6%, -1.8%, 0) rotate(1.2deg); }
+}
+@keyframes solar-ember-star-orbit { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .solar-ember-atmosphere :is(i, canvas) { animation: none; transition: none; }
+}

@@ -50,36 +50,18 @@
   --environment-solar-field-opacity: 1;
   --environment-solar-field-transition: opacity .5s ease;
   --environment-solar-sun-border-radius: 999px;
-  --environment-solar-sun-bg: radial-gradient(circle,
-      rgba(255,255,255,.98) 0 8%,
-      rgba(218,248,255,.96) 10% 18%,
-      rgba(86,220,255,.52) 29%,
-      rgba(49,140,255,.28) 47%,
-      rgba(27,99,217,.12) 61%,
-      transparent 72%);
-  --environment-solar-sun-box-shadow: 0 0 90px rgba(0,191,232,.26),
-    0 0 210px rgba(49,140,255,.18);
+  --environment-solar-sun-bg: radial-gradient(ellipse at 44% 46%, rgba(222,248,255,.44), rgba(95,193,224,.19) 33%, transparent 71%);
+  --environment-solar-sun-box-shadow: none;
   --environment-solar-sun-animation: dsSolarPulse 7s ease-in-out infinite alternate;
   --environment-solar-corona-border-radius: 999px;
-  --environment-solar-corona-bg: repeating-conic-gradient(
-      from 4deg,
-      transparent 0 8deg,
-      rgba(0,191,232,.24) 10deg 12deg,
-      transparent 14deg 22deg,
-      rgba(49,140,255,.20) 24deg 27deg,
-      transparent 29deg 39deg,
-      rgba(109,125,255,.16) 41deg 44deg,
-      transparent 47deg 58deg
-    );
+  --environment-solar-corona-bg: radial-gradient(ellipse at 59% 44%, rgba(121,202,235,.28), transparent 65%);
   --environment-solar-corona-filter: blur(10px);
   --environment-solar-corona-animation: dsSolarSpin 28s linear infinite;
   --environment-solar-ring-border-radius: 999px;
-  --environment-solar-ring-border: 1px solid rgba(0,143,196,.22);
-  --environment-solar-ring-box-shadow: 0 0 0 20px rgba(0,191,232,.045),
-    0 0 0 52px rgba(49,140,255,.040),
-    0 0 40px rgba(0,191,232,.18);
-  --environment-solar-ring-animation: dsSolarRing 15s ease-in-out infinite alternate;
-  --environment-solar-ring-b-border-color: rgba(79,108,255,.30);
+  --environment-solar-ring-border: 0;
+  --environment-solar-ring-box-shadow: none;
+  --environment-solar-ring-animation: none;
+  --environment-solar-ring-b-border-color: transparent;
   --environment-solar-ring-b-animation-duration: 22s;
   --environment-solar-dust-opacity: .68;
   --environment-solar-dust-bg-image: radial-gradient(circle at 17px 23px, rgba(0,143,196,.62) 0 1px, transparent 1.4px),
@@ -89,31 +71,16 @@
   --environment-solar-dust-animation: dsSolarDust 34s linear infinite;
   --environment-solar-field-filter: saturate(1.20) contrast(1.03);
   --environment-solar-corona-opacity: .92;
-  --environment-solar-ring-border-color: rgba(0,143,196,.40);
+  --environment-solar-ring-border-color: transparent;
   --environment-solar-dust-filter: drop-shadow(0 0 3px rgba(49,140,255,.24));
   --environment-solar-field-before-border-radius: 50%;
   --environment-solar-field-before-opacity: .62;
-  --environment-solar-field-before-bg: linear-gradient(
-      90deg,
-      transparent 0%,
-      rgba(191,234,255,.10) 14%,
-      rgba(0,191,232,.26) 31%,
-      rgba(49,140,255,.20) 50%,
-      rgba(109,125,255,.13) 69%,
-      rgba(191,234,255,.08) 84%,
-      transparent 100%
-    );
+  --environment-solar-field-before-bg: radial-gradient(ellipse at 60% 52%, rgba(115,204,223,.20), transparent 65%);
   --environment-solar-field-before-filter: blur(18px);
   --environment-solar-field-before-animation: dsSolarWindSweep 9s ease-in-out infinite alternate;
   --environment-solar-field-after-opacity: .48;
-  --environment-solar-field-after-bg: repeating-linear-gradient(
-      98deg,
-      transparent 0 8%,
-      rgba(0,143,196,.12) 8.5% 8.75%,
-      transparent 9.1% 17%,
-      rgba(49,140,255,.10) 17.4% 17.65%,
-      transparent 18% 26%
-    );
+  --environment-solar-field-after-bg: radial-gradient(ellipse at 73% 46%, rgba(125,200,222,.22), transparent 50%),
+    radial-gradient(ellipse at 32% 62%, rgba(63,129,184,.18), transparent 49%);
   --environment-solar-field-after-mask-image: radial-gradient(ellipse at 62% 43%, #000 10%, rgba(0,0,0,.85) 56%, transparent 84%);
   --environment-solar-field-after-animation: dsSolarIonDrift 12s linear infinite;
   --daily-header-bg: linear-gradient(90deg, rgba(194,222,234,.96), rgba(222,238,245,.96), rgba(206,226,239,.94));

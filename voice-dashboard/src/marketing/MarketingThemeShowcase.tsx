@@ -10,8 +10,10 @@ import '../theme/themes/aurora.css';
 import '../theme/themes/jec-skywave.css';
 import '../theme/themes/solaris.css';
 import '../theme/themes/lunar-eclipse.css';
+import '../theme/themes/solar-ember.css';
+import '../theme/themes/saturn-veil.css';
 
-type ShowcaseTheme = 'cosmic-black' | 'aurora' | 'jec-skywave' | 'solaris' | 'lunar-eclipse';
+type ShowcaseTheme = 'cosmic-black' | 'aurora' | 'jec-skywave' | 'solaris' | 'lunar-eclipse' | 'lunar-dawn' | 'saturn-veil';
 type ThemeOption = {
   id: ShowcaseTheme;
   title: string;
@@ -21,15 +23,14 @@ type ThemeOption = {
   performance: 'Immersive';
 };
 
-// Confirmed identifiers, names, and characteristics from the CoreAnalytics
-// theme registry shipped in the provided source. Nebula / Stardust / Nova
-// Rose are deliberately excluded until confirmed as installed themes.
 const THEME_OPTIONS: readonly ThemeOption[] = [
   { id: 'cosmic-black', title: 'Cosmic Black', label: 'Deep Space', mood: 'A deep-space command center with cyan neural energy and dark glass.', environment: 'Neural Core', performance: 'Immersive' },
   { id: 'aurora', title: 'Aurora', label: 'Living Light', mood: 'Luminous cyan and teal surfaces with an aurora-inspired atmosphere.', environment: 'Aurora Field', performance: 'Immersive' },
-  { id: 'jec-skywave', title: 'Skywave', label: 'Blue Energy', mood: 'Bright sky-blue energy waves surrounding the JEC Cora core.', environment: 'Skywave Field', performance: 'Immersive' },
-  { id: 'solaris', title: 'Solaris', label: 'Solar Clarity', mood: 'Bright blue-white presentation surfaces and a cool solar-plasma identity.', environment: 'Solar Core', performance: 'Immersive' },
+  { id: 'jec-skywave', title: 'Supernova', label: 'Stellar Energy', mood: 'A violet nebula and the expanding light of a stellar explosion.', environment: 'Supernova Nebula', performance: 'Immersive' },
+  { id: 'solaris', title: 'Venus Horizon', label: 'Planetary Twilight', mood: 'A blue twilight with warm planetary light and a living starfield.', environment: 'Venus Core', performance: 'Immersive' },
   { id: 'lunar-eclipse', title: 'Lunar Eclipse', label: 'Midnight Orbit', mood: 'Midnight indigo with a shadowed lunar core and silver-blue highlights.', environment: 'Lunar Core', performance: 'Immersive' },
+  { id: 'lunar-dawn', title: 'Solar Ember', label: 'Solar Corona', mood: 'A warm solar core with amber light and slow-moving clouds.', environment: 'Solar Core', performance: 'Immersive' },
+  { id: 'saturn-veil', title: 'Saturn Veil', label: 'Ringed Planet', mood: 'A rose-colored planet encircled by a band of orbiting particles.', environment: 'Saturn Core', performance: 'Immersive' },
 ] as const;
 
 const sampleBars = [31, 48, 44, 61, 55, 71, 66, 84, 76, 91];

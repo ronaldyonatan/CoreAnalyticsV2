@@ -158,7 +158,7 @@ export const solarLogin: LoginConfiguration = {
   coreDirectionalIntensity: 1.1,
   coreDirectionalColor: "#e5fbff",
   accentLighting: false,
-  rootClassName: "login-solaris-mode bg-[#eaf8ff]",
+  rootClassName: "login-solaris-mode bg-[#102d43]",
   solarAtmosphere: true,
   fieldAtmosphere: false,
   fieldMotionClassName: "login-jec-sky--static",
@@ -173,8 +173,8 @@ export const solarLogin: LoginConfiguration = {
   hudCurtainClassName: "",
   hudSolarClassName: "login-hud-surface--solaris",
   hudFieldClassName: "",
-  gatewayTitle: "SOLARIS COMMAND LOGIN",
-  networkLabel: "EXECUTIVE NODE // SOLARIS",
+  gatewayTitle: "VENUS HORIZON GATEWAY",
+  networkLabel: "EXECUTIVE NODE // VENUS",
   portalBaseClassName: "login-solaris-portal-base",
   portalRadialClassName: "login-solaris-portal-radial",
   curtainStageClassName: "",
@@ -191,7 +191,7 @@ export const solarLogin: LoginConfiguration = {
   staticCoreLabel: "STATIC CORE",
   neuralCore: false,
   suppressCoreLabel: true,
-  coreLabel: "SOLARIS CORE",
+  coreLabel: "VENUS CORE",
   statusDotClassName: "bg-sky-100",
 };
 

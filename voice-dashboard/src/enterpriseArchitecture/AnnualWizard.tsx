@@ -1,23 +1,35 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import VoiceCommandToggle from '../components/VoiceCommandToggle';
 import { TemplateField } from './TemplateBuilder';
 import { v9Template } from './model';
 import type { Section } from './model';
+import type { Activity, KPI } from './model';
+import { ActivityPlan } from './ActivityPlan';
+import { DivisionReview } from './DivisionReview';
 
 type Group = Section['groups'][number];
-export function AnnualWizard({ year, scopeKey, scopeName, rows, onSave, onOpenActivity, onOpenBudget, onOpenFinance }: {
-  year: number; scopeKey: string; scopeName: string; rows: Record<string, Record<string, string>[]>;
+export function AnnualWizard({ year, entity, scopeKey, onBack, divisions, onChangeDivision, rows, activities, kpis, onSave, onSaveActivity, onDeleteActivity, saveStatus, savePending, saveError, retrySave }: {
+  year: number; scopeKey: string; onBack: () => void; divisions: { id: string; name: string }[]; onChangeDivision: (division: string) => void; rows: Record<string, Record<string, string>[]>;
+  entity: string; activities: Activity[]; kpis: KPI[];
   onSave: (key: string, rows: Record<string, string>[]) => void;
-  onOpenActivity: () => void; onOpenBudget: () => void; onOpenFinance: () => void;
+  onSaveActivity: (item: Activity) => void; onDeleteActivity: (id: string) => void;
+  saveStatus: string; savePending: boolean; saveError: string; retrySave: () => void;
 }) {
-  const sections = v9Template(year);
-  const steps = [...sections.map(s => s.title), 'Review & selesai'];
+  const sections = v9Template(year).filter(section => section.id !== 'v9-budgeting');
+  const steps = sections.map(s => s.title);
   const [step, setStep] = useState(0);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { if (wizardOpen && dialog.current && !dialog.current.open) dialog.current.showModal(); }, [wizardOpen]);
+  const openWizard = () => { setStep(0); setGroup(0); setEditing(null); setRemoveIndex(null); setNotice(''); setWizardOpen(true); };
+  const closeWizard = () => { if (dirty) setPending(-2); else setWizardOpen(false); };
   const [group, setGroup] = useState(0);
   const [editing, setEditing] = useState<number | null>(null);
   const [removeIndex, setRemoveIndex] = useState<number | null>(null);
   const [notice, setNotice] = useState('');
   const [dirty, setDirty] = useState(false);
   const [pending, setPending] = useState<number | null>(null);
+  const [pendingDivision, setPendingDivision] = useState<string | null>(null);
   const changeStep = (next: number) => {
     if (dirty) { setPending(next); return; }
     setStep(next); setGroup(0); setEditing(null); setRemoveIndex(null); setNotice('');
@@ -28,19 +40,22 @@ export function AnnualWizard({ year, scopeKey, scopeName, rows, onSave, onOpenAc
   const entries = rows[key] ?? [];
   const record = editing !== null ? entries[editing] : current?.repeat === false ? entries[0] : undefined;
   return <div className="ea-rkat-wizard">
-    <div className="ea-wizard-top"><div><span className="ea-kicker">Guided planning · Annual RKAT</span><h2>RKAT {year} <span>· {scopeName}</span></h2><p>Langkah {step + 1} dari {steps.length} · draft unit</p></div><div className="ea-wizard-progress"><span>Kemajuan</span><strong>{Math.round((step / (steps.length - 1)) * 100)}%</strong><i><b style={{ width: `${(step / (steps.length - 1)) * 100}%` }} /></i></div></div>
-    <nav className="ea-wizard-steps" aria-label="Langkah pengisian RKAT">{steps.map((name, index) =>
+    <div className="ea-wizard-top"><div><button className="ea-atlas-link" type="button" onClick={() => dirty ? setPending(-1) : onBack()}>Strategy Atlas</button><span className="ea-kicker">Guided planning · Annual RKAT</span><h2>Annual RKAT {year}</h2><p>{entity ? 'Ringkasan rencana divisi · draft' : 'Ringkasan keseluruhan organisasi · draft'}</p></div><div className="ea-wizard-header-controls"><label className="ea-wizard-division">Tampilkan<select aria-label="Divisi Annual RKAT" value={entity} onChange={event => { const next = event.target.value; if (dirty) setPendingDivision(next); else onChangeDivision(next); }}><option value="">Keseluruhan</option>{divisions.map(division => <option key={division.id} value={division.id}>{division.name}</option>)}</select></label></div></div>
+    {pendingDivision !== null && <div className="ea-wizard-notice" role="alert"><p>Isian belum disimpan. Ganti divisi dan tinggalkan isian ini?</p><button type="button" onClick={() => setPendingDivision(null)}>Lanjut mengisi</button><button type="button" onClick={() => { setDirty(false); onChangeDivision(pendingDivision); setPendingDivision(null); }}>Ya, ganti divisi</button></div>}
+    <section className="ea-panel ea-wizard-content"><DivisionReview year={year} entity={entity} division={divisions.find(item => item.id === entity)?.name ?? entity} activities={activities} kpis={kpis} rows={rows} scopeKey={scopeKey} onOpenActivities={openWizard} /></section>
+    {wizardOpen && <dialog className="studio-window ea-qa-dialog ea-rkat-dialog" data-aurora-deck="v5" ref={dialog} aria-labelledby="ea-rkat-dialog-title" onCancel={event => { event.preventDefault(); event.stopPropagation(); closeWizard(); }}>
+      <header className="studio-window-header ea-qa-folder-header"><div className="studio-window-heading"><span className="studio-window-glyph lobby-folder-glyph" aria-hidden="true">◇</span><h2 id="ea-rkat-dialog-title">Annual RKAT · {divisions.find(item => item.id === entity)?.name || 'Pilih divisi'} · {year}</h2></div><span className="ea-qa-voice"><VoiceCommandToggle /></span><button type="button" className="studio-window-close" aria-label="Tutup pengisian RKAT" onClick={closeWizard}>×</button></header>
+      <div className="ea-rkat-dialog-scroll"><nav className="ea-wizard-steps" aria-label="Langkah pengisian RKAT">{steps.map((name, index) =>
       <button type="button" key={name} aria-current={step === index ? 'step' : undefined} className={index < step ? 'is-past' : ''} onClick={() => changeStep(index)}><b>{index + 1}</b><span>{name}</span></button>)}</nav>
     {pending !== null && <div className="ea-wizard-notice" role="alert"><p>Isian belum disimpan ke grid. Tinggalkan isian ini?</p>
       <button type="button" onClick={() => setPending(null)}>Lanjut mengisi</button>
-      <button type="button" onClick={() => { setDirty(false); setStep(pending); setPending(null); setGroup(0); setEditing(null); setRemoveIndex(null); setNotice(''); }}>Tinggalkan isian</button></div>}
+      <button type="button" onClick={() => { setDirty(false); if (pending === -1) { onBack(); return; } if (pending === -2) { setWizardOpen(false); setPending(null); return; } setStep(pending); setPending(null); setGroup(0); setEditing(null); setRemoveIndex(null); setNotice(''); }}>Tinggalkan isian</button></div>}
     <section className="ea-panel ea-wizard-content" aria-live="polite">
       <div className="ea-wizard-section-heading"><span className="ea-kicker">Langkah {String(step + 1).padStart(2, '0')}</span><h2>{steps[step]}</h2></div>
       {section && <><p>{section.guide}</p>
-        {section.id === 'v9-activities' && <button type="button" onClick={onOpenActivity}>Buka Activity Business Case →</button>}
-        {section.id === 'v9-budgeting' && <button type="button" onClick={onOpenBudget}>Buka Budgeting →</button>}
-        <div className="ea-wizard-groups">{section.groups.map((item, i) => <button type="button" key={item.id} aria-pressed={group === i} onClick={() => { if (dirty) { setNotice('Simpan isian sebelum mengganti kelompok.'); return; } setGroup(i); setEditing(null); setRemoveIndex(null); setNotice(''); }}>{item.title} <small>{(rows[`${scopeKey}/${item.id}`] ?? []).length}</small></button>)}</div>
-        {current && <div className="ea-wizard-group" key={current.id}><h3>{current.title}</h3>{current.desc && <p>{current.desc}</p>}
+        {section.id === 'v9-activities' && <ActivityPlan year={year} entity={entity} activities={activities} kpis={kpis} legacyCount={(rows[`${scopeKey}/v9-activity-plan`] ?? []).length} onSave={onSaveActivity} onDelete={onDeleteActivity} onDirty={setDirty} />}
+        {section.id !== 'v9-activities' && <div className="ea-wizard-groups">{section.groups.map((item, i) => <button type="button" key={item.id} aria-pressed={group === i} onClick={() => { if (dirty) { setNotice('Simpan isian sebelum mengganti kelompok.'); return; } setGroup(i); setEditing(null); setRemoveIndex(null); setNotice(''); }}>{item.title} <small>{(rows[`${scopeKey}/${item.id}`] ?? []).length}</small></button>)}</div>}
+        {section.id !== 'v9-activities' && current && <div className="ea-wizard-group" key={current.id}><h3>{current.title}</h3>{current.desc && <p>{current.desc}</p>}
           <form className="ea-fields ea-wizard-form" key={`${current.id}-${editing ?? 'new'}-${current.repeat === false ? entries.length : ''}`} onChange={() => setDirty(true)} onSubmit={e => {
             e.preventDefault(); const form = new FormData(e.currentTarget);
             const row = Object.fromEntries(current.fields.map(field => [field.id, String(form.get(field.id) ?? '').trim()]));
@@ -63,13 +78,11 @@ export function AnnualWizard({ year, scopeKey, scopeName, rows, onSave, onOpenAc
             </div></td></tr>)}</tbody></table></div>}
         </div>}
       </>}
-      {step === steps.length - 1 && <><p>Ringkasan isian yang telah disimpan pada unit atau divisi ini.</p><div className="ea-table"><table><thead><tr><th>Komponen</th><th>Data tersimpan</th></tr></thead><tbody>
-        {sections.map(s => <tr key={s.id}><td>{s.title}</td><td>{s.groups.map(g => `${g.title}: ${(rows[`${scopeKey}/${g.id}`] ?? []).length} baris`).join(' · ')}</td></tr>)}</tbody></table></div>
-        <button type="button" onClick={onOpenFinance}>Buka P&amp;L Projection →</button><p>Data disimpan sebagai draft demo di browser.</p></>}
       {notice && <p role="status">{notice}</p>}
     </section>
-    <div className="ea-wizard-footer"><span>Simpan setiap isian ke grid sebelum lanjut.</span><div className="ea-actions">
+    </div><div className="ea-wizard-footer"><span role="status">{saveStatus === 'failed' || saveStatus === 'conflict' ? <>Penyimpanan gagal{saveError ? ` (${saveError})` : ''}. Isian masih ada di layar. {saveStatus === 'failed' && <button type="button" onClick={retrySave}>Coba simpan lagi</button>}</> : savePending ? 'Menyimpan ke database…' : 'Tersimpan di workspace Annual RKAT.'}</span><div className="ea-actions">
       <button type="button" disabled={step === 0} onClick={() => changeStep(step - 1)}>← Back</button>
-      {step < steps.length - 1 && <button type="button" className="ea-primary" onClick={() => changeStep(step + 1)}>Next →</button>}</div></div>
+      {step < steps.length - 1 ? <button type="button" className="ea-primary" onClick={() => changeStep(step + 1)}>Next →</button> : <button type="button" className="ea-primary" disabled={savePending || saveStatus === 'failed' || saveStatus === 'conflict'} onClick={closeWizard}>Submit RKAT</button>}</div></div>
+    </dialog>}
   </div>;
 }

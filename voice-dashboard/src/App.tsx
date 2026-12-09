@@ -5,12 +5,19 @@ import type { CoraVoiceState } from './theme/orbState';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 
-import LoginPortal from './LoginPortal';
+import LoginPortal, { LoginAtmosphere } from './LoginPortal';
 import type { AuthenticatedUser } from './LoginPortal';
 import DashboardManager from './components/DashboardManager';
 import { useVoiceCommand } from './hooks/useVoiceCommand';
 import { ThemeProvider, useTheme } from './theme/ThemeContext';
 import ThemeSwitcher from './components/ThemeSwitcher';
+import VenusAtmosphere from './theme/VenusAtmosphere';
+import SolarEmberAtmosphere from './theme/SolarEmberAtmosphere';
+import SupernovaAtmosphere from './theme/SupernovaAtmosphere';
+import SaturnAtmosphere from './theme/SaturnAtmosphere';
+import WorkspaceStarField from './theme/WorkspaceStarField';
+import './theme/shared-universe-atmosphere.css';
+import { ComponentStyles } from './design-system/ComponentStyles';
 import { DashboardEnvironment } from './design-system/DashboardEnvironment';
 import { getShellComposition, getSurfaceFamily } from './theme/themes';
 import MyAccount from './components/MyAccount';
@@ -47,9 +54,32 @@ import GroupManagement from './management/GroupManagement';
 import DataStudioWorkspace from './dataStudio/DataStudioWorkspace';
 import Lobby from './lobby/Lobby';
 import EnterpriseArchitecture from './enterpriseArchitecture/EnterpriseArchitecture';
-import { ARCHITECTURE_ROUTE, canOpenArchitectureTrial } from './enterpriseArchitecture/access';
+import { ARCHITECTURE_ROUTE } from './enterpriseArchitecture/access';
+import { checkWorkspaceAccess } from './enterpriseArchitecture/workspaceRepository';
 import DashboardFolder from './lobby/DashboardFolder';
 import ExecutiveBriefing from './executiveIntelligence/components/ExecutiveBriefing';
+
+function SharedThemeSky({ themeId }: { themeId: string }) {
+  const sky = useRef<HTMLDivElement>(null);
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    const scene = sky.current?.parentElement;
+    if (!scene) return;
+    const sync = () => setPaused(Boolean(scene.querySelector(
+      '.ea-rkat-dialog[open], .ea-qa-dialog[open], .ea-shell:not([data-preparing])[data-motion="off"], .studio-content[data-paused], .lobby-command-content[data-lobby-folder-open]',
+    )));
+    const observer = new MutationObserver(sync);
+    observer.observe(scene, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'data-motion', 'data-paused', 'data-lobby-folder-open', 'data-preparing'] });
+    sync();
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={sky} className="core-shared-universe-atmosphere" data-paused={paused || undefined} aria-hidden="true">
+    <div className="core-shared-sky-layer">
+      {themeId === 'solaris' ? <VenusAtmosphere paused={paused} /> : themeId === 'lunar-dawn' ? <SolarEmberAtmosphere paused={paused} /> : themeId === 'jec-skywave' ? <SupernovaAtmosphere paused={paused} /> : themeId === 'saturn-veil' ? <SaturnAtmosphere paused={paused} /> : <LoginAtmosphere paused={paused} motionRate={.75} auroraLightweight sharedStars />}
+    </div>
+    <WorkspaceStarField paused={paused} />
+  </div>;
+}
 import { queueExecutiveBriefingAutoRun } from './executiveIntelligence/engine/executiveBriefingTrigger';
 
 interface HealthcareItem {
@@ -224,6 +254,7 @@ const SCREEN_ORDER = [
 ];
 const REGISTERED_ROUTES = new Set([...Object.keys(DASHBOARD_COMPONENTS), 'dashboard_designer']);
 const LAST_ROUTE_KEY = 'coreanalytics:last-route';
+const LAST_WORKSPACE_KEY = 'coreanalytics:last-workspace';
 
 function revenueCompositionDeepLink() {
   return new URLSearchParams(window.location.search).get('dashboard') === 'revenue_composition'
@@ -453,6 +484,23 @@ async function fetchVerifiedSession(): Promise<{ user: Record<string, unknown>; 
 // APP
 // =========================================================
 
+// Some themed spheres do not scale with their responsive wrapper. Measure the
+// visible sphere so the transition matches what the user sees.
+function orbTravelGeometry(source: HTMLElement, target: HTMLElement, themeId: string) {
+  const wrapper = source.getBoundingClientRect();
+  const visibleSphere = themeId === 'aurora' ? '.aurora-orb-shell' : themeId === 'solaris' || themeId === 'lunar-dawn' || themeId === 'jec-skywave' || themeId === 'saturn-veil' ? '.login-solaris-core-shell' : null;
+  const from = visibleSphere ? source.querySelector<HTMLElement>(visibleSphere)?.getBoundingClientRect() || wrapper : wrapper;
+  const to = visibleSphere ? target.querySelector<HTMLElement>(visibleSphere)?.getBoundingClientRect() || target.getBoundingClientRect() : target.getBoundingClientRect();
+  if (!wrapper.width || !from.width || !from.height || !to.width || !to.height) return null;
+  const scale = to.width / from.width;
+  const wrapperX = wrapper.left + wrapper.width / 2, wrapperY = wrapper.top + wrapper.height / 2;
+  return {
+    scale,
+    dx: to.left + to.width / 2 - (wrapperX + (from.left + from.width / 2 - wrapperX) * scale),
+    dy: to.top + to.height / 2 - (wrapperY + (from.top + from.height / 2 - wrapperY) * scale),
+  };
+}
+
 function AppContent() {
   const { themeId, theme, isStaticTheme, isLight } = useTheme();
   const [authenticatedUser, setAuthenticatedUser] = useState<AuthenticatedUser | null>(
@@ -463,23 +511,24 @@ function AppContent() {
   const [sessionChecking, setSessionChecking] = useState<boolean>(true);
   const [isWidgetMode, setIsWidgetMode] = useState(false);
   const [lobbyPage, setLobbyPage] = useState<'home' | 'dashboards' | 'app' | 'architecture'>('home');
+  const [architectureEntering, setArchitectureEntering] = useState(false);
+  const [architectureIntro, setArchitectureIntro] = useState(false);
+  const [architectureReturning, setArchitectureReturning] = useState<'travel' | 'handoff' | null>(null);
+  const [studioEntering, setStudioEntering] = useState<'prepare' | 'intro' | null>(null);
+  const [studioReturning, setStudioReturning] = useState<'travel' | 'handoff' | null>(null);
   const [architectureGrant, setArchitectureGrant] = useState<string | null>(null);
   const sessionUserId = authenticatedUser?.user_id;
-  const architectureBuild = import.meta.env.VITE_ENTERPRISE_ARCHITECTURE_TRIAL === 'YES_LOCAL_ONLY';
   const canArchitecture = Boolean(isLoggedIn && !isWidgetMode && sessionUserId && architectureGrant === sessionUserId);
 
   useEffect(() => {
     setArchitectureGrant(null);
-    if (!isLoggedIn || isWidgetMode || !sessionUserId || !architectureBuild) return;
-    let alive = true;
-    void fetchVerifiedSession().then(session => {
-      if (alive && session?.user.user_id === sessionUserId &&
-          canOpenArchitectureTrial(window.location.hostname, sessionUserId, session.access, architectureBuild)) {
-        setArchitectureGrant(sessionUserId);
-      }
-    }).catch(() => { /* Preserve the Coming Soon tile when verification fails. */ });
-    return () => { alive = false; };
-  }, [isLoggedIn, isWidgetMode, sessionUserId, architectureBuild]);
+    if (!isLoggedIn || isWidgetMode || !sessionUserId) return;
+    const controller = new AbortController();
+    void checkWorkspaceAccess(controller.signal).then(allowed => {
+      if (allowed && !controller.signal.aborted) setArchitectureGrant(sessionUserId);
+    }).catch(() => { /* Keep the tile unavailable when permission cannot be verified. */ });
+    return () => controller.abort();
+  }, [isLoggedIn, isWidgetMode, sessionUserId]);
   const [revenueVoiceRequest, setRevenueVoiceRequest] = useState<{ transcript: string }>();
   const [designerTarget, setDesignerTarget] = useState<string | undefined>();
   const [designerTargetNative, setDesignerTargetNative] = useState(false);
@@ -570,8 +619,16 @@ function AppContent() {
         } as AuthenticatedUser;
         const linkedRoute = revenueMenu ? revenueCompositionDeepLink() : undefined;
         const lastRoute = linkedRoute || readLastRoute(uid, identity.menus);
+        let savedWorkspace = '';
+        try { const stored = JSON.parse(sessionStorage.getItem(LAST_WORKSPACE_KEY) || 'null'); if (stored?.userId === uid) savedWorkspace = stored.workspace; } catch { /* Storage is optional. */ }
+        if (!linkedRoute && savedWorkspace === 'architecture') {
+          try { if (await checkWorkspaceAccess(new AbortController().signal) && alive) setLobbyPage('architecture'); } catch { /* Leave the lobby available. */ }
+        } else if (!linkedRoute && savedWorkspace === 'data_studio' && identity.menus?.some(menu => menu.route_key === 'data_studio')) {
+          setActiveMenuId('data_studio'); setLobbyPage('app');
+        }
+        if (!alive) return;
         if (linkedRoute) setLobbyPage('app');
-        if (lastRoute) {
+        if (lastRoute && (linkedRoute || savedWorkspace !== 'data_studio')) {
           setShowManager(lastRoute === 'dashboard_designer');
           if (lastRoute !== 'dashboard_designer') setActiveMenuId(lastRoute);
         }
@@ -590,6 +647,12 @@ function AppContent() {
     void restore();
     return () => { alive = false; };
   }, []);
+
+  useEffect(() => {
+    if (sessionChecking || !isLoggedIn || isWidgetMode || !authenticatedUser?.user_id) return;
+    const workspace = lobbyPage === 'architecture' ? 'architecture' : lobbyPage === 'app' && activeMenuId === 'data_studio' ? 'data_studio' : 'lobby';
+    try { sessionStorage.setItem(LAST_WORKSPACE_KEY, JSON.stringify({ userId: authenticatedUser.user_id, workspace })); } catch { /* Storage is optional. */ }
+  }, [sessionChecking, isLoggedIn, isWidgetMode, authenticatedUser?.user_id, lobbyPage, activeMenuId]);
 
   // Auto-login for iframe / widget mode
   useEffect(() => {
@@ -631,6 +694,140 @@ function AppContent() {
       window.setTimeout(() => { warping.current = false; setUniverseWarp(false); warpTimers.current = []; }, 850),
     ];
   }, [isStaticTheme]);
+  const enterArchitecture = useCallback(() => {
+    if (architectureEntering || warping.current) return;
+    if (isStaticTheme || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setLobbyPage('architecture'); return; }
+    setArchitectureEntering(true);
+  }, [architectureEntering, isStaticTheme]);
+  const returnFromArchitecture = useCallback(() => {
+    if (architectureReturning || architectureEntering) return;
+    setArchitectureIntro(false);
+    if (isStaticTheme || window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.ea-shell[data-motion="off"]')) { setLobbyPage('home'); return; }
+    setArchitectureReturning('travel');
+  }, [architectureReturning, architectureEntering, isStaticTheme]);
+  const enterStudio = useCallback(() => {
+    if (studioEntering || studioReturning || warping.current || !canAccess('data_studio')) return;
+    setDesignerTarget(undefined);
+    if (isStaticTheme || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { navigateTo('data_studio'); return; }
+    setStudioEntering('prepare');
+  }, [studioEntering, studioReturning, canAccess, isStaticTheme, navigateTo]);
+  const returnFromStudio = useCallback(() => {
+    if (studioReturning || studioEntering) return;
+    if (isStaticTheme || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setDesignerTarget(undefined); setLobbyPage('home'); return; }
+    setStudioReturning('travel');
+  }, [studioEntering, studioReturning, isStaticTheme]);
+  useEffect(() => {
+    if (studioEntering !== 'prepare') return;
+    let first = 0, second = 0, fallback = 0;
+    let cancelled = false, completed = false;
+    let travel: Animation | undefined;
+    const handoff = () => { if (!cancelled && !completed) { completed = true; navigateTo('data_studio'); setStudioEntering('intro'); } };
+    first = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
+      const source = document.querySelector<HTMLElement>('.lobby-command-workspace .studio-orb-area .studio-login-core');
+      const target = document.querySelector<HTMLElement>('.studio-workspace[data-studio-transition="prepare"] .studio-orb-area .studio-login-core');
+      if (!source || !target) { fallback = window.setTimeout(handoff, 550); return; }
+      const geometry = orbTravelGeometry(source, target, themeId);
+      if (!geometry) { fallback = window.setTimeout(handoff, 550); return; }
+      const { dx, dy, scale } = geometry;
+      travel = source.animate([{ transform:'translate(0,0) scale(1)' }, { transform:`translate(${dx}px,${dy}px) scale(${scale})` }], { delay:650, duration:1350, easing:'cubic-bezier(.45,0,.2,1)', fill:'forwards' });
+      travel.finished.then(handoff).catch(() => {});
+      fallback = window.setTimeout(handoff, 5000);
+    }); });
+    return () => { cancelled = true; cancelAnimationFrame(first); cancelAnimationFrame(second); window.clearTimeout(fallback); if (!completed) travel?.cancel(); };
+  }, [studioEntering, navigateTo, themeId]);
+  useEffect(() => {
+    if (studioEntering !== 'intro') return;
+    const timer = window.setTimeout(() => setStudioEntering(null), 2400);
+    return () => window.clearTimeout(timer);
+  }, [studioEntering]);
+  useEffect(() => {
+    if (studioReturning !== 'travel') return;
+    let first = 0, second = 0, fallback = 0;
+    let cancelled = false, completed = false;
+    let travel: Animation | undefined;
+    const handoff = () => { if (!cancelled && !completed) { completed = true; setStudioReturning('handoff'); } };
+    first = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
+      const source = document.querySelector<HTMLElement>('.studio-workspace[data-studio-transition="travel"] .studio-orb-area .studio-login-core');
+      const target = document.querySelector<HTMLElement>('.lobby-command-workspace .studio-orb-area .studio-login-core');
+      if (!source || !target) { fallback = window.setTimeout(handoff, 550); return; }
+      const geometry = orbTravelGeometry(source, target, themeId);
+      if (!geometry) { fallback = window.setTimeout(handoff, 550); return; }
+      const { dx, dy, scale } = geometry;
+      travel = source.animate([{ transform:'translate(0,0) scale(1)' }, { transform:`translate(${dx}px,${dy}px) scale(${scale})` }], { delay:550, duration:1350, easing:'cubic-bezier(.45,0,.2,1)', fill:'forwards' });
+      travel.finished.then(handoff).catch(() => {});
+      fallback = window.setTimeout(handoff, 5000);
+    }); });
+    return () => { cancelled = true; cancelAnimationFrame(first); cancelAnimationFrame(second); window.clearTimeout(fallback); if (!completed) travel?.cancel(); };
+  }, [studioReturning, themeId]);
+  useEffect(() => {
+    if (studioReturning !== 'handoff') return;
+    const timer = window.setTimeout(() => { setDesignerTarget(undefined); setLobbyPage('home'); setStudioReturning(null); }, 1050);
+    return () => window.clearTimeout(timer);
+  }, [studioReturning]);
+  useEffect(() => {
+    if (!architectureEntering) return;
+    let firstFrame = 0, secondFrame = 0, finish = 0, handoff = 0;
+    let cancelled = false, completed = false;
+    const animations: Animation[] = [];
+    const showArchitecture = () => {
+      if (cancelled || completed) return;
+      completed = true;
+      setArchitectureIntro(true);
+      setLobbyPage('architecture');
+      // Keep the original orb and atmosphere mounted underneath EA until its
+      // own atmosphere and orb have finished fading in.
+      handoff = window.setTimeout(() => setArchitectureEntering(false), 1050);
+    };
+    const startedAt = performance.now();
+    const startTravel = () => {
+      if (cancelled) return;
+      const source = document.querySelector<HTMLElement>('.lobby-command-workspace .studio-orb-area .studio-login-core');
+      const target = document.querySelector<HTMLElement>('.ea-shell[data-preparing] .ea-theme-orb .studio-login-core');
+      if (!source || !target) {
+        if (performance.now() - startedAt < 5000) secondFrame = requestAnimationFrame(startTravel);
+        else showArchitecture();
+        return;
+      }
+      const geometry = orbTravelGeometry(source, target, themeId);
+      if (!geometry) { showArchitecture(); return; }
+      const { dx, dy, scale } = geometry;
+      const travel = source.animate([{ transform: 'translate(0,0) scale(1)' }, { transform: `translate(${dx}px,${dy}px) scale(${scale})` }], { delay: 650, duration: 1350, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards' });
+      animations.push(travel);
+      travel.finished.then(showArchitecture).catch(() => {});
+      finish = window.setTimeout(showArchitecture, 5000);
+    };
+    firstFrame = requestAnimationFrame(() => { secondFrame = requestAnimationFrame(startTravel); });
+    return () => { cancelled = true; cancelAnimationFrame(firstFrame); cancelAnimationFrame(secondFrame); window.clearTimeout(finish); window.clearTimeout(handoff); animations.forEach(animation => animation.cancel()); };
+  }, [architectureEntering, themeId]);
+  useEffect(() => {
+    if (architectureReturning !== 'travel') return;
+    let frame = 0, second = 0, fallback = 0;
+    let cancelled = false, completed = false;
+    let travel: Animation | undefined;
+    const handoff = () => { if (!cancelled && !completed) { completed = true; setArchitectureReturning('handoff'); } };
+    frame = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
+      const source = document.querySelector<HTMLElement>('.ea-shell .ea-orb');
+      const target = document.querySelector<HTMLElement>('.lobby-command-workspace .studio-orb-area .studio-login-core');
+      if (!source || !target) { fallback = window.setTimeout(handoff, 550); return; }
+      const geometry = orbTravelGeometry(source, target, themeId);
+      if (!geometry) { fallback = window.setTimeout(handoff, 550); return; }
+      const { dx, dy, scale } = geometry;
+      travel = source.animate([{ transform: 'translate(0,0) scale(1)' }, { transform: `translate(${dx}px,${dy}px) scale(${scale})` }], { delay: 550, duration: 1350, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards' });
+      travel.finished.then(handoff).catch(() => {});
+      fallback = window.setTimeout(handoff, 5000);
+    }); });
+    return () => { cancelled = true; cancelAnimationFrame(frame); cancelAnimationFrame(second); window.clearTimeout(fallback); if (!completed) travel?.cancel(); };
+  }, [architectureReturning, themeId]);
+  useEffect(() => {
+    if (architectureReturning !== 'handoff') return;
+    const timer = window.setTimeout(() => { setLobbyPage('home'); setArchitectureReturning(null); }, 1050);
+    return () => window.clearTimeout(timer);
+  }, [architectureReturning]);
+  useEffect(() => {
+    if (!architectureIntro) return;
+    const timer = window.setTimeout(() => setArchitectureIntro(false), 8500);
+    return () => window.clearTimeout(timer);
+  }, [architectureIntro]);
   const firstDashboardRoute = SCREEN_ORDER.find(route => route !== 'dashboard_designer' && canAccess(route));
   const closeDashboardDesigner = () => {
     if (firstDashboardRoute) {
@@ -968,9 +1165,13 @@ function AppContent() {
       const scopedWakeCommand = lobbyPage === 'app' && resolveVoiceCommand(transcript,
         effectiveRoute === 'company_performance' ? COMPANY_PERFORMANCE_VOICE_COMMANDS :
         effectiveRoute === 'daily_tracking' ? DAILY_TRACKING_VOICE_COMMANDS : []);
-      if (coraWakeUntil.current > nowForWake && (scopedWakeCommand || (wakeCommand && wakeCommand.id !== 'nav_executive_briefing'))
+      const healthcareWakeCommand = lobbyPage === 'app' &&
+        (effectiveRoute === 'company_performance' || effectiveRoute === 'daily_tracking') &&
+        ['healthcare', 'cabang', 'unit bisnis', 'business unit', 'site', 'node'].some(term => containsVoicePhrase(transcript, term)) &&
+        ['pilih', 'tampilkan', 'munculkan', 'buka', 'ganti', 'ubah', 'filter', 'gunakan', 'set', 'semua', 'seluruh', 'all', 'reset'].some(term => containsVoicePhrase(transcript, term));
+      if (coraWakeUntil.current > nowForWake && (scopedWakeCommand || healthcareWakeCommand || (wakeCommand && wakeCommand.id !== 'nav_executive_briefing'))
           && !/\b(?:arsip|archive)\b/.test(transcript)) closeCora();
-      if (wake && !scopedWakeCommand && (isCoraWakeOnly(transcript) || !/\b(?:buka|bukakan|open|arsip|archive)\b/.test(transcript))) return;
+      if (wake && !scopedWakeCommand && !healthcareWakeCommand && (isCoraWakeOnly(transcript) || !/\b(?:buka|bukakan|open|arsip|archive)\b/.test(transcript))) return;
       if (coraWakeUntil.current > nowForWake) {
         // Speech recognition can split “open archive” and the number into
         // separate final results. Keep the first fragment while waiting.
@@ -1157,7 +1358,7 @@ function AppContent() {
     setShowMyAccount(false);
     setShowVoiceCommandGuide(false);
     setActiveMenuId('company_performance');
-    try { sessionStorage.removeItem(LAST_ROUTE_KEY); } catch { /* Storage is optional. */ }
+    try { sessionStorage.removeItem(LAST_ROUTE_KEY); sessionStorage.removeItem(LAST_WORKSPACE_KEY); } catch { /* Storage is optional. */ }
     try { localStorage.removeItem('core_authenticated_user'); } catch {
       // Reactive identity and widget state are cleared even when storage is unavailable.
     }
@@ -1267,11 +1468,9 @@ function AppContent() {
 
           }
 
-          // Only a newly authenticated voice session receives this greeting.
-          // A restored session or a manual login keeps its existing behavior.
           allowLoginConversation.current = session?.auth_method === 'voice' && targetRoute !== 'executive_briefing';
           loginConversationPending.current = 0;
-          if (allowLoginConversation.current && session) {
+          if (session && targetRoute !== 'executive_briefing') {
             setPendingVoiceGreeting({ name: session.display_name || session.username, language: getCoraLanguage(), direct: requestedRouteIsAuthorized });
           }
           setIsLoggedIn(true);
@@ -1370,6 +1569,13 @@ function AppContent() {
   const ActiveDashboardComponent = canAccess(effectiveRoute) ? DASHBOARD_COMPONENTS[effectiveRoute] : undefined;
   const legacyDashboardView = !isWidgetMode && lobbyPage === 'app' && (effectiveRoute === 'executive_briefing' || authorizedMenus.some(group => group.children?.some(item => item.id === effectiveRoute)));
   const dashboardFocus = !isWidgetMode && (lobbyPage === 'dashboards' || legacyDashboardView);
+  const showArchitecture = canArchitecture && (architectureEntering || lobbyPage === 'architecture');
+  const showStudio = !isWidgetMode && canAccess('data_studio') && (studioEntering || (lobbyPage === 'app' && effectiveRoute === 'data_studio'));
+  const showLobby = !isWidgetMode && (
+    lobbyPage === 'home' || Boolean(studioEntering || studioReturning) ||
+    (lobbyPage === 'architecture' && (!canArchitecture || architectureEntering || Boolean(architectureReturning)))
+  );
+  const showWorkspace = showLobby || showArchitecture || showStudio;
 
   // =======================================================
   // MAIN DASHBOARD
@@ -1378,7 +1584,44 @@ function AppContent() {
   return (
     <VoiceControlContext.Provider value={{ isListening, isEnabled, toggleListening: toggleVoice, status: voiceStatus, coraWake }}>
       {archiveVoiceFeedback}
-      {universeWarp && createPortal(<div className="universe-warp" aria-hidden="true"><div className="universe-warp-rays"/><div className="universe-warp-core"/></div>, document.body)}
+      {showWorkspace && createPortal(
+        <div className="core-universe-scene">
+          <ComponentStyles name="login-gateway" />
+          <SharedThemeSky themeId={themeId} />
+          {showLobby && <Lobby
+            architectureEntering={architectureEntering || Boolean(studioEntering)}
+            architectureReturning={architectureReturning || studioReturning}
+            onArchitecture={canArchitecture ? enterArchitecture : undefined}
+            name={authenticatedUser?.display_name || authenticatedUser?.username || 'Anda'}
+            canStudio={canAccess('data_studio')}
+            onStudio={enterStudio}
+            onDashboards={origin => {setDashboardFolderOrigin(origin); setLobbyPage('dashboards');}}
+            user={authenticatedUser}
+            authorizedRoutes={authorizedRouteList}
+            activeRoute={effectiveRoute}
+            onPasswordChanged={handleResetToLogin}
+            onLogout={handleResetToLogin}
+            onUsers={canAccess('user_management') ? openUserManagement : undefined}
+            onGroups={canAccess('group_management') ? openGroupManagement : undefined}
+            onTour={() => setPostLoginTourReplaySignal(value => value + 1)}
+          />}
+          {showArchitecture && <div data-core-route={ARCHITECTURE_ROUTE}>
+            <EnterpriseArchitecture userId={authenticatedUser?.user_id} userName={authenticatedUser?.display_name || authenticatedUser?.username} preparing={architectureEntering && lobbyPage !== 'architecture'} intro={architectureIntro} returning={architectureReturning} onExit={returnFromArchitecture} />
+          </div>}
+          {showStudio && <DataStudioWorkspace
+            inUniverse
+            onManageGroups={canAccess('group_management') ? openGroupManagement : undefined}
+            onManageUsers={canAccess('user_management') ? openUserManagement : undefined}
+            initialDashboardId={designerTarget}
+            initialDashboardNative={designerTargetNative}
+            tourUserId={authenticatedUser?.user_id}
+            authorizedRoutes={authorizedRouteList}
+            transition={studioReturning || studioEntering}
+            onExit={returnFromStudio}
+          />}
+        </div>, document.body
+      )}
+      {universeWarp && createPortal(<div className="universe-warp" style={lobbyPage === 'architecture' ? { zIndex: 12001 } : undefined} aria-hidden="true"><div className="universe-warp-rays"/><div className="universe-warp-core"/></div>, document.body)}
       <MyAccount
         open={showMyAccount}
         user={authenticatedUser}
@@ -1398,16 +1641,17 @@ function AppContent() {
         autoStart={lobbyPage === 'home'}
         userId={authenticatedUser?.user_id ?? ''}
         authorizedRoutes={authorizedRouteList}
+        canArchitecture={canArchitecture}
         replaySignal={postLoginTourReplaySignal}
         onPrepareStep={preparePostLoginTourStep}
       />
 
-      <div
+      {!showWorkspace && <div
         data-active-theme={themeId}
         data-surface-family={getSurfaceFamily(theme)}
         data-performance={theme.performance}
         data-shell-composition={getShellComposition(theme)}
-        inert={!isWidgetMode && (lobbyPage === 'home' || lobbyPage === 'dashboards' || lobbyPage === 'architecture') || undefined}
+        inert={!isWidgetMode && lobbyPage === 'dashboards' || undefined}
         data-theme-appearance={isLight ? 'light' : 'dark'}
         data-rendering-mode={isStaticTheme ? 'static-2.5d' : 'immersive-3d'}
         className="fixed inset-0 z-50 m-0 flex h-screen w-screen flex-col overflow-hidden p-1.5 font-mono select-none md:p-2"
@@ -1902,9 +2146,7 @@ function AppContent() {
               className={`core-dashboard-route relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden transition-all duration-300${legacyDashboardView ? ' lobby-legacy-view' : ''}`}
             >
               {legacyDashboardView && effectiveRoute !== 'executive_briefing' && <div className="lobby-legacy-toolbar"><button type="button" className="lobby-home-button" onClick={() => {setDashboardFolderOrigin(null); setLobbyPage('dashboards'); setIsSidebarExpanded(false);}}>← Daftar dashboard</button><VoiceCommandToggle /></div>}
-              {!isWidgetMode && lobbyPage === 'architecture' && canArchitecture ? createPortal(
-                <div data-core-route={ARCHITECTURE_ROUTE}><EnterpriseArchitecture onExit={() => setLobbyPage('home')} /></div>, document.body
-              ) : !isWidgetMode && (lobbyPage === 'home' || lobbyPage === 'architecture') ? <Lobby onArchitecture={canArchitecture ? () => setLobbyPage('architecture') : undefined} name={authenticatedUser?.display_name || authenticatedUser?.username || 'Anda'} canStudio={canAccess('data_studio')} onStudio={() => {setDesignerTarget(undefined); transitionUniverse(() => navigateTo('data_studio'));}} onDashboards={origin => {setDashboardFolderOrigin(origin); setLobbyPage('dashboards');}} user={authenticatedUser} authorizedRoutes={authorizedRouteList} activeRoute={effectiveRoute} onPasswordChanged={handleResetToLogin} onLogout={handleResetToLogin} onUsers={canAccess('user_management') ? openUserManagement : undefined} onGroups={canAccess('group_management') ? openGroupManagement : undefined} onTour={() => setPostLoginTourReplaySignal(value => value + 1)} /> : !isWidgetMode && lobbyPage === 'dashboards' ? <DashboardFolder origin={dashboardFolderOrigin} onClose={() => {setLobbyPage('home');}} legacy={authorizedMenus.flatMap(group => group.children || []).map(item => ({id:item.id,label:item.label}))} onOpenLegacy={navigateTo} canStudio={canAccess('data_studio')} onEdit={(id, native) => {setDesignerTarget(id); setDesignerTargetNative(native === true); transitionUniverse(() => navigateTo('data_studio'));}}/> : effectiveRoute === 'data_studio' && !isWidgetMode && canAccess('data_studio') ? <DataStudioWorkspace onManageGroups={canAccess('group_management') ? openGroupManagement : undefined} onManageUsers={canAccess('user_management') ? openUserManagement : undefined} initialDashboardId={designerTarget} initialDashboardNative={designerTargetNative} tourUserId={authenticatedUser?.user_id} authorizedRoutes={authorizedRouteList} onExit={() => transitionUniverse(() => {setDesignerTarget(undefined); setLobbyPage('home');})}/> : effectiveRoute === 'executive_briefing' && !isWidgetMode && canAccess('executive_briefing') ? createPortal(<div className="ebi5-cinematic-shell" data-active-theme={themeId} data-surface-family={getSurfaceFamily(theme)} data-performance={theme.performance} data-theme-appearance={isLight ? 'light' : 'dark'}><ExecutiveBriefing onExit={() => {setDashboardFolderOrigin(null); setLobbyPage('dashboards'); resumeListening();}} /></div>, document.body) : ActiveDashboardComponent ? (
+              {!isWidgetMode && lobbyPage === 'dashboards' ? <DashboardFolder origin={dashboardFolderOrigin} onClose={() => {setLobbyPage('home');}} legacy={authorizedMenus.flatMap(group => group.children || []).map(item => ({id:item.id,label:item.label}))} onOpenLegacy={navigateTo} canStudio={canAccess('data_studio')} onEdit={(id, native) => {setDesignerTarget(id); setDesignerTargetNative(native === true); transitionUniverse(() => navigateTo('data_studio'));}}/> : effectiveRoute === 'executive_briefing' && !isWidgetMode && canAccess('executive_briefing') ? createPortal(<div className="ebi5-cinematic-shell" data-active-theme={themeId} data-surface-family={getSurfaceFamily(theme)} data-performance={theme.performance} data-theme-appearance={isLight ? 'light' : 'dark'}><ExecutiveBriefing onExit={() => {setDashboardFolderOrigin(null); setLobbyPage('dashboards'); resumeListening();}} /></div>, document.body) : ActiveDashboardComponent ? (
                 <ActiveDashboardComponent
                   selectedHealthcareId={selectedHealthcareId}
                   healthcareList={healthcareList}
@@ -1930,7 +2172,7 @@ function AppContent() {
             </div>
           </div>
         </div>
-      </div>
+      </div>}
     </VoiceControlContext.Provider>
   );
 }

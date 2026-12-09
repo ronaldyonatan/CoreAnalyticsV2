@@ -3,6 +3,15 @@ import type { ReleaseNote } from './release-notes';
 type Translation = Omit<ReleaseNote, 'version' | 'date'>;
 
 export const ENGLISH_RELEASES: Record<string, Translation> = {
+  '1.3.0': {
+    title: 'Enterprise Architecture & integrated planning',
+    summary: 'Strategy, annual planning and project management come together in Enterprise Architecture.',
+    sections: [
+      { title: 'Enterprise Architecture', items: ['Strategy Atlas connects strategic plans, Corporate KPIs, Annual RKAT and Project Management.', 'Activity plans support presentation narratives, budgets, collaboration and the Balanced Scorecard.', 'Project Management includes Gantt charts, tasks, subtasks, meetings and documents.'] },
+      { title: 'Data Studio and user experience', items: ['Private network data sources can be enabled through environment configuration.', 'Updated themes, transitions and Spotlight tutorials.'] },
+    ],
+    evidence: { label: 'Release notes', references: ['CoreAnalytics 1.3.0'], description: 'Based on application changes prepared for this version.' },
+  },
   '1.2.0': {
   "title": "Native Data Intelligence",
   "summary": "Native PostgreSQL and Parquet Data Studio with an expanded connector catalog and a consistent workspace experience.",

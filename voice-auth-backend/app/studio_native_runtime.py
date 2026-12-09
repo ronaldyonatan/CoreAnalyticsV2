@@ -31,6 +31,9 @@ def register_native_studio(app):
             return None
         if request.path.rstrip('/') in ('/api/auth/login','/api/auth/logout'):
             return None
+        # The EA workspace endpoint performs its own CSRF, session and membership checks.
+        if request.method == 'PUT' and request.endpoint == 'enterprise_architecture.workspace':
+            return None
         if request.method == 'POST' and request.endpoint in (
             'auth.forgot_password_request', 'auth.forgot_password_verify', 'auth.forgot_password_reset',
         ):

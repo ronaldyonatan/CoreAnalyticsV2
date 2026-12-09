@@ -1,0 +1,9 @@
+.saturn-atmosphere{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:radial-gradient(ellipse at 72% 20%,rgba(196,111,154,.20),transparent 38%),radial-gradient(ellipse at 35% 76%,rgba(111,70,111,.28),transparent 44%),linear-gradient(140deg,#0b0b13,#241923 56%,#443040)}
+.saturn-atmosphere i{position:absolute;display:block;pointer-events:none;animation-delay:var(--atmosphere-clock,0ms)}
+.saturn-atmosphere__haze{inset:-20%;background:radial-gradient(ellipse at 25% 40%,rgba(164,102,143,.16),transparent 35%),radial-gradient(ellipse at 75% 55%,rgba(227,146,180,.18),transparent 34%);animation:saturn-haze 54s ease-in-out infinite alternate}
+.saturn-atmosphere__stars{inset:-35%;background-image:radial-gradient(circle at 17px 31px,rgba(255,230,243,.78) 0 1px,transparent 1.8px),radial-gradient(circle at 73px 84px,rgba(230,205,229,.58) 0 1px,transparent 1.7px),radial-gradient(circle at 37px 15px,rgba(255,183,218,.60) 0 1px,transparent 1.8px);background-size:163px 137px,233px 191px,307px 241px;animation:saturn-stars 190s linear infinite}
+.saturn-atmosphere__dust{inset:-15%;background:radial-gradient(ellipse at 48% 55%,transparent 25%,rgba(234,169,200,.08) 36%,transparent 54%);animation:saturn-haze 68s ease-in-out infinite alternate-reverse}
+.saturn-atmosphere[data-paused] i{animation-play-state:paused}
+@keyframes saturn-haze{from{transform:translate3d(-3%,2%,0)}to{transform:translate3d(3%,-2%,0)}}
+@keyframes saturn-stars{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.saturn-atmosphere i{animation:none!important}}

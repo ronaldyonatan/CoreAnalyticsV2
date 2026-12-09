@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import MarketingLanding from './MarketingLanding';
+import { sectionFromHash } from './marketingSections';
 
 // Keep the native App/LoginPortal untouched: it is mounted offscreen only
 // during the handoff, then faded in after its existing WebGL core is ready.
@@ -15,7 +16,7 @@ function isLandingRequest(): boolean {
   if (query.get('core_view') === 'login' || query.get('core_view') === 'app') return false;
   if (query.get('autologin') === 'true' || hashQuery.get('autologin') === 'true') return false;
   if (['token', 'reset_token', 'code'].some(param => query.has(param) || hashQuery.has(param))) return false;
-  if (hash && !/^#(?:home|platform|capabilities|studio|analytics|intelligence|security|future|contact)$/.test(hash)) return false;
+  if (hash && !sectionFromHash(hash)) return false;
   return true;
 }
 

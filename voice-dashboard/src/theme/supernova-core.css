@@ -1,0 +1,33 @@
+.supernova-core { filter:none; overflow:visible; }
+.supernova-core .supernova-core__canvas { position:absolute; inset:-22%; z-index:2; width:144%; height:144%; pointer-events:none; }
+/* Retain the original orb size and use it as the transition measurement. */
+.supernova-core .supernova-core__shell { width:25%!important; z-index:1; animation:none!important; }
+.login-solaris-core-stage .supernova-core .supernova-core__shell { width:40%!important; }
+.supernova-core__star { position:absolute; inset:0; border-radius:50%; background:radial-gradient(circle at 40% 35%,#fff9e9 0 3%,#ffe1df 14%,#f8b5e4 35%,#b76de2 68%,#56337d 100%); box-shadow:0 0 20px rgba(255,219,247,.8),0 0 55px rgba(215,117,231,.55),0 0 95px rgba(142,102,223,.28); }
+
+/* Login controls use each theme's palette while keeping status colours intact. */
+[data-theme] .login-hud-surface [data-tour="login-auth-modes"],
+[data-theme] .login-hud-surface .login-profile-row,
+[data-theme] .login-hud-surface .login-auth-action:not([class*="emerald-"]):not([class*="amber-"]) {
+  background:var(--core-control)!important;
+  border-color:var(--core-border)!important;
+}
+[data-theme] .login-hud-surface [data-tour="login-auth-modes"] button[class*="bg-sky-"] {
+  color:var(--core-primary-soft)!important;
+  background:rgba(var(--core-primary-rgb),.16)!important;
+  border-color:var(--core-border-strong)!important;
+  box-shadow:inset 0 0 18px rgba(var(--core-primary-rgb),.08)!important;
+}
+[data-theme] .login-hud-surface :is(.login-profile-row,.login-auth-action) [class*="text-sky-"] { color:var(--core-primary-soft)!important; }
+[data-theme] .login-hud-surface :is(.login-profile-row,.login-auth-action) [class*="text-slate-"] { color:var(--core-text-secondary)!important; }
+[data-theme] .login-hud-surface input { background:var(--core-control)!important; border-color:var(--core-border)!important; color:var(--core-text)!important; }
+
+/* The login's shared 3D field replaces the repeating tiled star layers. */
+.login-portal-root :is(.venus-atmosphere-stardust,.solar-ember-stars,.supernova-stars,.saturn-atmosphere__stars) { visibility:hidden; }
+
+/* Tint the existing blue artwork while retaining its highlights and transparency. */
+[data-theme="aurora"] img:is([alt="Core Analytics"],[alt="CoreAnalytics"]) { filter:hue-rotate(-22deg) saturate(1.15) drop-shadow(0 0 8px rgba(89,232,245,.22))!important; }
+[data-theme="lunar-dawn"] img:is([alt="Core Analytics"],[alt="CoreAnalytics"]) { filter:hue-rotate(180deg) saturate(1.1) drop-shadow(0 0 8px rgba(243,191,131,.22))!important; }
+[data-theme="jec-skywave"] img:is([alt="Core Analytics"],[alt="CoreAnalytics"]) { filter:hue-rotate(70deg) saturate(1.1) drop-shadow(0 0 8px rgba(212,165,255,.22))!important; }
+[data-theme="saturn-veil"] img:is([alt="Core Analytics"],[alt="CoreAnalytics"]) { filter:hue-rotate(120deg) saturate(1.05) drop-shadow(0 0 8px rgba(245,169,201,.22))!important; }
+[data-theme="lunar-eclipse"] img:is([alt="Core Analytics"],[alt="CoreAnalytics"]) { filter:hue-rotate(20deg) saturate(.85) drop-shadow(0 0 8px rgba(142,223,244,.2))!important; }

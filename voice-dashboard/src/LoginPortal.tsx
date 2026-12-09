@@ -30,6 +30,13 @@ import * as THREE from 'three';
 import { orbState, orbLoginPhase } from './theme/orbState';
 import type { OrbState } from './theme/orbState';
 import { useTheme } from './theme/ThemeContext';
+import VenusAtmosphere from './theme/VenusAtmosphere';
+import SolarEmberAtmosphere from './theme/SolarEmberAtmosphere';
+import SolarEmberCore from './theme/SolarEmberCore';
+import SupernovaAtmosphere from './theme/SupernovaAtmosphere';
+import SupernovaCore from './theme/SupernovaCore';
+import SaturnAtmosphere from './theme/SaturnAtmosphere';
+import SaturnCore from './theme/SaturnCore';
 import LoginSpotlightTour, { type LoginTourStepId } from './onboarding/LoginSpotlightTour';
 import ThemeSwitcher from './components/ThemeSwitcher';
 import LanguageSwitcher from './components/LanguageSwitcher';
@@ -335,12 +342,19 @@ class SciFiAudio {
 
 function CyberTunnelBackground({
   phase,
+  overlay = false,
+  naturalMotion = false,
 }: {
   phase: PortalPhase;
+  overlay?: boolean;
+  naturalMotion?: boolean;
 }) {
-  const login = useTheme().theme.login;
+  const theme = useTheme().theme;
+  const login = theme.login;
   const motionRate = useContext(StudioMotionRate);
   const pointsRef = useRef<THREE.Points>(null!);
+  const motionTime = useRef(0);
+  const motionSeed = useMemo(() => Math.random() * Math.PI * 2, []);
 
   /*
     Background ini sengaja memakai formula dari LoginPortal asli:
@@ -384,13 +398,21 @@ function CyberTunnelBackground({
         ? 0.12
         : 0.10;
 
-    pointsRef.current.rotation.z -= delta * speed * motionRate;
+    const step = Math.min(delta, .1) * motionRate;
+    motionTime.current += step;
+    const t = motionTime.current;
+    const variation = naturalMotion ? 1 + .20 * Math.sin(t * .053 + motionSeed) + .09 * Math.sin(t * .031 + motionSeed * 2) : 1;
+    pointsRef.current.rotation.z -= step * speed * variation;
+    if (naturalMotion) {
+      pointsRef.current.rotation.x = .08 * Math.sin(t * .022 + motionSeed);
+      pointsRef.current.rotation.y = .10 * Math.sin(t * .017 + motionSeed * 1.7);
+    }
   });
 
   return (
     <>
-      {login.spaceBackgroundEnabled && <color attach="background" args={['#010611']} />}
-      {login.spaceFogEnabled && <fog attach="fog" args={['#010611', 3, 18]} />}
+      {!overlay && login.spaceBackgroundEnabled && <color attach="background" args={['#010611']} />}
+      {!overlay && login.spaceFogEnabled && <fog attach="fog" args={['#010611', 3, 18]} />}
       <ambientLight intensity={login.spaceAmbientIntensity} />
 
       <Points
@@ -401,11 +423,11 @@ function CyberTunnelBackground({
       >
         <PointMaterial
           transparent
-          color={login.starColor}
-          size={login.starSize}
+          color={overlay && theme.id !== 'cosmic-black' ? theme.three.star : login.starColor}
+          size={overlay && theme.id !== 'cosmic-black' ? Math.max(login.starSize, .045) : login.starSize}
           sizeAttenuation
           depthWrite={false}
-          opacity={login.starOpacity}
+          opacity={overlay && theme.id !== 'cosmic-black' ? Math.max(login.starOpacity, .7) : login.starOpacity}
           blending={THREE.AdditiveBlending}
         />
       </Points>
@@ -415,10 +437,22 @@ function CyberTunnelBackground({
 
 function SpaceScene({
   phase,
+  naturalMotion = false,
 }: {
   phase: PortalPhase;
+  naturalMotion?: boolean;
 }) {
-  return <CyberTunnelBackground phase={phase} />;
+  return <CyberTunnelBackground phase={phase} naturalMotion={naturalMotion} />;
+}
+
+/** Shared transparent starfield for workspace backgrounds. */
+export function ThemeStarField({ paused = false, motionRate = .75 }: { paused?: boolean; motionRate?: number }) {
+  const { themeId } = useTheme();
+  return <div className="core-theme-starfield" aria-hidden="true">
+    <Canvas frameloop={paused ? 'never' : 'always'} camera={{ position: [0, 1.3, 11], fov: 52 }} dpr={1} gl={{ alpha: true, antialias: false }}>
+      <StudioMotionRate.Provider value={motionRate}><CyberTunnelBackground phase="idle" overlay naturalMotion={themeId !== 'cosmic-black'} /></StudioMotionRate.Provider>
+    </Canvas>
+  </div>;
 }
 
 /* =========================================================
@@ -1460,11 +1494,17 @@ function CoreScene({
 function AuroraSkyCanvas({
   phase,
   motionRate = 1,
+  frameRate = 24,
+  resolutionScale = 1,
 }: {
   phase: PortalPhase;
   motionRate?: number;
+  frameRate?: number;
+  resolutionScale?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const phaseRef = useRef(phase);
+  useEffect(() => { phaseRef.current = phase; }, [phase]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -1520,17 +1560,12 @@ function AuroraSkyCanvas({
           window.devicePixelRatio ||
             1,
           1.25
-        );
+        ) * resolutionScale;
 
-      canvas.width =
-        Math.floor(
-          width * dpr
-        );
-
-      canvas.height =
-        Math.floor(
-          height * dpr
-        );
+      const pixelWidth = Math.floor(width * dpr);
+      const pixelHeight = Math.floor(height * dpr);
+      if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+      if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     };
 
     resize();
@@ -1872,7 +1907,7 @@ function AuroraSkyCanvas({
     const draw = (
       now: number
     ) => {
-      if (now - lastFrame < 1000 / 24) {
+      if (now - lastFrame < 1000 / frameRate) {
         raf = requestAnimationFrame(draw);
         return;
       }
@@ -2061,9 +2096,9 @@ function AuroraSkyCanvas({
 
       /* Extra energy when transitioning */
       if (
-        phase ===
+        phaseRef.current ===
           'charging' ||
-        phase ===
+        phaseRef.current ===
           'portal'
       ) {
         ctx.fillStyle =
@@ -2095,7 +2130,7 @@ function AuroraSkyCanvas({
 
       resizeObserver.disconnect();
     };
-  }, [phase, motionRate]);
+  }, [motionRate, frameRate, resolutionScale]);
 
   return (
     <canvas
@@ -2117,9 +2152,13 @@ function AuroraSkyCanvas({
 function SolarisSkyCanvas({
   phase,
   motionRate = 1,
+  frameRate = 60,
+  resolutionScale = 1,
 }: {
   phase: PortalPhase;
   motionRate?: number;
+  frameRate?: number;
+  resolutionScale?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -2134,14 +2173,17 @@ function SolarisSkyCanvas({
     let width = 0;
     let height = 0;
     let dpr = 1;
+    let lastFrame = -Infinity;
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       width = Math.max(1, Math.floor(rect.width));
       height = Math.max(1, Math.floor(rect.height));
-      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5) * resolutionScale;
+      const pixelWidth = Math.floor(width * dpr), pixelHeight = Math.floor(height * dpr);
+      // Reassigning a canvas size clears it, even when the size is unchanged.
+      if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+      if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     };
 
     resize();
@@ -2385,6 +2427,8 @@ function SolarisSkyCanvas({
     };
 
     const draw = (now: number) => {
+      if (now - lastFrame < 1000 / frameRate) { raf = requestAnimationFrame(draw); return; }
+      lastFrame = now;
       const time = now * 0.001 * motionRate;
       const activity =
         phase === 'portal'
@@ -2457,7 +2501,7 @@ function SolarisSkyCanvas({
       cancelAnimationFrame(raf);
       resizeObserver.disconnect();
     };
-  }, [phase, motionRate]);
+  }, [phase, motionRate, frameRate, resolutionScale]);
 
   return (
     <canvas
@@ -2849,8 +2893,10 @@ function AuroraOrbSurfaceCanvas({ motionRate = 1 }: { motionRate?: number }) {
       height = Math.max(1, Math.floor(rect.height));
       dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
+      const pixelWidth = Math.floor(width * dpr);
+      const pixelHeight = Math.floor(height * dpr);
+      if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+      if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     };
 
     resize();
@@ -3237,28 +3283,36 @@ function useStudioAnimationRate(paused: boolean, motionRate: number) {
 }
 
 /** The idle login atmosphere and core are shared with the Data Studio command center. */
-export function LoginAtmosphere({ paused = false, motionRate = 1 }: { paused?: boolean; motionRate?: number }) {
-  const login = useTheme().theme.login;
-  const motionRef = useStudioAnimationRate(paused, motionRate);
+export function LoginAtmosphere({ paused = false, motionRate = 1, auroraLightweight = false, solarLightweight = false, sharedStars = false }: { paused?: boolean; motionRate?: number; auroraLightweight?: boolean; solarLightweight?: boolean; sharedStars?: boolean }) {
+  const { themeId, theme } = useTheme();
+  const login = theme.login;
+  // These skies use a shared document clock across Lobby, Studio and EA.
+  // Changing their playback rate on only some screens breaks the handoff.
+  const motionRef = useStudioAnimationRate(paused, themeId === 'solaris' || themeId === 'lunar-dawn' || themeId === 'jec-skywave' || themeId === 'saturn-veil' ? 1 : motionRate);
   return <div ref={motionRef} className={`studio-login-atmosphere ${login.rootClassName}`} aria-hidden="true">
-    {login.solarAtmosphere && <div className="login-solaris-sky absolute inset-0 z-0 pointer-events-none"><div className="login-solaris-haze" /><div className="login-solaris-sun-disc" />{!paused && <SolarisSkyCanvas phase="idle" motionRate={motionRate} />}<div className="login-solaris-orbit login-solaris-orbit--a" /><div className="login-solaris-orbit login-solaris-orbit--b" /><div className="login-solaris-horizon" /></div>}
+    {themeId === 'solaris' ? <VenusAtmosphere paused={paused} /> : themeId === 'lunar-dawn' ? <SolarEmberAtmosphere paused={paused} /> : themeId === 'jec-skywave' ? <SupernovaAtmosphere paused={paused} /> : themeId === 'saturn-veil' ? <SaturnAtmosphere paused={paused} /> : login.solarAtmosphere && <div className="login-solaris-sky absolute inset-0 z-0 pointer-events-none"><div className="login-solaris-haze" /><div className="login-solaris-sun-disc" />{!paused && <SolarisSkyCanvas phase="idle" motionRate={motionRate} frameRate={solarLightweight ? 20 : 60} resolutionScale={solarLightweight ? 0.75 : 1} />}<div className="login-solaris-orbit login-solaris-orbit--a" /><div className="login-solaris-orbit login-solaris-orbit--b" /><div className="login-solaris-horizon" /></div>}
     {login.fieldAtmosphere && <div className={`login-jec-sky absolute inset-0 z-0 pointer-events-none ${login.fieldMotionClassName}`}><div className="login-jec-sky__deep" /><div className="login-jec-sky__mesh" /><div className="login-jec-sky__wave login-jec-sky__wave--a" /><div className="login-jec-sky__wave login-jec-sky__wave--b" /><div className="login-jec-sky__wave login-jec-sky__wave--c" /><div className="login-jec-sky__dots" /></div>}
-    {login.curtainAtmosphere && <div className="login-aurora-sky absolute inset-0 z-0 pointer-events-none">{!paused && <AuroraSkyCanvas phase="idle" motionRate={motionRate} />}<div className="login-aurora-mountain login-aurora-mountain--far" /><div className="login-aurora-mountain login-aurora-mountain--near" /><div className="login-aurora-reflection absolute inset-x-0 bottom-0 h-[20%]" /></div>}
-    {login.spaceBackdrop && !paused && <div className="absolute inset-0 z-0 pointer-events-none"><Canvas style={{ pointerEvents: 'none' }} camera={{ position: [0, 1.3, 11], fov: 52 }} dpr={[1, 1.4]} gl={{ antialias: true }}><StudioMotionRate.Provider value={motionRate}><SpaceScene phase="idle" /></StudioMotionRate.Provider></Canvas></div>}
+    {login.curtainAtmosphere && <div className="login-aurora-sky absolute inset-0 z-0 pointer-events-none">{!paused && <AuroraSkyCanvas phase="idle" motionRate={motionRate} frameRate={auroraLightweight ? 14 : 24} resolutionScale={auroraLightweight ? 0.75 : 1} />}<div className="login-aurora-mountain login-aurora-mountain--far" /><div className="login-aurora-mountain login-aurora-mountain--near" /><div className="login-aurora-reflection absolute inset-x-0 bottom-0 h-[20%]" /></div>}
+    {!sharedStars && login.spaceBackdrop && !paused && <div className="absolute inset-0 z-0 pointer-events-none"><Canvas style={{ pointerEvents: 'none' }} camera={{ position: [0, 1.3, 11], fov: 52 }} dpr={[1, 1.4]} gl={{ antialias: true }}><StudioMotionRate.Provider value={motionRate}>{themeId === 'cosmic-black' ? <SpaceScene phase="idle" /> : <CyberTunnelBackground phase="idle" overlay naturalMotion />}</StudioMotionRate.Provider></Canvas></div>}
+    {!sharedStars && !login.spaceBackdrop && !paused && !['solaris','lunar-dawn','jec-skywave','saturn-veil'].includes(themeId) && <ThemeStarField motionRate={motionRate} />}
     {login.staticSky && <div className={`login-static-sky ${login.staticSkyClassName}`} />}
     {login.nebula && <div className="absolute inset-0 z-[1] pointer-events-none bg-[radial-gradient(ellipse_at_78%_28%,rgba(0,140,255,.13)_0%,rgba(30,70,180,.045)_24%,transparent_48%),radial-gradient(ellipse_at_24%_72%,rgba(0,110,255,.070)_0%,transparent_38%),radial-gradient(ellipse_at_52%_48%,rgba(18,55,120,.055)_0%,transparent_42%)]" />}
-    {login.plasmaRibbons && <SolarisHorizontalRibbonsSvg phase="idle" />}
-    {login.heliosCrown && <SolarisHeliosCrownSvg phase="idle" />}
+    {login.plasmaRibbons && themeId !== 'solaris' && themeId !== 'lunar-dawn' && themeId !== 'jec-skywave' && themeId !== 'saturn-veil' && <SolarisHorizontalRibbonsSvg phase="idle" />}
+    {login.heliosCrown && themeId !== 'solaris' && themeId !== 'lunar-dawn' && themeId !== 'jec-skywave' && themeId !== 'saturn-veil' && !solarLightweight && <SolarisHeliosCrownSvg phase="idle" />}
   </div>;
 }
 
 export function LoginIdleCore({ paused = false, motionRate = 1, state = 'idle' }: { paused?: boolean; motionRate?: number; state?: OrbState }) {
   const phase = orbLoginPhase(state);
   const listening = state === 'armed';
-  const login = useTheme().theme.login;
+  const { themeId, theme } = useTheme();
+  const login = theme.login;
   const motionRef = useStudioAnimationRate(paused, motionRate);
   return <div ref={motionRef} className="studio-login-core" data-orb-state={state} aria-hidden="true">
-    {login.stellarCore && <div className="login-solaris-core"><div className="login-solaris-core-rayfield" /><div className="login-solaris-core-aura" /><div className="login-solaris-core-orbit login-solaris-core-orbit--a" /><div className="login-solaris-core-orbit login-solaris-core-orbit--b" /><div className="login-solaris-core-orbit login-solaris-core-orbit--c" /><div className="login-solaris-core-shell"><div className="login-solaris-core-limb" /><div className="login-solaris-core-surface"><div className="login-solaris-core-granulation" /><div className="login-solaris-core-stream login-solaris-core-stream--a" /><div className="login-solaris-core-stream login-solaris-core-stream--b" /><div className="login-solaris-core-stream login-solaris-core-stream--c" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--a" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--b" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--c" /><div className="login-solaris-core-inner" /></div></div><div className="login-solaris-core-spaceAmbientIntensity">SOLARIS CORE</div></div>}
+    {themeId === 'lunar-dawn' && <SolarEmberCore paused={paused} />}
+    {themeId === 'jec-skywave' && <SupernovaCore paused={paused} />}
+    {themeId === 'saturn-veil' && <SaturnCore paused={paused} />}
+    {login.stellarCore && themeId !== 'lunar-dawn' && themeId !== 'jec-skywave' && themeId !== 'saturn-veil' && <div className="login-solaris-core"><div className="login-solaris-core-rayfield" /><div className="login-solaris-core-aura" /><div className="login-solaris-core-orbit login-solaris-core-orbit--a" /><div className="login-solaris-core-orbit login-solaris-core-orbit--b" /><div className="login-solaris-core-orbit login-solaris-core-orbit--c" /><div className="login-solaris-core-shell"><div className="login-solaris-core-limb" /><div className="login-solaris-core-surface"><div className="login-solaris-core-granulation" /><div className="login-solaris-core-stream login-solaris-core-stream--a" /><div className="login-solaris-core-stream login-solaris-core-stream--b" /><div className="login-solaris-core-stream login-solaris-core-stream--c" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--a" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--b" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--c" /><div className="login-solaris-core-inner" /></div></div><div className="login-solaris-core-spaceAmbientIntensity">{login.coreLabel}</div></div>}
     {login.nexusOrb && <AuroraOrbVisual phase={phase} isListening={listening} isSpeaking={false} paused={paused} motionRate={motionRate} />}
     {login.brandOrb && <JecBrandOrb phase={phase} isListening={listening} isSpeaking={false} />}
     {login.staticCore && <div className="login-static-core"><div className="login-static-core__diamond"><span className="login-static-core__surface"><i /><i /></span></div><div className="login-static-core__caption">{login.staticCoreLabel}</div></div>}
@@ -3273,7 +3327,8 @@ export function LoginIdleCore({ paused = false, motionRate = 1, state = 'idle' }
 export default function LoginPortal({
   onLoginSuccess,
 }: LoginPortalProps) {
-  const login = useTheme().theme.login;
+  const { themeId, theme } = useTheme();
+  const login = theme.login;
   const { language } = useSpotlightLanguage();
 
   const authenticatedSessionRef = useRef<AuthenticatedUser | null>(null);
@@ -3707,16 +3762,8 @@ export default function LoginPortal({
           greeting
         );
 
-        /*
-          Manual username/password login can pass waitForGreeting = false.
-          In that mode the greeting still plays, but it no longer blocks
-          the portal transition.
-        */
+        // The lobby plays the greeting after the transition completes.
         if (!waitForGreeting) {
-          void speakText(
-            greeting
-          );
-
           beginPortalTransition(
             userName
           );
@@ -4919,7 +4966,7 @@ export default function LoginPortal({
           Bright solar atmosphere. V18 keeps the polished Helios Crown and Stellar Core, with only three subtle left-to-right plasma ribbons adding gentle depth behind the core.
       =================================================== */}
 
-      {login.solarAtmosphere && (
+      {themeId === 'solaris' ? <VenusAtmosphere /> : themeId === 'lunar-dawn' ? <SolarEmberAtmosphere /> : themeId === 'jec-skywave' ? <SupernovaAtmosphere /> : themeId === 'saturn-veil' ? <SaturnAtmosphere /> : login.solarAtmosphere && (
         <div
           className="login-solaris-sky absolute inset-0 z-0 pointer-events-none"
           aria-hidden="true"
@@ -4975,7 +5022,7 @@ export default function LoginPortal({
           Solaris also avoids mounting a hidden space Canvas.
       =================================================== */}
 
-      {login.spaceBackdrop && (
+      {login.spaceBackdrop && themeId === 'cosmic-black' && (
         <div className="absolute inset-0 z-0 pointer-events-none">
           <Canvas
             style={{ pointerEvents: 'none' }}
@@ -4998,6 +5045,7 @@ export default function LoginPortal({
           >
             <SpaceScene
               phase={phase}
+              naturalMotion
             />
           </Canvas>
         </div>
@@ -5011,6 +5059,14 @@ export default function LoginPortal({
           }`}
           aria-hidden="true"
         />
+      )}
+
+      {themeId !== 'cosmic-black' && (
+        <div className="login-theme-starfield absolute inset-0 z-[1] pointer-events-none" aria-hidden="true">
+          <Canvas style={{ pointerEvents: 'none' }} camera={{ position: [0, 1.3, 11], fov: 52 }} dpr={1} gl={{ alpha: true, antialias: false }}>
+            <CyberTunnelBackground phase={phase} overlay naturalMotion />
+          </Canvas>
+        </div>
       )}
 
       {/* ===================================================
@@ -5057,12 +5113,12 @@ export default function LoginPortal({
       {/* SOLARIS HORIZONTAL PLASMA RIBBONS — V18 FINAL
           Aurora-inspired up/down curtains add slow atmospheric motion behind
           the Helios Crown without covering the Stellar Core. */}
-      {login.plasmaRibbons && <SolarisHorizontalRibbonsSvg phase={phase} />}
+      {login.plasmaRibbons && themeId !== 'solaris' && themeId !== 'lunar-dawn' && themeId !== 'jec-skywave' && themeId !== 'saturn-veil' && <SolarisHorizontalRibbonsSvg phase={phase} />}
 
       {/* SOLARIS HELIOS CROWN — FINAL V16
           A breathing radial corona surrounds a living stellar plasma core while
           pressure waves, solar wind, and an occasional flare radiate out. */}
-      {login.heliosCrown && <SolarisHeliosCrownSvg phase={phase} />}
+      {login.heliosCrown && themeId !== 'solaris' && themeId !== 'lunar-dawn' && themeId !== 'jec-skywave' && themeId !== 'saturn-veil' && <SolarisHeliosCrownSvg phase={phase} />}
 
       {/* ===================================================
           TOP HUD
@@ -5896,7 +5952,7 @@ export default function LoginPortal({
                   : 'duration-700 scale-100 opacity-100 lg:translate-x-[23vw]'
               }`}
             >
-              <div className="login-solaris-core">
+              {themeId === 'lunar-dawn' ? <SolarEmberCore /> : themeId === 'jec-skywave' ? <SupernovaCore /> : themeId === 'saturn-veil' ? <SaturnCore /> : <div className="login-solaris-core">
                 <div className="login-solaris-core-rayfield" />
                 <div className="login-solaris-core-aura" />
                 <div className="login-solaris-core-orbit login-solaris-core-orbit--a" />
@@ -5915,8 +5971,8 @@ export default function LoginPortal({
                     <div className="login-solaris-core-inner" />
                   </div>
                 </div>
-                <div className="login-solaris-core-spaceAmbientIntensity">SOLARIS CORE</div>
-              </div>
+                <div className="login-solaris-core-spaceAmbientIntensity">{login.coreLabel}</div>
+              </div>}
             </div>
           )}
 

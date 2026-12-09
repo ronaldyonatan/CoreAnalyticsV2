@@ -1,3 +1,6 @@
+import type { ProjectTask } from './projectTimeline';
+import type { ProjectWorkspaceData } from './projectRecords';
+
 export const departments = ['IT', 'BisDev', 'Marketing', 'HC', 'Operational', 'Legal', 'Finance', 'Accounting', 'SPI', 'Optik', 'SNM', 'Procurement', 'Logistik'];
 export const perspectives = ['Financial', 'Customer', 'Internal Process', 'Learning & Growth'];
 export const categories = ['Investasi', 'Instrument support', 'Operasional', 'Maintenance'];
@@ -16,40 +19,25 @@ export const organizationUnits = [
 ];
 export type Plan = { id: string; year: number; subject: string; description: string; pic: string };
 export type KPI = { id: string; year: number; plan: string; name: string; note: string; target: string; unit: string; pic: string };
-export type Role = { department: string; pic: string; description: string };
+export type Role = { department: string; pic: string; description: string; dueDate?: string };
 export type CostKind = 'direct' | 'expense' | 'asset';
-export type Budget = { id: string; name: string; category: string; month: number; amount: number; coa: string; kind: CostKind | ''; service: number; life: number };
-export type Activity = { id: string; year: number; entity: string; name: string; kpi: string; pic: string; target: string; perspective: string; notes: string; data: string; roles: Role[]; volume: number; price: number; cost: number; from: number; to: number; budget: Budget[] };
+export type Budget = { id: string; name: string; category: string; month: number; amount: number; coa: string; kind: CostKind | ''; service: number; life: number; dueDate?: string; description?: string };
+export type Activity = { id: string; year: number; entity: string; name: string; kpi: string; pic: string; target: string; perspective: string; notes: string; notesHtml?: string; data: string; roles: Role[]; volume: number; price: number; cost: number; from: number; to: number; budget: Budget[]; ownerUserId?: string; ownerDivision?: string; startDate?: string; endDate?: string; patientTarget?: number | null; revenueTarget?: number | null; outcomeChange?: string; outcomeMeasure?: string; outcomeBaseline?: string; outcomeTarget?: string; outcomeUnit?: string; outcomeDate?: string; suggestedPerspective?: string };
 export type CashKind = 'revenue' | 'direct' | 'expense' | 'depr';
 export type Manual = { id: string; name: string; kind: CashKind; from: number; to: number; amount: number };
 export type Cascade = { id: string; year: number; parent: string; level: string; name: string; target: string; owner: string };
 export type Field = { id: string; label: string; type: 'text' | 'textarea' | 'integer' | 'number' | 'currency' | 'percent' | 'date' | 'select' | 'boolean'; unit?: string; required?: boolean; min?: string; max?: string; hint?: string; options?: string[] };
 export type Section = { id: string; title: string; desc?: string; guide?: string; groups: { id: string; title: string; desc?: string; repeat?: boolean; fields: Field[] }[] };
-export type State = { demoSampleVersion?: number; v9TemplateInstalled?: boolean; plans: Plan[]; kpis: KPI[]; activities: Activity[]; cascade: Cascade[]; templates: Record<number, Section[]>; templateDrafts?: Record<number, Section[]>; published: number[]; regular: Record<string, Budget[]>; manual: Record<string, Manual[]>; unitRows: Record<string, Record<string, string>[]> };
+export type State = { renstraStart?: number; plans: Plan[]; kpis: KPI[]; activities: Activity[]; projectTasks?: Record<string, ProjectTask[]>; projectWorkspaces?: Record<string, ProjectWorkspaceData>; cascade: Cascade[]; templates: Record<number, Section[]>; templateDrafts?: Record<number, Section[]>; published: number[]; regular: Record<string, Budget[]>; manual: Record<string, Manual[]>; unitRows: Record<string, Record<string, string>[]> };
 export const scope = (year: number, entity: string) => `${year}/${entity}`;
 export const uid = () => crypto.randomUUID();
 export const newBudget = (): Budget => ({ id: uid(), name: '', category: categories[0], month: 1, amount: 0, coa: '', kind: '', service: 1, life: 12 });
 export const newActivity = (year: number, entity: string): Activity => ({ id: uid(), year, entity, name: '', kpi: '', pic: '', target: '', perspective: perspectives[0], notes: '', data: '', roles: [], volume: 0, price: 0, cost: 0, from: 1, to: 12, budget: [] });
 
-export interface StrategyDemoRepository {
-  load(): State;
-  save(value: State): boolean;
-}
-const storageKey = 'coreanalytics:enterprise-architecture:demo:v1';
-const defaults: State = {
-  demoSampleVersion: 1,
-  plans: [
-    { id: 'ren-27', year: 2027, subject: 'Pertumbuhan bisnis dan keberlangsungan layanan', description: 'Memperluas akses pasien, mengembangkan kemitraan penjamin dan meningkatkan efisiensi operasional.', pic: 'Corporate Management' },
-    { id: 'demo-ren-digital-27', year: 2027, subject: 'Transformasi layanan digital', description: 'Meningkatkan kemudahan akses dan pengalaman pasien melalui layanan digital yang terintegrasi.', pic: '' },
-    { id: 'demo-ren-governance-27', year: 2027, subject: 'Penguatan tata kelola dan kepatuhan', description: 'Memperkuat kepatuhan, pengelolaan risiko dan kualitas proses di seluruh organisasi.', pic: '' },
-  ],
-  kpis: [
-    { id: 'kpi-27', year: 2027, plan: 'ren-27', name: 'Pertumbuhan bisnis penjamin', note: 'Contoh target pertumbuhan kemitraan penjamin per tahun.', target: '5', unit: '%', pic: 'Marketing' },
-    { id: 'demo-kpi-digital-27', year: 2027, plan: 'demo-ren-digital-27', name: 'Adopsi pendaftaran digital', note: 'Contoh target proporsi pendaftaran melalui kanal digital.', target: '60', unit: '%', pic: 'IT' },
-    { id: 'demo-kpi-compliance-27', year: 2027, plan: 'demo-ren-governance-27', name: 'Pemenuhan dokumen perizinan', note: 'Contoh target dokumen perizinan yang berlaku dan ditinjau tepat waktu.', target: '100', unit: '%', pic: 'Legal' },
-  ],
-  activities: [], cascade: [], templates: {}, published: [], regular: {}, manual: {}, unitRows: {},
-};
+export const emptyWorkspace = (): State => ({
+  renstraStart: 2027, plans: [], kpis: [], activities: [], cascade: [],
+  templates: {}, published: [], regular: {}, manual: {}, unitRows: {},
+});
 export function v9Template(year: number): Section[] {
   const field = (id: string, label: string, type: Field['type'] = 'text', extra: Partial<Field> = {}): Field =>
     ({ id: `v9-${id}`, label, type, required: true, ...extra });
@@ -72,34 +60,6 @@ export function v9Template(year: number): Section[] {
     ] },
   ];
 }
-function installV9(data: State): State {
-  if (data.v9TemplateInstalled) return data;
-  const year = 2027;
-  const draft = data.templateDrafts?.[year] ?? data.templates[year] ?? [];
-  const existing = new Set(draft.map(section => section.id));
-  const additions = v9Template(year).filter(section => !existing.has(section.id));
-  return { ...data, templateDrafts: { ...data.templateDrafts, [year]: [...draft, ...additions] }, v9TemplateInstalled: true };
-}
-export const demoRepository: StrategyDemoRepository = {
-  load() {
-    try {
-      const data = JSON.parse(localStorage.getItem(storageKey) || 'null');
-      if (data && Array.isArray(data.plans) && Array.isArray(data.kpis) && Array.isArray(data.activities)) {
-        if (!data.demoSampleVersion) {
-          const plans = defaults.plans.filter(sample => !data.plans.some((item: Plan) => item.id === sample.id));
-          const kpis = defaults.kpis.filter(sample => !data.kpis.some((item: KPI) => item.id === sample.id));
-          return installV9({ ...structuredClone(defaults), ...data, plans: [...data.plans, ...structuredClone(plans)], kpis: [...data.kpis, ...structuredClone(kpis)], demoSampleVersion: 1 });
-        }
-        return installV9({ ...structuredClone(defaults), ...data });
-      }
-    } catch { /* Demo storage is optional. */ }
-    return installV9(structuredClone(defaults));
-  },
-  save(value) {
-    try { localStorage.setItem(storageKey, JSON.stringify(value)); return true; }
-    catch { return false; }
-  },
-};
 const base = () => ({ revenue: 0, direct: 0, expense: 0, depr: 0, capex: 0 });
 type Month = ReturnType<typeof base>;
 const keys = Object.keys(base()) as (keyof Month)[];
@@ -118,7 +78,8 @@ export function projectProjection(activity: Activity | null, budget: Budget[] = 
     const duration = activity.to - activity.from + 1;
     for (let month = activity.from; month <= activity.to; month++) {
       const volume = Math.floor(activity.volume / duration) + (month - activity.from < activity.volume % duration ? 1 : 0);
-      rows[month - 1].revenue += volume * activity.price;
+      // Q&A revenue is an explicit total in Rp juta, never a price per patient.
+      rows[month - 1].revenue += activity.revenueTarget != null ? activity.revenueTarget / duration : volume * activity.price;
       rows[month - 1].direct += volume * activity.cost;
     }
   }
