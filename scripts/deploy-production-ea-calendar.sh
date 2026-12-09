@@ -167,16 +167,15 @@ ssh -MNf -S "$control" "$ecs"
 remote=$(ssh -S "$control" "$ecs" 'umask 077; mktemp -d /tmp/coreanalytics-calendar-release.XXXXXXXX')
 [[ $remote =~ ^/tmp/coreanalytics-calendar-release\.[A-Za-z0-9]+$ ]]
 scp -o "ControlPath=$control" "$0" voice-auth-backend/app/routes/enterprise_architecture_api.py voice-auth-backend/app/services/{ea_calendar_invites,ea_invitation_queue,ea_invitation_worker}.py "$ecs:$remote/"
-ssh -S "$control" "$ecs" "bash '$remote/deploy-production-ea-calendar.sh' --prepare-server '$remote'"
-ssh -S "$control" "$ecs" 'docker save coreanalytics-calendar-backend:95c87f6' | docker load
 harbor=172.16.20.178/coreanalytics
 registry=container-registry-1-registry.ap-southeast-5.cr.aliyuncs.com/poc-acs/coreanalytics
 tag=v1.3.0-ea-95c87f6
-docker tag coreanalytics-calendar-backend:95c87f6 "$harbor/studio-worker:$tag"
-docker push "$harbor/studio-worker:$tag"
-docker pull --platform linux/amd64 "$harbor/studio-worker:$tag"
-docker pull --platform linux/amd64 "$harbor/voice-dashboard:$tag"
-docker tag "$harbor/studio-worker:$tag" "$registry/studio-worker:$tag"
-docker tag "$harbor/voice-dashboard:$tag" "$registry/voice-dashboard:$tag"
-docker save "$registry/studio-worker:$tag" "$registry/voice-dashboard:$tag" | ssh -S "$control" "$ecs" 'docker load'
+echo 'Memeriksa akses Docker server ke image frontend di Harbor...'
+if ! ssh -S "$control" "$ecs" "docker pull --platform linux/amd64 '$harbor/voice-dashboard:$tag'"; then
+  echo 'Server belum dapat menarik image Harbor. Periksa login Docker dan sertifikat Harbor di server; deploy belum dijalankan.' >&2
+  exit 1
+fi
+ssh -S "$control" "$ecs" "bash '$remote/deploy-production-ea-calendar.sh' --prepare-server '$remote'"
+echo 'Mengirim image backend langsung dari server ke Harbor...'
+ssh -S "$control" "$ecs" "docker tag coreanalytics-calendar-backend:95c87f6 '$harbor/studio-worker:$tag' && docker push '$harbor/studio-worker:$tag' && docker pull --platform linux/amd64 '$harbor/studio-worker:$tag' && docker tag '$harbor/studio-worker:$tag' '$registry/studio-worker:$tag' && docker tag '$harbor/voice-dashboard:$tag' '$registry/voice-dashboard:$tag'"
 ssh -S "$control" "$ecs" "bash '$remote/deploy-production-ea-calendar.sh' --deploy-server '$remote'"
