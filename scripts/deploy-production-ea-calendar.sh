@@ -81,6 +81,8 @@ if [[ ${1:-} == --deploy-server ]]; then
   compose() { bash scripts/compose-native.sh "$@"; }
   backend=container-registry-1-registry.ap-southeast-5.cr.aliyuncs.com/poc-acs/coreanalytics/studio-worker:v1.3.0-ea-95c87f6
   frontend=container-registry-1-registry.ap-southeast-5.cr.aliyuncs.com/poc-acs/coreanalytics/voice-dashboard:v1.3.0-ea-95c87f6
+  docker push "$backend"
+  docker push "$frontend"
   docker pull --platform linux/amd64 "$backend"
   docker pull --platform linux/amd64 "$frontend"
   backup=$(mktemp -d /tmp/coreanalytics-calendar-rollback.XXXXXXXX)
@@ -169,23 +171,23 @@ scp -o "ControlPath=$control" "$0" voice-auth-backend/app/routes/enterprise_arch
 harbor=172.16.20.178/coreanalytics
 registry=container-registry-1-registry.ap-southeast-5.cr.aliyuncs.com/poc-acs/coreanalytics
 tag=v1.3.0-ea-95c87f6
-production_base="$registry/studio-worker@sha256:b01c6da409a222510080b464ec787c562b3ec8f9fc0da4fb844c8c5a3e75664c"
-echo 'Mengambil image backend production yang tepat dari Aliyun ke Mac...'
-docker pull --platform linux/amd64 "$production_base"
 ssh -S "$control" "$ecs" "bash '$remote/deploy-production-ea-calendar.sh' --prepare-server '$remote'"
-mkdir -p "$stage/build"
-scp -o "ControlPath=$control" "$ecs:$remote/server.py" "$ecs:$remote/studio_native_runtime.py" "$stage/build/"
-cp voice-auth-backend/app/routes/enterprise_architecture_api.py voice-auth-backend/app/services/{ea_calendar_invites,ea_invitation_queue,ea_invitation_worker}.py "$stage/build/"
-chmod 644 "$stage/build"/*.py
-cat > "$stage/build/Dockerfile" <<'DOCKERFILE'
-FROM coreanalytics-calendar-backend-base:95c87f6
-COPY server.py /app/server.py
-COPY studio_native_runtime.py /app/app/studio_native_runtime.py
-COPY enterprise_architecture_api.py /app/app/routes/enterprise_architecture_api.py
-COPY ea_calendar_invites.py ea_invitation_queue.py ea_invitation_worker.py /app/app/services/
-DOCKERFILE
-docker tag "$production_base" coreanalytics-calendar-backend-base:95c87f6
-DOCKER_BUILDKIT=0 docker build --network none --platform linux/amd64 -t "$harbor/studio-worker:$tag" "$stage/build"
+progress() {
+  python3 -c 'import sys,time
+total=0; started=time.monotonic(); last=started
+while True:
+    data=sys.stdin.buffer.read1(1048576)
+    if not data: break
+    sys.stdout.buffer.write(data); total+=len(data)
+    now=time.monotonic()
+    if now-last>=15:
+        print(f"Transfer: {total/1048576:.1f} MiB terkompresi, {int(now-started)} detik", file=sys.stderr, flush=True); last=now
+sys.stdout.buffer.flush()
+print(f"Transfer selesai: {total/1048576:.1f} MiB terkompresi", file=sys.stderr, flush=True)'
+}
+echo 'Memindahkan image backend dari server ke Mac (terkompresi)...'
+ssh -S "$control" "$ecs" 'set -o pipefail; docker save coreanalytics-calendar-backend:95c87f6 | gzip -1' | progress | gunzip | docker load
+docker tag coreanalytics-calendar-backend:95c87f6 "$harbor/studio-worker:$tag"
 docker run --rm --network none --platform linux/amd64 -e CORE_STUDIO_RUNTIME_ROLE=native-worker --entrypoint python "$harbor/studio-worker:$tag" -c 'from app.routes.enterprise_architecture_api import enterprise_architecture_bp; from app.services.ea_invitation_worker import deliver; assert enterprise_architecture_bp.name == "enterprise_architecture"'
 echo 'Mendorong backend ke Harbor...'
 docker push "$harbor/studio-worker:$tag"
@@ -193,7 +195,7 @@ docker pull --platform linux/amd64 "$harbor/studio-worker:$tag"
 docker pull --platform linux/amd64 "$harbor/voice-dashboard:$tag"
 docker tag "$harbor/studio-worker:$tag" "$registry/studio-worker:$tag"
 docker tag "$harbor/voice-dashboard:$tag" "$registry/voice-dashboard:$tag"
-echo 'Menerbitkan kedua image dari Mac ke Aliyun...'
-docker push "$registry/studio-worker:$tag"
-docker push "$registry/voice-dashboard:$tag"
+echo 'Memindahkan image hasil Harbor ke server (terkompresi)...'
+docker save "$registry/studio-worker:$tag" "$registry/voice-dashboard:$tag" | gzip -1 | progress | ssh -S "$control" "$ecs" 'set -o pipefail; gunzip | docker load'
+echo 'Server menerbitkan image ke Aliyun dan memperbarui layanan...'
 ssh -S "$control" "$ecs" "bash '$remote/deploy-production-ea-calendar.sh' --deploy-server '$remote'"
