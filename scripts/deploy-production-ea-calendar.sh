@@ -11,6 +11,7 @@ if [[ ${1:-} == --prepare-server ]]; then
   compose() { bash scripts/compose-native.sh "$@"; }
   auth=$(compose ps -q voice-auth)
   [[ -n $auth ]] || { echo 'Container voice-auth production tidak ditemukan.' >&2; exit 1; }
+  [[ $(docker inspect --format '{{.Image}}' "$auth") == sha256:b01c6da409a222510080b464ec787c562b3ec8f9fc0da4fb844c8c5a3e75664c ]] || { echo 'Image backend production telah berubah; periksa ulang sebelum deploy.' >&2; exit 1; }
   check_pending=1
   if compose ps --status running --services | grep -qx ea-invitation-worker; then check_pending=0; fi
   # Read-only preflight: never create, migrate, or overwrite database objects.
@@ -80,8 +81,6 @@ if [[ ${1:-} == --deploy-server ]]; then
   compose() { bash scripts/compose-native.sh "$@"; }
   backend=container-registry-1-registry.ap-southeast-5.cr.aliyuncs.com/poc-acs/coreanalytics/studio-worker:v1.3.0-ea-95c87f6
   frontend=container-registry-1-registry.ap-southeast-5.cr.aliyuncs.com/poc-acs/coreanalytics/voice-dashboard:v1.3.0-ea-95c87f6
-  docker push "$backend"
-  docker push "$frontend"
   docker pull --platform linux/amd64 "$backend"
   docker pull --platform linux/amd64 "$frontend"
   backup=$(mktemp -d /tmp/coreanalytics-calendar-rollback.XXXXXXXX)
@@ -170,12 +169,31 @@ scp -o "ControlPath=$control" "$0" voice-auth-backend/app/routes/enterprise_arch
 harbor=172.16.20.178/coreanalytics
 registry=container-registry-1-registry.ap-southeast-5.cr.aliyuncs.com/poc-acs/coreanalytics
 tag=v1.3.0-ea-95c87f6
-echo 'Memeriksa akses Docker server ke image frontend di Harbor...'
-if ! ssh -S "$control" "$ecs" "docker pull --platform linux/amd64 '$harbor/voice-dashboard:$tag'"; then
-  echo 'Server belum dapat menarik image Harbor. Periksa login Docker dan sertifikat Harbor di server; deploy belum dijalankan.' >&2
-  exit 1
-fi
+production_base="$registry/studio-worker@sha256:b01c6da409a222510080b464ec787c562b3ec8f9fc0da4fb844c8c5a3e75664c"
+echo 'Mengambil image backend production yang tepat dari Aliyun ke Mac...'
+docker pull --platform linux/amd64 "$production_base"
 ssh -S "$control" "$ecs" "bash '$remote/deploy-production-ea-calendar.sh' --prepare-server '$remote'"
-echo 'Mengirim image backend langsung dari server ke Harbor...'
-ssh -S "$control" "$ecs" "docker tag coreanalytics-calendar-backend:95c87f6 '$harbor/studio-worker:$tag' && docker push '$harbor/studio-worker:$tag' && docker pull --platform linux/amd64 '$harbor/studio-worker:$tag' && docker tag '$harbor/studio-worker:$tag' '$registry/studio-worker:$tag' && docker tag '$harbor/voice-dashboard:$tag' '$registry/voice-dashboard:$tag'"
+mkdir -p "$stage/build"
+scp -o "ControlPath=$control" "$ecs:$remote/server.py" "$ecs:$remote/studio_native_runtime.py" "$stage/build/"
+cp voice-auth-backend/app/routes/enterprise_architecture_api.py voice-auth-backend/app/services/{ea_calendar_invites,ea_invitation_queue,ea_invitation_worker}.py "$stage/build/"
+chmod 644 "$stage/build"/*.py
+cat > "$stage/build/Dockerfile" <<'DOCKERFILE'
+FROM coreanalytics-calendar-backend-base:95c87f6
+COPY server.py /app/server.py
+COPY studio_native_runtime.py /app/app/studio_native_runtime.py
+COPY enterprise_architecture_api.py /app/app/routes/enterprise_architecture_api.py
+COPY ea_calendar_invites.py ea_invitation_queue.py ea_invitation_worker.py /app/app/services/
+DOCKERFILE
+docker tag "$production_base" coreanalytics-calendar-backend-base:95c87f6
+DOCKER_BUILDKIT=0 docker build --network none --platform linux/amd64 -t "$harbor/studio-worker:$tag" "$stage/build"
+docker run --rm --network none --platform linux/amd64 -e CORE_STUDIO_RUNTIME_ROLE=native-worker --entrypoint python "$harbor/studio-worker:$tag" -c 'from app.routes.enterprise_architecture_api import enterprise_architecture_bp; from app.services.ea_invitation_worker import deliver; assert enterprise_architecture_bp.name == "enterprise_architecture"'
+echo 'Mendorong backend ke Harbor...'
+docker push "$harbor/studio-worker:$tag"
+docker pull --platform linux/amd64 "$harbor/studio-worker:$tag"
+docker pull --platform linux/amd64 "$harbor/voice-dashboard:$tag"
+docker tag "$harbor/studio-worker:$tag" "$registry/studio-worker:$tag"
+docker tag "$harbor/voice-dashboard:$tag" "$registry/voice-dashboard:$tag"
+echo 'Menerbitkan kedua image dari Mac ke Aliyun...'
+docker push "$registry/studio-worker:$tag"
+docker push "$registry/voice-dashboard:$tag"
 ssh -S "$control" "$ecs" "bash '$remote/deploy-production-ea-calendar.sh' --deploy-server '$remote'"
