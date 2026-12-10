@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 from app.services.identity_pg_connection import identity_connect
 from app.services.session_security import SESSION_COOKIE, current_session, valid_csrf
 from app.services.ea_invitation_queue import enqueue
+from app.services.ea_narrative_security import safe_narrative
 
 
 enterprise_architecture_bp = Blueprint("enterprise_architecture", __name__, url_prefix="/api/enterprise-architecture")
@@ -27,8 +28,14 @@ def _valid_state(state):
     if any(not isinstance(row, dict) or not isinstance(row.get("id"), str)
            for key in LIST_FIELDS[:-1] for row in state[key]):
         return False
+    independent = state.get("independentProjects", [])
+    if not isinstance(independent, list) or any(not isinstance(item, dict) or not isinstance(item.get("id"), str) for item in independent):
+        return False
+    independent_ids = [item["id"] for item in independent]
+    if len(independent_ids) != len(set(independent_ids)) or set(independent_ids) & {item["id"] for item in state["activities"]}:
+        return False
     if any(not isinstance(activity.get(key), list)
-           for activity in state["activities"] for key in ("roles", "budget")):
+           for activity in [*state["activities"], *independent] for key in ("roles", "budget")):
         return False
     if any(not isinstance(tasks, list) for tasks in state.get("projectTasks", {}).values()):
         return False
@@ -110,6 +117,13 @@ def workspace():
             previous = cursor.fetchone()
             if (previous is None and revision != 0) or (previous is not None and previous[0] != revision):
                 return _reply(409, code="EA_REVISION_CONFLICT")
+            old_state = previous[1] if previous else {}
+            old_activities = {item.get('id'): item for key in ('activities', 'independentProjects') for item in old_state.get(key, []) if isinstance(item, dict)}
+            for item in [*state['activities'], *state.get('independentProjects', [])]:
+                html = item.get('notesHtml')
+                old_html = old_activities.get(item.get('id'), {}).get('notesHtml')
+                if html is not None and html != old_html and not safe_narrative(html):
+                    return _reply(400, code='EA_NARRATIVE_UNSAFE')
             try:
                 enqueue(cursor, previous[1] if previous else None, state)
             except (ValueError, TypeError, AttributeError):

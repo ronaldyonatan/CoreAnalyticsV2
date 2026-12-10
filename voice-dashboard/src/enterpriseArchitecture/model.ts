@@ -20,15 +20,30 @@ export const organizationUnits = [
 export type Plan = { id: string; year: number; subject: string; description: string; pic: string };
 export type KPI = { id: string; year: number; plan: string; name: string; note: string; target: string; unit: string; pic: string };
 export type Role = { department: string; pic: string; description: string; dueDate?: string };
-export type CostKind = 'direct' | 'expense' | 'asset';
+export type CostKind = 'direct' | 'expense' | 'asset' | 'instrument_support' | 'maintenance';
+export type Improvement = { quantity?: number | null; unit?: string; baseline?: string; target?: string; amount?: number | null; description?: string; currentQty?: number | null; targetQty?: number | null; currentValue?: number | null; targetValue?: number | null };
+export type BscAnswers = { learning?: { enabled?: boolean; training?: string; people?: number | null; date?: string; purpose?: string }; customer?: { enabled?: boolean; audience?: string; current?: string; target?: string }; process?: { enabled?: boolean; process?: string; current?: string; target?: string } };
 export type Budget = { id: string; name: string; category: string; month: number; amount: number; coa: string; kind: CostKind | ''; service: number; life: number; dueDate?: string; description?: string };
-export type Activity = { id: string; year: number; entity: string; name: string; kpi: string; pic: string; target: string; perspective: string; notes: string; notesHtml?: string; data: string; roles: Role[]; volume: number; price: number; cost: number; from: number; to: number; budget: Budget[]; ownerUserId?: string; ownerDivision?: string; startDate?: string; endDate?: string; patientTarget?: number | null; revenueTarget?: number | null; outcomeChange?: string; outcomeMeasure?: string; outcomeBaseline?: string; outcomeTarget?: string; outcomeUnit?: string; outcomeDate?: string; suggestedPerspective?: string };
+export type Activity = { source?: 'independent'; id: string; year: number; entity: string; name: string; kpi: string; pic: string; target: string; perspective: string; notes: string; notesHtml?: string; data: string; roles: Role[]; volume: number; price: number; cost: number; from: number; to: number; budget: Budget[]; ownerUserId?: string; ownerDivision?: string; startDate?: string; endDate?: string; patientTarget?: number | null; revenueTarget?: number | null; outcomeChange?: string; outcomeMeasure?: string; outcomeBaseline?: string; outcomeTarget?: string; outcomeUnit?: string; outcomeDate?: string; suggestedPerspective?: string; improvements?: { revenue?: Improvement; cost?: Improvement; other?: Improvement }; bsc?: BscAnswers };
+export function activityPerspectives(activity: Activity): string[] {
+  const result: string[] = [];
+  const filled = (value: unknown) => value !== null && value !== undefined && (typeof value !== 'string' || value.trim() !== '');
+  if (Object.values(activity.improvements ?? {}).some(item => item && Object.values(item).some(filled)) || activity.patientTarget != null || activity.revenueTarget != null) result.push('Financial');
+  if (activity.bsc?.customer?.enabled === true) result.push('Customer');
+  if (activity.bsc?.process?.enabled === true) result.push('Internal Process');
+  if (activity.bsc?.learning?.enabled === true) result.push('Learning & Growth');
+  // Preserve an older mapping until the corresponding new question is answered.
+  const legacy = activity.suggestedPerspective;
+  const answered = legacy === 'Customer' ? activity.bsc?.customer?.enabled : legacy === 'Internal Process' ? activity.bsc?.process?.enabled : legacy === 'Learning & Growth' ? activity.bsc?.learning?.enabled : undefined;
+  if (legacy && perspectives.includes(legacy) && answered === undefined && !result.includes(legacy)) result.push(legacy);
+  return result;
+}
 export type CashKind = 'revenue' | 'direct' | 'expense' | 'depr';
 export type Manual = { id: string; name: string; kind: CashKind; from: number; to: number; amount: number };
 export type Cascade = { id: string; year: number; parent: string; level: string; name: string; target: string; owner: string };
 export type Field = { id: string; label: string; type: 'text' | 'textarea' | 'integer' | 'number' | 'currency' | 'percent' | 'date' | 'select' | 'boolean'; unit?: string; required?: boolean; min?: string; max?: string; hint?: string; options?: string[] };
 export type Section = { id: string; title: string; desc?: string; guide?: string; groups: { id: string; title: string; desc?: string; repeat?: boolean; fields: Field[] }[] };
-export type State = { renstraStart?: number; plans: Plan[]; kpis: KPI[]; activities: Activity[]; projectTasks?: Record<string, ProjectTask[]>; projectWorkspaces?: Record<string, ProjectWorkspaceData>; cascade: Cascade[]; templates: Record<number, Section[]>; templateDrafts?: Record<number, Section[]>; published: number[]; regular: Record<string, Budget[]>; manual: Record<string, Manual[]>; unitRows: Record<string, Record<string, string>[]> };
+export type State = { renstraStart?: number; plans: Plan[]; kpis: KPI[]; activities: Activity[]; independentProjects?: Activity[]; projectTasks?: Record<string, ProjectTask[]>; projectWorkspaces?: Record<string, ProjectWorkspaceData>; cascade: Cascade[]; templates: Record<number, Section[]>; templateDrafts?: Record<number, Section[]>; published: number[]; regular: Record<string, Budget[]>; manual: Record<string, Manual[]>; unitRows: Record<string, Record<string, string>[]> };
 export const scope = (year: number, entity: string) => `${year}/${entity}`;
 export const uid = () => crypto.randomUUID();
 export const newBudget = (): Budget => ({ id: uid(), name: '', category: categories[0], month: 1, amount: 0, coa: '', kind: '', service: 1, life: 12 });
@@ -85,7 +100,7 @@ export function projectProjection(activity: Activity | null, budget: Budget[] = 
   }
   const lines = [...(activity?.budget ?? []), ...budget];
   for (const line of lines) {
-    if (!line.kind) continue;
+    if (!line.kind || line.kind === 'instrument_support' || line.kind === 'maintenance') continue;
     if (line.kind === 'asset') {
       rows[line.month - 1].capex += line.amount;
       for (let i = line.service; i <= 12 && i < line.service + line.life; i++) rows[i - 1].depr += line.amount / line.life;
@@ -94,7 +109,7 @@ export function projectProjection(activity: Activity | null, budget: Budget[] = 
   for (const line of manual) {
     for (let i = line.from; i <= line.to; i++) rows[i - 1][line.kind] += line.amount / (line.to - line.from + 1);
   }
-  return { rows, pending: lines.filter(line => !line.kind).reduce((sum, line) => sum + line.amount, 0) };
+  return { rows, pending: lines.filter(line => !line.kind || line.kind === 'instrument_support' || line.kind === 'maintenance').reduce((sum, line) => sum + line.amount, 0) };
 }
 export function consolidate(state: State, year: number, selected: string[]) {
   const scopes = new Set(selected.flatMap(id => {

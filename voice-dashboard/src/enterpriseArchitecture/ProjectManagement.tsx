@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { months } from './model';
-import type { Activity } from './model';
+import type { Activity, KPI } from './model';
+import { ActivityPlan } from './ActivityPlan';
 import { ProjectTaskDrawer } from './ProjectTaskDrawer';
 import { ProjectWorkspace } from './ProjectWorkspace';
 import { ProjectCalendar } from './ProjectCalendar';
@@ -19,6 +20,8 @@ type Props = {
   onDock: DockTransition;
   year: number;
   projects: Activity[];
+  kpis: KPI[];
+  onSaveIndependent: (project: Activity) => void;
   tasksByProject?: Record<string, ProjectTask[]>;
   workspaceByProject?: Record<string, ProjectWorkspaceData>;
   onWorkspaceChange: (id: string, update: (previous: ProjectWorkspaceData) => ProjectWorkspaceData) => void;
@@ -34,7 +37,7 @@ const quarters = ['Q1', 'Q2', 'Q3', 'Q4'];
 const unique = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b, 'id'));
 const normalize = (value: string) => value.trim().toLocaleLowerCase('id');
 
-export function ProjectManagement({ year, projects, tasksByProject, workspaceByProject, onWorkspaceChange, onTasksChange, onAnnualRkat, onAtlas, onProjection, actor, onDock, canEdit }: Props) {
+export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tasksByProject, workspaceByProject, onWorkspaceChange, onTasksChange, onAnnualRkat, onAtlas, onProjection, actor, onDock, canEdit }: Props) {
   const [division, setDivision] = useState(all);
   const [view, setView] = useState<'gantt' | 'calendar'>('gantt');
   const [pic, setPic] = useState(all);
@@ -42,6 +45,7 @@ export function ProjectManagement({ year, projects, tasksByProject, workspaceByP
   const [scale, setScale] = useState<'months' | 'quarters'>('months');
   const [openProjects, setOpenProjects] = useState(() => new Set<string>());
   const [drawer, setDrawer] = useState<Drawer | null>(null);
+  const [projectEditor, setProjectEditor] = useState<{ project?: Activity; origin: DOMRect } | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [openMeetingTab, setOpenMeetingTab] = useState(false);
   const [selectedRow, setSelectedRow] = useState<{ projectId: string; taskId?: string } | null>(null);
@@ -109,7 +113,7 @@ export function ProjectManagement({ year, projects, tasksByProject, workspaceByP
     <div className="ea-pm-portfolio" hidden={!!workspace}>
     <div className="ea-pm-portfolio-header">
       <nav className="ea-pm-breadcrumb" aria-label="Navigasi proyek"><button type="button" className="ea-pm-inline" onClick={onAtlas}>Strategy Atlas</button><span> / </span><strong>Project Management</strong></nav>
-      <button className="ea-pm-inline" type="button" onClick={onAnnualRkat}>Annual RKAT ↗</button>
+      <div className="ea-pm-portfolio-actions">{canEdit && <button className="ea-primary" type="button" onClick={event => setProjectEditor({ origin:event.currentTarget.getBoundingClientRect() })}>＋ Proyek di luar RKAT</button>}<button className="ea-pm-inline" type="button" onClick={onAnnualRkat}>Annual RKAT ↗</button></div>
     </div>
     <dl className="ea-pm-metrics">{stats.map(stat =>
       <div key={stat.label}><dt>{stat.label}</dt><dd>{stat.value}</dd></div>
@@ -156,7 +160,7 @@ export function ProjectManagement({ year, projects, tasksByProject, workspaceByP
                   <button type="button" className="ea-pm-expand" aria-expanded={expanded} aria-label={`${expanded ? 'Tutup' : 'Buka'} task ${project.name}`}
                     disabled={!visibleTasks.length || filtered} onClick={() => toggleProject(project.id)}>{expanded ? '▾' : '▸'}</button>
                   <button className="ea-pm-item-name" type="button" onClick={showProject} title={project.name}>
-                    <strong>{project.name}</strong><small>{projectDivision(project)} · {project.pic || unassigned} · {tasks.length} pekerjaan</small>
+                    <strong>{project.name} {project.source === 'independent' && <span className="ea-pm-project-badge">Di luar RKAT</span>}</strong><small>{projectDivision(project)} · {project.pic || unassigned} · {tasks.length} pekerjaan</small>
                   </button>
                 </div>
                 <TimelineBar name={project.name} dates={projectDates(project)} status="project" progress={progress} onClick={showProject} />
@@ -177,7 +181,7 @@ export function ProjectManagement({ year, projects, tasksByProject, workspaceByP
             </div>;
           })}
         </div>
-      </div> : <p className="ea-pm-empty">{filtered ? 'Tidak ada proyek atau task yang cocok dengan filter.' : 'Belum ada aktivitas Annual RKAT untuk tahun ini.'}</p>}
+      </div> : <p className="ea-pm-empty">{filtered ? 'Tidak ada proyek atau task yang cocok dengan filter.' : 'Belum ada proyek untuk tahun ini.'}</p>}
       <footer className="ea-pm-legend" aria-label="Legenda status">
         <span><i className="ea-pm-status" data-status="project" /> Proyek RKAT</span>
         {Object.entries(taskStatuses).map(([id, label]) => <span key={id}><i className="ea-pm-status" data-status={id} /> {label}</span>)}
@@ -186,6 +190,7 @@ export function ProjectManagement({ year, projects, tasksByProject, workspaceByP
     </div>
     {workspace && <ProjectWorkspace key={workspace.project.id} project={workspace.project} tasks={workspace.tasks} initialTab={openMeetingTab ? 'meeting' : 'summary'} onDock={onDock}
       onAtlas={onAtlas}
+      onEditProject={canEdit && workspace.project.source === 'independent' ? origin => setProjectEditor({ project:workspace.project, origin }) : undefined}
       data={workspaceByProject?.[workspace.project.id] ?? emptyProjectWorkspace}
       onUpdate={update => onWorkspaceChange(workspace.project.id, update)}
       onBack={() => onDock(() => setProjectId(null), 'back')} onProjection={() => onProjection(workspace.project.id)}
@@ -215,5 +220,6 @@ export function ProjectManagement({ year, projects, tasksByProject, workspaceByP
       }}
       onViewProject={workspace ? undefined : () => { setDrawer(null); onDock(() => { setOpenMeetingTab(false); setProjectId(active.project.id); }); }}
       onProjection={() => onProjection(active.project.id)} />}
+    {projectEditor && <ActivityPlan year={year} entity="" activities={[]} kpis={kpis} legacyCount={0} standalone initialProject={projectEditor.project} origin={projectEditor.origin} onSave={onSaveIndependent} onDelete={() => {}} onDirty={() => {}} onFinish={() => setProjectEditor(null)} />}
   </section>;
 }

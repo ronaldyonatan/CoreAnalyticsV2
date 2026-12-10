@@ -205,7 +205,7 @@
   background: var(--ea-bg);
   box-shadow: -1rem 0 4rem #0005;
 }
-.ea-pm .ea-pm-drawer.ea-pm-drawer-project { inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(90vw, 52rem); height: auto; max-height: 88dvh; border: 1px solid var(--pm-line); border-radius: 1rem; overflow: auto; }
+.ea-pm .ea-pm-drawer.ea-pm-drawer-project { inset: 0; margin: auto; transform: none; width: min(90vw, 52rem); height: fit-content; max-height: 88dvh; border: 1px solid var(--pm-line); border-radius: 1rem; overflow: auto; }
 .ea-pm .ea-pm-drawer.ea-pm-drawer-project { background:color-mix(in srgb,var(--ea-bg) 84%,transparent); backdrop-filter:blur(20px) saturate(125%); box-shadow:0 1.2rem 4rem #0007; }
 .ea-pm-drawer-project .ea-pm-drawer-header { padding:.85rem 1rem; align-items:center; background:linear-gradient(110deg,color-mix(in srgb,var(--ea-accent) 19%,transparent),transparent),color-mix(in srgb,var(--ea-bg) 68%,transparent); }
 .ea-pm-drawer-project .ea-pm-drawer-header h2 { font-size:1.05rem; }
@@ -379,3 +379,5 @@
   .ea-pm-timeline-head .ea-pm-inline { display: none; }
   .ea-pm-metrics > div { padding: .55rem; }
 }
+.ea-pm-portfolio-actions,.ea-project-hero-actions { display:flex; align-items:center; gap:.65rem; flex-wrap:wrap; }
+.ea-pm-project-badge { display:inline-block; padding:.14rem .4rem; border:1px solid color-mix(in srgb,var(--ea-accent) 48%,transparent); border-radius:1rem; color:var(--ea-accent); font-size:.65rem; font-weight:600; white-space:nowrap; vertical-align:middle; }

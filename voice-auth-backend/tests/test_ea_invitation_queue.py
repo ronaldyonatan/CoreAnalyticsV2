@@ -22,5 +22,12 @@ class QueueTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(new_meetings(state([]), state([meeting(endTime='09:00')])))
 
+    def test_invitation_for_independent_project(self):
+        current = {'activities': [], 'independentProjects': [{'id': 'project-1', 'name': 'Non-RKAT'}],
+                   'projectWorkspaces': {'project-1': {'records': [meeting()]}}}
+        queued = list(new_meetings({}, current))
+        self.assertEqual(len(queued), 1)
+        self.assertEqual(queued[0][2], 'Non-RKAT')
+
 
 if __name__ == '__main__': unittest.main()

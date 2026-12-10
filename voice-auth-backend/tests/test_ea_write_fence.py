@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from flask import Flask
-from app.routes.enterprise_architecture_api import enterprise_architecture_bp
+from app.routes.enterprise_architecture_api import enterprise_architecture_bp, _valid_state
 from app.studio_native_runtime import register_native_studio
 
 
@@ -30,3 +30,15 @@ class EnterpriseWriteFenceTests(unittest.TestCase):
         result = self.client.post('/api/enterprise-architecture/workspace', json={})
         self.assertEqual(result.status_code, 423)
         self.assertEqual(result.json['code'], 'C1_MAIN_LOCAL_WRITE_FENCE')
+
+    def test_independent_projects_are_validated_without_changing_annual_activities(self):
+        state = {'plans': [], 'kpis': [], 'activities': [], 'cascade': [], 'published': [],
+                 'templates': {}, 'regular': {}, 'manual': {}, 'unitRows': {}}
+        self.assertTrue(_valid_state(state))
+        state['independentProjects'] = [{'id': 'outside', 'roles': [], 'budget': []}]
+        self.assertTrue(_valid_state(state))
+        self.assertEqual(state['activities'], [])
+        state['activities'] = [{'id': 'outside', 'roles': [], 'budget': []}]
+        self.assertFalse(_valid_state(state))
+        state['independentProjects'] = [{'id': 'another', 'roles': 'invalid', 'budget': []}]
+        self.assertFalse(_valid_state(state))

@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEaDialogMotion } from './useEaDialogMotion';
+import useSpotlightLanguage from '../onboarding/spotlightLanguage';
+import { useRef, useState } from 'react';
 import VoiceCommandToggle from '../components/VoiceCommandToggle';
 import { TemplateField } from './TemplateBuilder';
 import { v9Template } from './model';
@@ -15,14 +17,18 @@ export function AnnualWizard({ year, entity, scopeKey, onBack, divisions, onChan
   onSaveActivity: (item: Activity) => void; onDeleteActivity: (id: string) => void;
   saveStatus: string; savePending: boolean; saveError: string; retrySave: () => void;
 }) {
+  const { language } = useSpotlightLanguage();
+  const en = language === 'en';
   const sections = v9Template(year).filter(section => section.id !== 'v9-budgeting');
   const steps = sections.map(s => s.title);
   const [step, setStep] = useState(0);
   const [wizardOpen, setWizardOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { if (wizardOpen && dialog.current && !dialog.current.open) dialog.current.showModal(); }, [wizardOpen]);
-  const openWizard = () => { setStep(0); setGroup(0); setEditing(null); setRemoveIndex(null); setNotice(''); setWizardOpen(true); };
-  const closeWizard = () => { if (dirty) setPending(-2); else setWizardOpen(false); };
+  const origin = useRef<DOMRect | null>(null);
+  const [direction, setDirection] = useState<'forward' | 'back'>('forward');
+  const animateClose = useEaDialogMotion(dialog, wizardOpen, origin);
+  const openWizard = (element: HTMLElement) => { origin.current = element.getBoundingClientRect(); setStep(0); setGroup(0); setEditing(null); setRemoveIndex(null); setNotice(''); setWizardOpen(true); };
+  const closeWizard = () => { if (dirty) setPending(-2); else animateClose(() => setWizardOpen(false)); };
   const [group, setGroup] = useState(0);
   const [editing, setEditing] = useState<number | null>(null);
   const [removeIndex, setRemoveIndex] = useState<number | null>(null);
@@ -32,7 +38,7 @@ export function AnnualWizard({ year, entity, scopeKey, onBack, divisions, onChan
   const [pendingDivision, setPendingDivision] = useState<string | null>(null);
   const changeStep = (next: number) => {
     if (dirty) { setPending(next); return; }
-    setStep(next); setGroup(0); setEditing(null); setRemoveIndex(null); setNotice('');
+    setDirection(next < step ? 'back' : 'forward'); setStep(next); setGroup(0); setEditing(null); setRemoveIndex(null); setNotice('');
   };
   const section = sections[step];
   const current = section?.groups[group] as Group | undefined;
@@ -40,18 +46,18 @@ export function AnnualWizard({ year, entity, scopeKey, onBack, divisions, onChan
   const entries = rows[key] ?? [];
   const record = editing !== null ? entries[editing] : current?.repeat === false ? entries[0] : undefined;
   return <div className="ea-rkat-wizard">
-    <div className="ea-wizard-top"><div><button className="ea-atlas-link" type="button" onClick={() => dirty ? setPending(-1) : onBack()}>Strategy Atlas</button><span className="ea-kicker">Guided planning · Annual RKAT</span><h2>Annual RKAT {year}</h2><p>{entity ? 'Ringkasan rencana divisi · draft' : 'Ringkasan keseluruhan organisasi · draft'}</p></div><div className="ea-wizard-header-controls"><label className="ea-wizard-division">Tampilkan<select aria-label="Divisi Annual RKAT" value={entity} onChange={event => { const next = event.target.value; if (dirty) setPendingDivision(next); else onChangeDivision(next); }}><option value="">Keseluruhan</option>{divisions.map(division => <option key={division.id} value={division.id}>{division.name}</option>)}</select></label></div></div>
+    <div className="ea-wizard-top"><div><button className="ea-atlas-link" type="button" onClick={() => dirty ? setPending(-1) : onBack()}>Strategy Atlas</button><span className="ea-kicker">Guided planning · Annual RKAT</span><h2>Annual RKAT {year}</h2><p>{entity ? (en ? 'Division plan summary · draft' : 'Ringkasan rencana divisi · draft') : (en ? 'Organization summary · draft' : 'Ringkasan keseluruhan organisasi · draft')}</p></div><div className="ea-wizard-header-controls"><label className="ea-wizard-division">{en ? 'Show' : 'Tampilkan'}<select aria-label={en ? 'Annual RKAT division' : 'Divisi Annual RKAT'} value={entity} onChange={event => { const next = event.target.value; if (dirty) setPendingDivision(next); else onChangeDivision(next); }}><option value="">{en ? 'All divisions' : 'Keseluruhan'}</option>{divisions.map(division => <option key={division.id} value={division.id}>{division.name}</option>)}</select></label></div></div>
     {pendingDivision !== null && <div className="ea-wizard-notice" role="alert"><p>Isian belum disimpan. Ganti divisi dan tinggalkan isian ini?</p><button type="button" onClick={() => setPendingDivision(null)}>Lanjut mengisi</button><button type="button" onClick={() => { setDirty(false); onChangeDivision(pendingDivision); setPendingDivision(null); }}>Ya, ganti divisi</button></div>}
     <section className="ea-panel ea-wizard-content"><DivisionReview year={year} entity={entity} division={divisions.find(item => item.id === entity)?.name ?? entity} activities={activities} kpis={kpis} rows={rows} scopeKey={scopeKey} onOpenActivities={openWizard} /></section>
     {wizardOpen && <dialog className="studio-window ea-qa-dialog ea-rkat-dialog" data-aurora-deck="v5" ref={dialog} aria-labelledby="ea-rkat-dialog-title" onCancel={event => { event.preventDefault(); event.stopPropagation(); closeWizard(); }}>
-      <header className="studio-window-header ea-qa-folder-header"><div className="studio-window-heading"><span className="studio-window-glyph lobby-folder-glyph" aria-hidden="true">◇</span><h2 id="ea-rkat-dialog-title">Annual RKAT · {divisions.find(item => item.id === entity)?.name || 'Pilih divisi'} · {year}</h2></div><span className="ea-qa-voice"><VoiceCommandToggle /></span><button type="button" className="studio-window-close" aria-label="Tutup pengisian RKAT" onClick={closeWizard}>×</button></header>
+      <header className="studio-window-header ea-qa-folder-header"><div className="studio-window-heading"><span className="studio-window-glyph lobby-folder-glyph" aria-hidden="true">◇</span><h2 id="ea-rkat-dialog-title">Annual RKAT · {divisions.find(item => item.id === entity)?.name || (en ? 'Select division' : 'Pilih divisi')} · {year}</h2></div><span className="ea-qa-voice"><VoiceCommandToggle /></span><button type="button" className="studio-window-close" aria-label={en ? 'Close RKAT editor' : 'Tutup pengisian RKAT'} onClick={closeWizard}>×</button></header>
       <div className="ea-rkat-dialog-scroll"><nav className="ea-wizard-steps" aria-label="Langkah pengisian RKAT">{steps.map((name, index) =>
       <button type="button" key={name} aria-current={step === index ? 'step' : undefined} className={index < step ? 'is-past' : ''} onClick={() => changeStep(index)}><b>{index + 1}</b><span>{name}</span></button>)}</nav>
     {pending !== null && <div className="ea-wizard-notice" role="alert"><p>Isian belum disimpan ke grid. Tinggalkan isian ini?</p>
       <button type="button" onClick={() => setPending(null)}>Lanjut mengisi</button>
-      <button type="button" onClick={() => { setDirty(false); if (pending === -1) { onBack(); return; } if (pending === -2) { setWizardOpen(false); setPending(null); return; } setStep(pending); setPending(null); setGroup(0); setEditing(null); setRemoveIndex(null); setNotice(''); }}>Tinggalkan isian</button></div>}
-    <section className="ea-panel ea-wizard-content" aria-live="polite">
-      <div className="ea-wizard-section-heading"><span className="ea-kicker">Langkah {String(step + 1).padStart(2, '0')}</span><h2>{steps[step]}</h2></div>
+      <button type="button" onClick={() => { setDirty(false); if (pending === -1) { onBack(); return; } if (pending === -2) { setPending(null); animateClose(() => setWizardOpen(false)); return; } setDirection(pending < step ? 'back' : 'forward'); setStep(pending); setPending(null); setGroup(0); setEditing(null); setRemoveIndex(null); setNotice(''); }}>Tinggalkan isian</button></div>}
+    <section key={step} data-direction={direction} className="ea-panel ea-wizard-content ea-wizard-transition" aria-live="polite">
+      <div className="ea-wizard-section-heading"><span className="ea-kicker">{en ? 'Step' : 'Langkah'} {String(step + 1).padStart(2, '0')}</span><h2>{steps[step]}</h2></div>
       {section && <><p>{section.guide}</p>
         {section.id === 'v9-activities' && <ActivityPlan year={year} entity={entity} activities={activities} kpis={kpis} legacyCount={(rows[`${scopeKey}/v9-activity-plan`] ?? []).length} onSave={onSaveActivity} onDelete={onDeleteActivity} onDirty={setDirty} />}
         {section.id !== 'v9-activities' && <div className="ea-wizard-groups">{section.groups.map((item, i) => <button type="button" key={item.id} aria-pressed={group === i} onClick={() => { if (dirty) { setNotice('Simpan isian sebelum mengganti kelompok.'); return; } setGroup(i); setEditing(null); setRemoveIndex(null); setNotice(''); }}>{item.title} <small>{(rows[`${scopeKey}/${item.id}`] ?? []).length}</small></button>)}</div>}

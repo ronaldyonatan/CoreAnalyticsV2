@@ -32,7 +32,7 @@ export function safeHtml(html: string) {
     const parent = element ?? target;
     if (element) {
       if (node.tagName === 'HR' && node.hasAttribute('data-slide-break')) element.setAttribute('data-slide-break', '');
-      if (node.tagName === 'DIV' && ['columns', 'callout', 'title', 'metrics', 'briefing-slide', 'briefing-cover', 'briefing-orb', 'briefing-image', 'briefing-path'].includes(node.dataset.layout ?? '')) {
+      if (node.tagName === 'DIV' && ['columns', 'callout', 'title', 'metrics', 'briefing-slide', 'briefing-cover', 'briefing-orb', 'briefing-image', 'briefing-path', 'infographic-flow'].includes(node.dataset.layout ?? '')) {
         element.dataset.layout = node.dataset.layout;
       }
       const color = node.style.color || (node.tagName === 'FONT' ? node.getAttribute('color') ?? '' : '');

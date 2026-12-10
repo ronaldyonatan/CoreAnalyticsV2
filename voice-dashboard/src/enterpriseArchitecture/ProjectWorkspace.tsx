@@ -30,6 +30,7 @@ type Props = {
   onBack: () => void;
   onAtlas: () => void;
   onProjection: () => void;
+  onEditProject?: (origin: DOMRect) => void;
   onAddTask: () => void;
   onEditTask: (task: ProjectTask) => void;
   selectedTaskId?: string;
@@ -37,7 +38,7 @@ type Props = {
   onDock: DockTransition;
 };
 
-export function ProjectWorkspace({ project, tasks, data, onUpdate, onBack, onAtlas, onProjection, onAddTask, onEditTask, selectedTaskId, initialTab = 'summary', onDock }: Props) {
+export function ProjectWorkspace({ project, tasks, data, onUpdate, onBack, onAtlas, onProjection, onEditProject, onAddTask, onEditTask, selectedTaskId, initialTab = 'summary', onDock }: Props) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const title = useRef<HTMLHeadingElement>(null);
   const changeTab = (next: Tab) => { if (next === tab) return; onDock(() => setTab(next), tabs.findIndex(item => item.id === next) < tabs.findIndex(item => item.id === tab) ? 'back' : 'forward', 'project-tab'); };
@@ -51,11 +52,11 @@ export function ProjectWorkspace({ project, tasks, data, onUpdate, onBack, onAtl
     <header className="ea-project-hero">
       <div className="ea-project-hero-top">
         <nav className="ea-pm-breadcrumb" aria-label="Navigasi proyek"><button type="button" className="ea-pm-inline" onClick={onAtlas}>Strategy Atlas</button><span> / </span><button type="button" className="ea-pm-inline" onClick={onBack}>Project Management</button><span> / </span><strong>{project.name}</strong></nav>
-        <button type="button" onClick={onProjection}>Proyeksi P&amp;L ↗</button>
+        <div className="ea-project-hero-actions">{onEditProject && <button type="button" onClick={event => onEditProject(event.currentTarget.getBoundingClientRect())}>Edit proyek</button>}<button type="button" onClick={onProjection}>Proyeksi P&amp;L ↗</button></div>
       </div>
       <div className="ea-project-hero-title">
         <h2 id="ea-project-workspace-title" tabIndex={-1} ref={title}>{project.name}</h2>
-        <p><span className="ea-project-hero-division">{projectDivision(project)}</span><span>·</span>{project.pic || 'PIC belum ditetapkan'} <span>·</span> {taskDateLabel(projectDates(project))} {project.year}</p>
+        <p>{project.source === 'independent' && <><span className="ea-pm-project-badge">Proyek di luar RKAT</span><span>·</span></>}<span className="ea-project-hero-division">{projectDivision(project)}</span><span>·</span>{project.pic || 'PIC belum ditetapkan'} <span>·</span> {taskDateLabel(projectDates(project))} {project.year}</p>
       </div>
     </header>
     <nav className="ea-project-nav" aria-label="Bagian proyek">
@@ -94,7 +95,7 @@ function ProjectSummary({ project, tasks, data, onUpdate, onNavigate }: {
     { label: 'Progres proyek', value: `${progress}%` },
     { label: 'Pekerjaan selesai', value: `${completed} / ${tasks.length}` },
     { label: 'Pekerjaan terhambat', value: blocked },
-    { label: 'Anggaran RKAT', value: `Rp ${project.budget.reduce((total, item) => total + item.amount, 0).toLocaleString('id-ID')} juta` },
+    { label: project.source === 'independent' ? 'Anggaran proyek' : 'Anggaran RKAT', value: `Rp ${project.budget.reduce((total, item) => total + item.amount, 0).toLocaleString('id-ID')} juta` },
   ];
   return <>
     <dl className="ea-pm-metrics ea-project-stats">{stats.map(stat =>
@@ -110,7 +111,7 @@ function ProjectSummary({ project, tasks, data, onUpdate, onNavigate }: {
           <div className="ea-project-record-actions"><button type="button" onClick={() => setEditing(false)}>Batal</button>
             <button className="ea-primary" type="submit">Simpan ringkasan</button></div>
         </form> : <p className="ea-project-prose">{data.summary || project.notes || 'Tambahkan ruang lingkup dan arah pelaksanaan proyek.'}</p>}
-        {project.target && <div className="ea-project-target"><h4>Hasil yang diharapkan dari RKAT</h4><p>{project.target}</p></div>}
+        {project.target && <div className="ea-project-target"><h4>{project.source === 'independent' ? 'Hasil yang diharapkan' : 'Hasil yang diharapkan dari RKAT'}</h4><p>{project.target}</p></div>}
         {!!project.roles.length && <div className="ea-project-target"><h4>Divisi pendukung</h4>
           <ul>{project.roles.map((role, index) => <li key={index}><strong>{role.department}</strong> · {role.description}</li>)}</ul>
         </div>}

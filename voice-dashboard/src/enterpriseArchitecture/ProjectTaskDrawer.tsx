@@ -1,3 +1,4 @@
+import { useEaDialogMotion } from './useEaDialogMotion';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { departments } from './model';
@@ -35,35 +36,31 @@ export function ProjectTaskDrawer({ project, task, tasks, people, divisions, fie
   const dialog = useRef<HTMLDialogElement>(null);
   const [formDirty, setFormDirty] = useState(false);
   useEffect(() => { setFormDirty(false); }, [task?.id]);
-  useEffect(() => {
-    const panel = dialog.current;
-    if (panel && !panel.open) panel.showModal();
-    return () => { panel?.close(); };
-  }, []);
+  const animateClose = useEaDialogMotion(dialog, true);
 
   const editing = !!task && tasks.some(item => item.id === task.id);
   const children = task ? tasks.filter(item => item.parentId === task.id) : [];
   const parent = task ? tasks.find(item => item.id === task.parentId) : undefined;
-  const close = () => { dialog.current?.close(); onClose(); };
+  const close = () => animateClose(onClose);
   const kind = task?.parentId ? 'Subtask' : 'Task';
 
   return <dialog ref={dialog} className={`ea-pm-drawer ${task ? 'ea-pm-drawer-task' : 'ea-pm-drawer-project'}`} aria-labelledby="ea-pm-drawer-title"
     onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}>
     <header className="ea-pm-drawer-header">
-      <div><p className="ea-kicker">{task ? project.name : 'Annual RKAT'}</p>
+      <div><p className="ea-kicker">{task ? project.name : project.source === 'independent' ? 'Proyek di luar RKAT' : 'Annual RKAT'}</p>
         <h2 id="ea-pm-drawer-title">{task ? (editing ? `Detail ${kind.toLowerCase()}` : `Tambah ${kind.toLowerCase()}`) : project.name}</h2></div>
       <button type="button" aria-label="Tutup detail proyek" onClick={close}>×</button>
     </header>
     {task ? <div className="ea-task-workspace"><TaskForm key={task.id} task={task} project={project} tasks={tasks} parent={parent} children={children}
-      editing={editing} people={people} divisions={divisions} onSave={onSave} onClose={close}
-      fields={fields} onFieldsChange={onFieldsChange} onDirty={setFormDirty} onAddSubtask={onAddSubtask} onEditTask={onEditTask} onDelete={onDelete} />
+      editing={editing} people={people} divisions={divisions} onSave={next => animateClose(() => onSave(next))} onClose={close}
+      fields={fields} onFieldsChange={onFieldsChange} onDirty={setFormDirty} onAddSubtask={onAddSubtask} onEditTask={onEditTask} onDelete={id => animateClose(() => onDelete(id))} />
       <TaskSidePanel task={task} tasks={tasks} records={records} actor={actor} saved={editing} dirty={formDirty} onEditTask={onEditTask} onUpdate={update => onUpdateTask(task.id, update)} /></div> :
       <div className="ea-pm-drawer-body ea-project-preview-body">
         <dl className="ea-pm-project-info">
           <div><dt>PIC proyek</dt><dd>{project.pic || 'Belum ditetapkan'}</dd></div>
           <div><dt>Divisi</dt><dd>{projectDivision(project)}</dd></div>
-          <div><dt>Jadwal RKAT</dt><dd>{taskDateLabel(projectDates(project))} {project.year}</dd></div>
-          <div><dt>Anggaran RKAT</dt><dd>Rp {project.budget.reduce((total, line) => total + line.amount, 0).toLocaleString('id-ID')} juta</dd></div>
+          <div><dt>{project.source === 'independent' ? 'Jadwal proyek' : 'Jadwal RKAT'}</dt><dd>{taskDateLabel(projectDates(project))} {project.year}</dd></div>
+          <div><dt>{project.source === 'independent' ? 'Anggaran proyek' : 'Anggaran RKAT'}</dt><dd>Rp {project.budget.reduce((total, line) => total + line.amount, 0).toLocaleString('id-ID')} juta</dd></div>
         </dl>
         {project.target && <section className="ea-project-preview-section"><h3>Hasil yang diharapkan</h3><p>{project.target}</p></section>}
         {!!project.roles.length && <section className="ea-project-preview-section"><h3>Divisi pendukung</h3><ul className="ea-pm-roles">{project.roles.map((role, index) =>
@@ -75,7 +72,7 @@ export function ProjectTaskDrawer({ project, task, tasks, people, divisions, fie
             <button type="button" key={item.id} onClick={() => onEditTask(item)}>{item.name}<span>{taskStatuses[item.status]}</span></button>
           ) : <p>Belum ada task untuk proyek ini.</p>}
         </section>
-        <footer className="ea-project-preview-footer"><button type="button" onClick={onProjection}>Proyeksi P&amp;L ↗</button>{onViewProject && <button type="button" className="ea-primary" onClick={onViewProject}>Lihat proyek →</button>}</footer>
+        <footer className="ea-project-preview-footer"><button type="button" onClick={() => animateClose(onProjection)}>Proyeksi P&amp;L ↗</button>{onViewProject && <button type="button" className="ea-primary" onClick={() => animateClose(onViewProject)}>Lihat proyek →</button>}</footer>
       </div>}
   </dialog>;
 }

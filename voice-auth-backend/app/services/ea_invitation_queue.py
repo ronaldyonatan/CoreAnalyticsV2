@@ -5,7 +5,7 @@ from app.services.ea_calendar_invites import _email
 
 def new_meetings(old, new):
     previous = {record.get('id') for project in (old or {}).get('projectWorkspaces', {}).values() if isinstance(project, dict) for record in project.get('records', []) if isinstance(record, dict)}
-    projects = {activity.get('id'): activity.get('name', '') for activity in new.get('activities', [])}
+    projects = {activity.get('id'): activity.get('name', '') for key in ('activities', 'independentProjects') for activity in new.get(key, [])}
     for project_id, project in new.get('projectWorkspaces', {}).items():
         for record in project.get('records', []):
             if not isinstance(record, dict):

@@ -489,7 +489,7 @@ export function ActivityNarrativeEditor({ text, html, onChange }: { text: string
     {mode === 'source' && <div className="ea-narrative-source">
       <label htmlFor="qa-narrative-source">HTML narasi</label>
       <textarea id="qa-narrative-source" spellCheck={false} value={source} onChange={event => editSource(event.target.value)} />
-      <small>Gunakan <code>&lt;hr data-slide-break&gt;</code> untuk memisahkan slide. Elemen dan gaya yang didukung tersimpan ke draf aktivitas.</small>
+      <small>Gunakan <code>&lt;hr data-slide-break&gt;</code> untuk memisahkan slide. Script, event handler dan elemen aktif tidak disimpan atau dijalankan; hanya format yang didukung yang disimpan.</small>
     </div>}
     {preview && <div className="ea-narrative-preview">
       {text || html?.includes('<img') ? <>

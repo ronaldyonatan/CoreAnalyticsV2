@@ -1,3 +1,4 @@
+import useSpotlightLanguage from '../onboarding/spotlightLanguage';
 import { LoginIdleCore } from '../LoginPortal';
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
@@ -36,13 +37,16 @@ const paths = [
 export function StrategyAtlas({ year, start, counts, paused, onNavigate }: {
   year: number; start: number; counts: number[]; paused: boolean; onNavigate: (page: Workspace, origin?: Element) => void;
 }) {
+  const { language } = useSpotlightLanguage();
+  const en = language === 'en';
+  const nodeText: Record<string, [string, string, string]> = { renstra:['Five-year strategic plan','Strategic plan','Strategic direction'], kpi:['Corporate KPI','Corporate KPI','Annual targets'], annual:['Annual RKAT','Annual RKAT','Activities & budget'], unit:['Unit & RKAT consolidation','Consolidation','Branches & corporate'], finance:['P&L Projection','P&L','Financial projection'], cascade:['KPI Cascading','KPI Cascading','Individual targets'], 'project-management':['Project Management','Project','Gantt & tasks'] };
   const [focus, setFocus] = useState<number | null>(null);
   const { themeId } = useTheme();
   return <>
     {themeId === 'aurora' && <style>{`@scope (.ea-theme-orb) { ${auroraOrbStyles} }`}</style>}
     <header className="ea-intro">
-      <div className="ea-intro-content"><div><p className="ea-kicker">CoreAnalytics / Strategy Atlas</p><h1>From vision to performance.</h1>
-        <p>Jelajahi hubungan strategi perusahaan, perencanaan tahunan, proyeksi keuangan, dan KPI individu.</p></div>
+      <div className="ea-intro-content"><div><p className="ea-kicker">CoreAnalytics / Strategy Atlas</p><h1>Where Strategy Connects.</h1>
+        <p>{en ? 'Explore the connections between company strategy, annual planning, financial projections, and individual KPIs.' : 'Jelajahi hubungan strategi perusahaan, perencanaan tahunan, proyeksi keuangan, dan KPI individu.'}</p></div>
       <div className="ea-period"><strong>{start} — {start + 4}</strong><span>Renstra · RKAT {year}</span></div></div>
     </header>
     <section className="ea-atlas" aria-label="Strategic Flightpath">
@@ -60,19 +64,19 @@ export function StrategyAtlas({ year, start, counts, paused, onNavigate }: {
         <div className="ea-theme-orb"><LoginIdleCore paused={paused} motionRate={0.75} /></div>
       </div>
       {nodes.map((node, i) => <button type="button" key={node.id} data-ea-node={node.id}
-        aria-label={availableWorkspaces.has(node.id) ? node.title : `${node.title} · tersedia nanti`}
-        title={availableWorkspaces.has(node.id) ? node.title : `${node.title} · tersedia nanti`}
+        aria-label={availableWorkspaces.has(node.id) ? (en ? nodeText[node.id][0] : node.title) : `${en ? nodeText[node.id][0] : node.title} · ${en ? 'coming soon' : 'tersedia nanti'}`}
+        title={availableWorkspaces.has(node.id) ? (en ? nodeText[node.id][0] : node.title) : `${en ? nodeText[node.id][0] : node.title} · ${en ? 'coming soon' : 'tersedia nanti'}`}
         disabled={!availableWorkspaces.has(node.id)}
         className={`ea-node ${node.id === 'annual' ? 'is-central' : ''} ${focus !== null && focus !== i ? 'is-subdued' : ''}`}
         style={{ '--x': `${node.x}%`, '--y': `${node.y}%`, '--delay': `${i === 0 ? 0 : (i - 1) * legInterval + legTravel}s` } as CSSProperties}
         onMouseEnter={() => setFocus(i)} onMouseLeave={() => setFocus(null)} onFocus={() => setFocus(i)}
         onBlur={() => setFocus(null)} onClick={event => onNavigate(node.id, event.currentTarget.querySelector('svg') ?? event.currentTarget)}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d={node.icon} /></svg>
-        <strong><span className="ea-node-full">{node.title}</span><span className="ea-node-short" aria-hidden="true">{node.short}</span></strong><small>{node.note}</small>
+        <strong><span className="ea-node-full">{en ? nodeText[node.id][0] : node.title}</span><span className="ea-node-short" aria-hidden="true">{en ? nodeText[node.id][1] : node.short}</span></strong><small>{en ? nodeText[node.id][2] : node.note}</small>
       </button>)}
     </section>
-    <footer className="ea-atlas-footer"><dl className="ea-summary">{['Sasaran Renstra', 'Corporate KPI', 'Activities', 'KPI turunan'].map((label, i) =>
+    <footer className="ea-atlas-footer"><dl className="ea-summary">{(en ? ['Strategic objectives', 'Corporate KPI', 'Activities', 'Cascaded KPIs'] : ['Sasaran Renstra', 'Corporate KPI', 'Activities', 'KPI turunan']).map((label, i) =>
       <div key={label}><dt>{label}</dt><dd>{counts[i]}</dd></div>)}</dl>
-    <section className="ea-next"><div><h2>Mulai dari arah strategis</h2><p>Tinjau sasaran Renstra sebelum menyusun KPI dan RKAT.</p></div><button type="button" onClick={() => onNavigate('renstra')}>Buka Renstra →</button></section></footer>
+    <section className="ea-next"><div><h2>{en ? 'Start with strategic direction' : 'Mulai dari arah strategis'}</h2><p>{en ? 'Review strategic objectives before planning KPIs and the annual budget.' : 'Tinjau sasaran Renstra sebelum menyusun KPI dan RKAT.'}</p></div><button type="button" onClick={() => onNavigate('renstra')}>{en ? 'Open strategic plan' : 'Buka Renstra'} →</button></section></footer>
   </>;
 }
