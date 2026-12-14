@@ -118,9 +118,46 @@ export function taskDateLabel({ startDate, endDate }: Pick<ProjectTask, 'startDa
   return startDate === endDate ? first : `${first} – ${dateLabel.format(dayOf(endDate))}`;
 }
 
-export function timelinePosition(value: string, inclusiveEnd = false) {
+export type TimelineScale = 'weeks' | 'months' | 'quarters';
+
+function weekGrid(year: number) {
+  const start = Date.UTC(year, 0, 1);
+  const days = (Date.UTC(year + 1, 0, 1) - start) / dayMs;
+  const offset = (new Date(start).getUTCDay() + 6) % 7;
+  const count = Math.ceil((days + offset) / 7);
+  // Each displayed column covers Monday to Sunday, clipped at the year's edges.
+  const bounds = (index: number) => ({
+    first: Math.max(0, index * 7 - offset),
+    after: Math.min(days, (index + 1) * 7 - offset),
+  });
+  return { start, offset, count, bounds };
+}
+
+export function timelinePeriods(year: number, scale: TimelineScale) {
+  if (scale === 'quarters') return ['Q1', 'Q2', 'Q3', 'Q4'];
+  if (scale === 'months') return months;
+  const grid = weekGrid(year);
+  return Array.from({ length: grid.count }, (_, index) => {
+    const { first, after } = grid.bounds(index);
+    const from = new Date(grid.start + first * dayMs);
+    const to = new Date(grid.start + (after - 1) * dayMs);
+    if (after - first === 1) return dateLabel.format(from);
+    const left = from.getUTCMonth() === to.getUTCMonth() ? from.getUTCDate() : dateLabel.format(from);
+    return `${left}–${dateLabel.format(to)}`;
+  });
+}
+
+export function timelinePosition(value: string, inclusiveEnd = false, scale: TimelineScale = 'months') {
   if (!value) return 0;
   const date = dayOf(value);
+  if (scale === 'weeks') {
+    const grid = weekGrid(date.getUTCFullYear());
+    const day = (date.getTime() - grid.start) / dayMs;
+    const index = Math.floor((day + grid.offset) / 7);
+    const { first, after } = grid.bounds(index);
+    const elapsed = day - first + (inclusiveEnd ? 1 : 0);
+    return (index + elapsed / (after - first)) / grid.count * 100;
+  }
   const month = date.getUTCMonth();
   const days = new Date(Date.UTC(date.getUTCFullYear(), month + 1, 0)).getUTCDate();
   const elapsed = date.getUTCDate() - (inclusiveEnd ? 0 : 1);

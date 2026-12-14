@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { readNavigation, writeNavigation } from '../navigationSession';
 import type { CSSProperties } from 'react';
-import { months } from './model';
 import type { Activity, KPI } from './model';
 import { ActivityPlan } from './ActivityPlan';
 import { ProjectTaskDrawer } from './ProjectTaskDrawer';
@@ -9,11 +8,11 @@ import { ProjectWorkspace } from './ProjectWorkspace';
 import { ProjectBoard } from './ProjectBoard';
 import { ProjectCalendar } from './ProjectCalendar';
 import type { DockTransition } from './useEaDock';
-import { TimelineBar } from './ProjectTimelineBar';
+import { TimelineBar, TimelineScalePicker } from './ProjectTimelineBar';
 import { emptyProjectWorkspace } from './projectRecords';
 import type { ProjectWorkspaceData } from './projectRecords';
-import { progressForStatus, newProjectTask, projectDates, projectDivision, removeProjectTask, taskStatuses, taskActivity, recordTaskChanges } from './projectTimeline';
-import type { ProjectTask, TaskActor } from './projectTimeline';
+import { timelinePeriods, progressForStatus, newProjectTask, projectDates, projectDivision, removeProjectTask, taskStatuses, taskActivity, recordTaskChanges } from './projectTimeline';
+import type { ProjectTask, TaskActor, TimelineScale } from './projectTimeline';
 import './project-management.css';
 
 type Props = {
@@ -37,11 +36,10 @@ type Props = {
 type Drawer = { projectId: string; task?: ProjectTask; fromParent?: boolean };
 const views = { gantt: 'Gantt', board: 'Board', calendar: 'Calendar' };
 type View = keyof typeof views;
-type ProjectNavigation = { view?: View; projectId?: string | null; drawerProjectId?: string; drawerTaskId?: string; drawerNewTask?: boolean; drawerStatus?: ProjectTask['status']; drawerParentId?: string; fromParent?: boolean; openMeetingTab?: boolean; editorOpen?:boolean; editorId?:string };
+type ProjectNavigation = { view?: View; scale?: TimelineScale; projectId?: string | null; drawerProjectId?: string; drawerTaskId?: string; drawerNewTask?: boolean; drawerStatus?: ProjectTask['status']; drawerParentId?: string; fromParent?: boolean; openMeetingTab?: boolean; editorOpen?:boolean; editorId?:string };
 const viewIds = Object.keys(views) as View[];
 const all = '*';
 const unassigned = 'Belum ditetapkan';
-const quarters = ['Q1', 'Q2', 'Q3', 'Q4'];
 const unique = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b, 'id'));
 const normalize = (value: string) => value.trim().toLocaleLowerCase('id');
 
@@ -51,7 +49,7 @@ export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tas
   const [view, setView] = useState<View>(restored?.view === 'calendar' || restored?.view === 'board' ? restored.view : 'gantt');
   const [pic, setPic] = useState(all);
   const [search, setSearch] = useState('');
-  const [scale, setScale] = useState<'months' | 'quarters'>('months');
+  const [scale, setScale] = useState<TimelineScale>(restored?.scale === 'weeks' || restored?.scale === 'quarters' ? restored.scale : 'months');
   const [openProjects, setOpenProjects] = useState(() => new Set<string>());
   const [drawer, setDrawer] = useState<Drawer | null>(() => {
     const project = projects.find(item => item.id === restored?.drawerProjectId);
@@ -77,9 +75,9 @@ export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tas
   const [ganttHeight, setGanttHeight] = useState<number>();
   useEffect(() => {
     const savedTask = drawer?.task && (tasksByProject?.[drawer.projectId] ?? []).some(task => task.id === drawer.task?.id);
-    writeNavigation<ProjectNavigation>(`ea-projects:${year}`, actor.id, { view, projectId, openMeetingTab, drawerProjectId:drawer?.projectId, drawerTaskId:savedTask ? drawer?.task?.id : undefined, drawerNewTask:!!drawer?.task && !savedTask, drawerStatus:drawer?.task?.status, drawerParentId:drawer?.task?.parentId ?? undefined, fromParent:drawer?.fromParent, editorOpen:!!projectEditor, editorId:projectEditor?.project?.id });
-  }, [actor.id, year, view, projectId, openMeetingTab, drawer, tasksByProject, projectEditor]);
-  const periodLabels = scale === 'months' ? months : quarters;
+    writeNavigation<ProjectNavigation>(`ea-projects:${year}`, actor.id, { view, scale, projectId, openMeetingTab, drawerProjectId:drawer?.projectId, drawerTaskId:savedTask ? drawer?.task?.id : undefined, drawerNewTask:!!drawer?.task && !savedTask, drawerStatus:drawer?.task?.status, drawerParentId:drawer?.task?.parentId ?? undefined, fromParent:drawer?.fromParent, editorOpen:!!projectEditor, editorId:projectEditor?.project?.id });
+  }, [actor.id, year, view, scale, projectId, openMeetingTab, drawer, tasksByProject, projectEditor]);
+  const periodLabels = timelinePeriods(year, scale);
   const records = useMemo(() => projects.map(project => ({
     project, tasks: tasksByProject?.[project.id] ?? [],
   })), [projects, tasksByProject]);
@@ -176,10 +174,7 @@ export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tas
     <section ref={ganttBoard} hidden={view === 'calendar'} data-view={view} className="ea-pm-board ea-pm-gantt-board" style={ganttHeight ? { height: ganttHeight } : undefined} aria-label={view === 'board' ? 'Board proyek' : 'Gantt proyek'}>
       {view === 'gantt' && <header className="ea-pm-board-header">
         <div><h2 id="ea-pm-timeline-heading">Gantt · {year}</h2><p>{filtered ? `${visible.length} dari ${projects.length} proyek` : 'Konsolidasi seluruh divisi'}</p></div>
-        <div className="ea-pm-scale" role="group" aria-label="Skala timeline">
-          <button type="button" aria-pressed={scale === 'months'} onClick={() => setScale('months')}>Bulan</button>
-          <button type="button" aria-pressed={scale === 'quarters'} onClick={() => setScale('quarters')}>Kuartal</button>
-        </div>
+        <TimelineScalePicker scale={scale} onScale={setScale} />
       </header>}
       <div className="ea-pm-filters">
         <label>Cari proyek atau task<input value={search} onChange={event => setSearch(event.target.value)} placeholder="Cari nama pekerjaan" type="search" /></label>
@@ -220,7 +215,7 @@ export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tas
                     <strong>{project.name} {project.source === 'independent' && <span className="ea-pm-project-badge">Di luar RKAT</span>}</strong><small>{projectDivision(project)} · {project.pic || unassigned} · {tasks.length} pekerjaan</small>
                   </button>
                 </div>
-                <TimelineBar name={project.name} dates={projectDates(project)} status="project" progress={progress} onClick={showProject} />
+                <TimelineBar scale={scale} name={project.name} dates={projectDates(project)} status="project" progress={progress} onClick={showProject} />
               </div>
               {expanded && parents.flatMap(parent => [parent, ...visibleTasks.filter(task => task.parentId === parent.id)]).map(task => {
                 const showTask = () => openTask(project, task);
@@ -232,7 +227,7 @@ export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tas
                     </button>
                     <span className="ea-pm-status" data-status={task.status} title={taskStatuses[task.status]} aria-label={taskStatuses[task.status]} />
                   </div>
-                  <TimelineBar name={task.name} dates={task} status={task.status} progress={task.progress} onClick={showTask} />
+                  <TimelineBar scale={scale} name={task.name} dates={task} status={task.status} progress={task.progress} onClick={showTask} />
                 </div>;
               })}
             </div>;

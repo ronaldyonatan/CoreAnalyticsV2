@@ -3,6 +3,18 @@ import type { ReleaseNote } from './release-notes';
 type Translation = Omit<ReleaseNote, 'version' | 'date'>;
 
 export const ENGLISH_RELEASES: Record<string, Translation> = {
+  '1.3.4': {
+    title: 'Compact Board, weekly Gantt and meeting bookings',
+    summary: 'View more tasks on the Board, switch Gantt to weeks and book meetings from the calendar.',
+    sections: [
+      { title: 'Project Management', items: [
+        'Board cards take up less space and show progress below the assignee.',
+        'Select the weekly scale on the portfolio Gantt or in Task & Timeline for Monday to Sunday ranges.',
+        'Double-click an empty slot to open the meeting form. Right-click to book a meeting or add a temporary block. Meeting IDs also work in browsers without randomUUID.',
+      ] },
+    ],
+    evidence: { label: 'Release notes', references: ['CoreAnalytics 1.3.4'], description: 'Project Management update in Enterprise Architecture.' },
+  },
   '1.3.3': {
     title: 'Board view in Project Management',
     summary: 'Track tasks and subtasks by status across projects or open the board in Task & Timeline for a single project.',

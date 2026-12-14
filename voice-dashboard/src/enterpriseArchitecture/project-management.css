@@ -55,6 +55,7 @@
 .ea-pm-board-header p { font-size: .77rem; }
 .ea-pm-scale { display: flex; }
 .ea-pm-scale button { border-radius: 0; background: transparent; }
+.ea-pm-scale button + button { border-inline-start: 0; }
 .ea-pm-scale button:first-child { border-start-start-radius: .45rem; border-end-start-radius: .45rem; }
 .ea-pm-scale button:last-child { border-start-end-radius: .45rem; border-end-end-radius: .45rem; border-inline-start: 0; }
 .ea-pm-scale button[aria-pressed="true"] {
@@ -80,6 +81,9 @@
   border-block: 1px solid var(--pm-line);
   scrollbar-color: color-mix(in srgb, var(--ea-accent) 38%, transparent) transparent;
 }
+.ea-pm-scroll[data-scale="weeks"] .ea-pm-timeline { min-width: calc(var(--pm-name-col) + var(--pm-periods) * 6.8rem); }
+.ea-pm-scroll[data-scale="weeks"] .ea-pm-periods span { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ea-pm-gantt-board .ea-pm-board-header { flex-wrap: wrap; }
 .ea-pm-scroll[data-scale="quarters"] { --pm-time-min: 24rem; }
 .ea-pm-timeline { min-width: calc(var(--pm-name-col) + var(--pm-time-min)); }
 .ea-pm-gantt-board .ea-pm-timeline { position:relative; min-height:100%; }

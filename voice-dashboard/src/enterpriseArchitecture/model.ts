@@ -45,7 +45,15 @@ export type Field = { id: string; label: string; type: 'text' | 'textarea' | 'in
 export type Section = { id: string; title: string; desc?: string; guide?: string; groups: { id: string; title: string; desc?: string; repeat?: boolean; fields: Field[] }[] };
 export type State = { renstraStart?: number; plans: Plan[]; kpis: KPI[]; activities: Activity[]; independentProjects?: Activity[]; projectTasks?: Record<string, ProjectTask[]>; projectWorkspaces?: Record<string, ProjectWorkspaceData>; cascade: Cascade[]; templates: Record<number, Section[]>; templateDrafts?: Record<number, Section[]>; published: number[]; regular: Record<string, Budget[]>; manual: Record<string, Manual[]>; unitRows: Record<string, Record<string, string>[]> };
 export const scope = (year: number, entity: string) => `${year}/${entity}`;
-export const uid = () => crypto.randomUUID();
+export function uid(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  // Non-local HTTP origins may expose getRandomValues but not randomUUID.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 export const newBudget = (): Budget => ({ id: uid(), name: '', category: categories[0], month: 1, amount: 0, coa: '', kind: '', service: 1, life: 12 });
 export const newActivity = (year: number, entity: string): Activity => ({ id: uid(), year, entity, name: '', kpi: '', pic: '', target: '', perspective: perspectives[0], notes: '', data: '', roles: [], volume: 0, price: 0, cost: 0, from: 1, to: 12, budget: [] });
 

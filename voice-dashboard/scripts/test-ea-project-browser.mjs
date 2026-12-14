@@ -13,9 +13,9 @@ import { ProjectManagement } from './src/enterpriseArchitecture/ProjectManagemen
 const project = {id:'demo', name:'Demo', year:2027, roles:[], budget:[], source:'independent', pic:'Test'};
 const common = {description:'', pic:'Test', status:'todo', progress:0, startDate:'2027-01-01', endDate:'2027-12-31'};
 const tasks = [
-  {...common, id:'parent', name:'Master', parentId:null, division:'Procurement'},
+  {...common, id:'parent', name:'Master', endDate:'2027-01-10', parentId:null, division:'Procurement'},
   {...common, id:'child', name:'Konversi', parentId:'parent', division:'IT'},
-  {...common, id:'next', name:'Satuan', parentId:null, division:'IT'},
+  {...common, id:'next', name:'Satuan', startDate:'2027-01-18',endDate:'2027-02-07',predecessorIds:['parent'],parentId:null, division:'IT'},
 ];
 const people=['Nina','Andi','Ayu','Ari','Lina'].map(name=>({name,email:name+'@example.test'}));
 const meeting = {id:'meet',kind:'meeting',title:'Penetapan Margin Harga Jual dan Sistem Konsinyasi', category:'Kickoff', date:'2026-12-11',owner:'Nina',room:'Nexus 1',startTime:'10:00',endTime:'11:00',status:'Selesai',
@@ -36,7 +36,7 @@ function Demo() {
   const projects = multi ? [project, {...project,id:'second',name:'Layanan pasien'}] : [project];
   const [items, setItems] = useState({demo:tasks,second:[{...common,id:'next',name:'Tinjau alur pendaftaran pasien baru',division:'Operasional',priority:'high',progress:35,status:'doing',pic:'Ayu'}]});
   return <ProjectManagement year={2027} projects={projects} actor={{id:'tester',name:'Test'}} kpis={[]} canEdit={location.search!=='?viewer'}
-    workspaceByProject={{demo:{records}}} approvalReady onApproveAction={approve} tasksByProject={items} onTasksChange={(id,next)=>setItems(old=>({...old,[id]:next}))} onDock={fn=>fn()} />;
+    workspaceByProject={{demo:{records}}} approvalReady onApproveAction={approve} tasksByProject={items} onWorkspaceChange={(_,fn)=>setRecords(old=>fn({records:old}).records)} onTasksChange={(id,next)=>setItems(old=>({...old,[id]:next}))} onDock={fn=>fn()} />;
 }
 if (!sessionStorage.getItem('coreanalytics:navigation:ea-projects:2027')) sessionStorage.setItem('coreanalytics:navigation:ea-projects:2027',JSON.stringify({userId:'tester',state:{projectId:'demo'}}));
 if (!sessionStorage.getItem('coreanalytics:navigation:ea-project:demo')) sessionStorage.setItem('coreanalytics:navigation:ea-project:demo',JSON.stringify({userId:'tester',state:{tab:'tasks'}}));
@@ -57,7 +57,7 @@ try {
   let invitationRequests = 0;
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'https://fixture.test') return route.abort();
+    if (url.host !== 'fixture.test') return route.abort();
     if (url.pathname.endsWith('/meeting-invitations')) {
       invitationRequests++;
       return route.fulfill({json:{items:[{email:'nina@example.test',state:'sent'}]}});
@@ -76,6 +76,40 @@ try {
     await dialog.locator('input[name=name]').fill(name);
     await button('Simpan subtask').click();
   };
+  // Non-local HTTP lacks crypto.randomUUID in Chromium. Exercise the real calendar handlers.
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('coreanalytics:navigation:ea-calendar:2027')) sessionStorage.setItem('coreanalytics:navigation:ea-calendar:2027',JSON.stringify({userId:'tester',state:{month:0,day:'2027-01-01'}}));
+  });
+  await page.goto('http://fixture.test/');
+  await page.getByRole('button',{name:'Project Management',exact:true}).click();
+  await page.getByRole('button',{name:'Calendar',exact:true}).click();
+  const calendar = page.locator('.ea-work-calendar');
+  await calendar.getByRole('button',{name:'Minggu',exact:true}).click();
+  const slot = page.locator('.ea-week-column').nth(4);
+  const booking = page.locator('.ea-calendar-floating');
+  const clickPosition = {x:35,y:48*10+6};
+  await slot.click({position:clickPosition,button:'right'});
+  await page.getByText('＋ Buat meeting di sini').click();
+  await booking.locator('select').first().selectOption('demo');
+  assert.equal(await booking.locator('[name=startTime]').inputValue(),'10:00');
+  await booking.getByRole('button',{name:'Tutup'}).click();
+  await slot.dblclick({position:clickPosition});
+  await booking.waitFor();
+  await booking.locator('select').first().selectOption('demo');
+  assert.equal(await booking.locator('[name=date]').inputValue(),'2027-01-01');
+  assert.equal(await booking.locator('[name=startTime]').inputValue(),'10:00');
+  assert.equal(await booking.locator('[name=endTime]').inputValue(),'11:00');
+  await booking.locator('[name=title]').fill('Rapat uji');
+  await booking.getByRole('button',{name:'Simpan catatan'}).click();
+  await booking.waitFor({state:'detached'});
+  await calendar.getByRole('button',{name:'Semua',exact:true}).click();
+  await page.locator('.ea-week-event').getByText('Rapat uji').waitFor();
+  await calendar.getByRole('button',{name:'Bulan',exact:true}).click();
+  await page.locator('.ea-calendar-grid button').nth(1).dblclick();
+  await booking.waitFor();
+  await booking.getByRole('button',{name:'Tutup'}).click();
+  assert.deepEqual(errors,[]);
+  console.log('Calendar HTTP right click, double click, booking, month OK');
   for (const motion of ['no-preference', 'reduce']) {
     await page.emulateMedia({reducedMotion:motion});
     await page.goto('https://fixture.test/');
@@ -163,8 +197,28 @@ try {
   await lane('doing').getByText('Konversi',{exact:true}).waitFor();
   await nav('Gantt').click();
   assert.equal(await page.locator('.ea-project-tasks .ea-pm-task-row').filter({hasText:'Konversi'}).locator('.ea-pm-status').getAttribute('data-status'),'doing');
+  await select.selectOption('');
+  await nav('Minggu').click();
+  const weeks = page.locator('.ea-pm-scroll:visible .ea-pm-periods span');
+  assert.equal(await weeks.count(),53);
+  assert.equal(await weeks.first().innerText(),'1–3 Jan');
+  const bars = page.locator('.ea-project-tasks .ea-pm-bar');
+  const start = await bars.first().boundingBox();
+  const next = await bars.last().boundingBox();
+  const week = await weeks.first().boundingBox();
+  const arrow = await page.locator('.ea-project-dependency-lines i').boundingBox();
+  assert.ok(Math.abs(start.width-week.width*2)<1 && Math.abs(next.width-week.width*3)<1);
+  assert.ok(Math.abs(arrow.x+arrow.width-next.x)<2 && Math.abs(arrow.x-start.x-start.width)<3);
+  if(process.env.EA_SHOTS) await page.screenshot({path:process.env.EA_SHOTS+'/weeks.png'});
   await nav('Project Management').click();
   await page.locator('.ea-pm-scroll[aria-label="Timeline proyek"]').waitFor();
+  await nav('Minggu').click();
+  assert.equal(await weeks.count(),53);
+  await nav('Kuartal').click();
+  assert.equal(await weeks.count(),4);
+  await nav('Bulan').click();
+  assert.equal(await weeks.count(),12);
+  console.log('Weekly Gantt, bar and dependency alignment, quarters and months OK');
   await nav('Board').click();
   await page.getByLabel('Ubah status Satuan').selectOption('done');
   assert.match(await lane('done').innerText(),/100%/);
@@ -201,6 +255,11 @@ try {
   await page.getByLabel('Ubah status Satuan').selectOption('done');
   assert.match(await lane('doing').innerText(),/Tinjau alur/);
   assert.match(await lane('done').innerText(),/Satuan/);
+  assert.ok(await lane('done').locator('article').evaluate(el=>{
+    const range = document.createRange();
+    range.selectNodeContents(el.querySelector('.ea-kanban-progress').childNodes[1]);
+    return el.clientHeight < 120 && range.getBoundingClientRect().left > el.querySelector('.ea-kanban-person span:last-child').getBoundingClientRect().right;
+  }), 'Compact card and progress must fit without overlap');
   if(process.env.EA_SHOTS) await page.screenshot({path:process.env.EA_SHOTS+'/board-multi.png'});
   await page.goto('https://fixture.test/?viewer');
   await card('Konversi').waitFor();

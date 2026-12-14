@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { readNavigation, writeNavigation } from '../navigationSession';
 import type { CSSProperties } from 'react';
-import { months } from './model';
 import type { Activity } from './model';
 import { ProjectRecords } from './ProjectRecordList';
 import { taskDivisionFilter } from './taskDivisionFilter';
 import { ProjectBoard } from './ProjectBoard';
-import { TimelineBar } from './ProjectTimelineBar';
-import { projectDates, projectDivision, taskDateLabel, taskStatuses, timelinePosition } from './projectTimeline';
-import type { ProjectTask, TaskActor } from './projectTimeline';
+import { TimelineBar, TimelineScalePicker } from './ProjectTimelineBar';
+import { timelinePeriods, projectDates, projectDivision, taskDateLabel, taskStatuses, timelinePosition } from './projectTimeline';
+import type { ProjectTask, TaskActor, TimelineScale } from './projectTimeline';
 import { projectRecordDate, projectRecordTypes } from './projectRecords';
 import type { ProjectWorkspaceData } from './projectRecords';
 import { ProjectTeam } from './ProjectTeam';
@@ -53,9 +52,13 @@ export function ProjectWorkspace({ project, tasks, data, onUpdate, onBack, onAtl
   });
   const [division, setDivision] = useState<string | null>(() =>
     readNavigation<{ division?: string | null }>(`ea-project:${project.id}`, actor.id)?.division ?? null);
+  const [scale, setScale] = useState<TimelineScale>(() => {
+    const saved = readNavigation<{ scale?: TimelineScale }>(`ea-project:${project.id}`, actor.id)?.scale;
+    return saved === 'weeks' || saved === 'quarters' ? saved : 'months';
+  });
   const [board, setBoard] = useState(() => readNavigation<{ board?: boolean }>(`ea-project:${project.id}`, actor.id)?.board === true);
   const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { writeNavigation(`ea-project:${project.id}`, actor.id, { tab, division, board }); }, [actor.id, project.id, tab, division, board]);
+  useEffect(() => { writeNavigation(`ea-project:${project.id}`, actor.id, { tab, division, board, scale }); }, [actor.id, project.id, tab, division, board, scale]);
   const changeTab = (next: Tab) => { if (next === tab) return; onDock(() => { setTab(next); onTabChange?.(); }, tabs.findIndex(item => item.id === next) < tabs.findIndex(item => item.id === tab) ? 'back' : 'forward', 'project-tab'); };
 
   useEffect(() => {
@@ -79,7 +82,7 @@ export function ProjectWorkspace({ project, tasks, data, onUpdate, onBack, onAtl
     </nav>
     <div className="ea-project-tab-content">{tab === 'summary' ? <ProjectSummary project={project} tasks={tasks} data={data}
       onUpdate={summary => onUpdate(previous => ({ ...previous, summary }))} onNavigate={changeTab} /> :
-      tab === 'tasks' ? <ProjectTaskTimeline project={project} board={board} onBoard={setBoard} onMove={onMoveTask} division={division} onDivision={setDivision} tasks={tasks} onAdd={onAddTask} onEdit={onEditTask} selectedTaskId={selectedTaskId} /> :
+      tab === 'tasks' ? <ProjectTaskTimeline scale={scale} onScale={setScale} project={project} board={board} onBoard={setBoard} onMove={onMoveTask} division={division} onDivision={setDivision} tasks={tasks} onAdd={onAddTask} onEdit={onEditTask} selectedTaskId={selectedTaskId} /> :
       tab === 'team' ? <ProjectTeam members={data.team ?? []} onChange={team => onUpdate(previous => ({ ...previous, team }))} /> :
         <ProjectRecords key={tab} kind={tab} records={data.records} owner={project.pic} projectName={project.name}
           projectId={project.id}
@@ -154,8 +157,9 @@ function ProjectSummary({ project, tasks, data, onUpdate, onNavigate }: {
   </>;
 }
 
-function ProjectTaskTimeline({ project, board, onBoard, onMove, tasks, onAdd, onEdit, selectedTaskId, division, onDivision }: {
+function ProjectTaskTimeline({ scale, onScale, project, board, onBoard, onMove, tasks, onAdd, onEdit, selectedTaskId, division, onDivision }: {
   division: string | null; onDivision: (key: string | null) => void;
+  scale: TimelineScale; onScale: (scale: TimelineScale) => void;
   project: Activity; board: boolean; onBoard: (board: boolean) => void;
   tasks: ProjectTask[]; onAdd: Props['onAddTask']; onMove: Props['onMoveTask']; onEdit: (task: ProjectTask) => void; selectedTaskId?: string;
 }) {
@@ -166,6 +170,7 @@ function ProjectTaskTimeline({ project, board, onBoard, onMove, tasks, onAdd, on
   const add = onAdd && ((project: Activity, status: ProjectTask['status']) =>
     onAdd(project, status, options.find(([key]) => key === active)?.[1]));
   const year = project.year;
+  const periodLabels = timelinePeriods(year, scale);
   const positions = new Map(ordered.map((task, index) => [task.id, { task, index }]));
 
   return <section className="ea-pm-board ea-project-tasks">
@@ -177,6 +182,7 @@ function ProjectTaskTimeline({ project, board, onBoard, onMove, tasks, onAdd, on
         <button type="button" aria-pressed={!board} onClick={() => onBoard(false)}>Gantt</button>
         <button type="button" aria-pressed={board} onClick={() => onBoard(true)}>Board</button>
       </div>
+      {!board && <TimelineScalePicker scale={scale} onScale={onScale} />}
       <div className="ea-project-task-controls">
         <span role="status">{ordered.length} dari {tasks.length} pekerjaan</span>
         <label>Divisi
@@ -191,10 +197,10 @@ function ProjectTaskTimeline({ project, board, onBoard, onMove, tasks, onAdd, on
     </header>
     {board ? <ProjectBoard records={[{project, tasks, matchingTasks: ordered}]} onAdd={add}
       onMove={onMove} onOpen={(_, task) => onEdit(task)} /> : <>
-    {ordered.length ? <div className="ea-pm-scroll" tabIndex={0} aria-label="Timeline pekerjaan proyek">
-      <div className="ea-pm-timeline" style={{ '--pm-periods': 12 } as CSSProperties}>
+    {ordered.length ? <div className="ea-pm-scroll" tabIndex={0} aria-label="Timeline pekerjaan proyek" data-scale={scale}>
+      <div className="ea-pm-timeline" style={{ '--pm-periods': periodLabels.length } as CSSProperties}>
         <div className="ea-pm-row ea-pm-timeline-head"><div className="ea-pm-sticky"><span>Task / subtask</span></div>
-          <div className="ea-pm-periods">{months.map(month => <span key={month}>{month}</span>)}</div>
+          <div className="ea-pm-periods">{periodLabels.map(period => <span key={period}>{period}</span>)}</div>
         </div>
         <div className="ea-project-task-rows">
           {ordered.map(task => {
@@ -210,15 +216,15 @@ function ProjectTaskTimeline({ project, board, onBoard, onMove, tasks, onAdd, on
                 </button>
                 <span className="ea-pm-status" data-status={task.status} title={taskStatuses[task.status]} aria-label={taskStatuses[task.status]} />
               </div>
-              <TimelineBar name={task.name} dates={task} status={task.status} progress={task.progress} onClick={() => onEdit(task)} />
+              <TimelineBar scale={scale} name={task.name} dates={task} status={task.status} progress={task.progress} onClick={() => onEdit(task)} />
             </div>;
           })}
           <div className="ea-project-dependency-lines" aria-hidden="true">{ordered.flatMap((task, index) =>
             (task.predecessorIds ?? []).flatMap(id => {
               const predecessor = positions.get(id);
               if (!predecessor || !predecessor.task.endDate || !task.startDate) return [];
-              const from = timelinePosition(predecessor.task.endDate, true);
-              const to = timelinePosition(task.startDate);
+              const from = timelinePosition(predecessor.task.endDate, true, scale);
+              const to = timelinePosition(task.startDate, false, scale);
               return [<i key={`${task.id}-${id}`} style={{
                 '--from-x': `${from}%`, '--to-x': `${to}%`, '--top-row': Math.min(index, predecessor.index),
                 '--row-span': Math.abs(index - predecessor.index),
