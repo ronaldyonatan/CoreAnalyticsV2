@@ -16,6 +16,5 @@
 @keyframes cora-denied-scan{to{transform:translateY(100%)}}
 @keyframes cora-denied-text{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
 @media(prefers-reduced-motion:reduce){.cora-access-forbidden,.cora-access-forbidden::before,.cora-access-forbidden::after,.cora-access-forbidden span{animation:none}}
-.studio-orb-area.is-cora-listening .studio-login-core{filter:brightness(1.25) saturate(1.25) drop-shadow(0 0 24px var(--core-primary-strong));transition:filter .45s ease}
-.studio-orb-area .studio-login-core{transition:filter .45s ease}
-.studio-orb-area.is-cora-listening .studio-core-reticle{border-color:var(--core-primary-strong);box-shadow:0 0 30px var(--core-glow);opacity:1;transition:box-shadow .45s ease,opacity .45s ease}
+.studio-orb-area .studio-core-reticle{transition:border-color .45s ease,box-shadow .45s ease,opacity .45s ease}
+.studio-orb-area.is-cora-listening .studio-core-reticle{border-color:var(--core-primary-strong);box-shadow:0 0 30px var(--core-glow);opacity:1}

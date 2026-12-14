@@ -1,3 +1,4 @@
+import { useStudioTabTransition } from './useStudioTabTransition';
 import StudioRunStatus, { useStudioRuns } from './StudioRunStatus';
 import { activeRun, currentRun, trackStudioRun } from './studioRunState';
 import OwnershipGrid from './OwnershipGrid';
@@ -7,6 +8,7 @@ import NativeObjectSharing from './NativeObjectSharing';
 import './datasets-ownership-compact.css';
 import { UniverseHeader, UniverseTabs, UniverseCatalogHeader, UniverseCatalogSplit, UniverseCatalogEntry, UniverseCatalogInspector } from '../design-system/components/universe';
 import { useEffect, useMemo, useState } from 'react';
+import { readNavigation, writeNavigation } from '../navigationSession';
 import ArchiveConfirmation from './ArchiveConfirmation';
 import Pipelines from './Pipelines';
 import JobMonitor from './JobMonitor';
@@ -36,15 +38,19 @@ const statuses:Record<string,string> = {SUCCEEDED:'Sukses',FAILED:'Gagal',RUNNIN
 function WorkspacePipelineMark(){return <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="3" width="9" height="8" rx="2"/><rect x="20" y="3" width="9" height="8" rx="2"/><rect x="11" y="21" width="10" height="8" rx="2"/><path d="M7.5 11v5h17v-5M16 16v5"/></svg>}
 const accessDenied=(error:unknown)=>error instanceof Error&&['AUTH_REQUIRED','DATA_STUDIO_FORBIDDEN','PIPELINE_ACCESS_DENIED'].includes(error.message);
 const formatRows=(value?:number|null)=>typeof value==='number'&&Number.isFinite(value)?value.toLocaleString('id-ID'):'—';
-export default function ETLWorkspace({onExplore,onExploreSource,initialSection='overview',onSchedulerDetails}:{onExplore?:(id:string)=>void;onExploreSource?:(id:string,isParquet:boolean)=>void;initialSection?:'overview'|'history'|'lineage'|'pipeline';onSchedulerDetails?:(target:ScheduleTarget)=>void}) {
+export default function ETLWorkspace({onExplore,onExploreSource,initialSection='overview',onSchedulerDetails,userId}:{onExplore?:(id:string)=>void;onExploreSource?:(id:string,isParquet:boolean)=>void;initialSection?:'overview'|'history'|'lineage'|'pipeline';onSchedulerDetails?:(target:ScheduleTarget)=>void;userId?:string}) {
+ const navKey = `studio-etl:${initialSection}`;
+ const [restored] = useState(() => readNavigation<{ section?:Section; selectedId?:string; previewId?:string; newCanvas?:boolean }>(navKey,userId));
  const draftTrial = import.meta.env.VITE_STUDIO_NATIVE_PIPELINE_DRAFTS === 'YES_LOCAL_ONLY';
- const [section,setSection] = useState<Section>(initialSection==='pipeline'?'overview':initialSection);
+ const [section,setSection] = useState<Section>(() => restored?.section && ['overview','canvas','history','lineage'].includes(restored.section) ? restored.section : initialSection==='pipeline'?'overview':initialSection);
+ const { contentRef: tabContentRef, transition: transitionTab } = useStudioTabTransition();
+ const changeSection = (next: Section) => { if (next === section) return; const order: Section[] = ['overview','canvas','history','lineage']; transitionTab(() => setSection(next), order.indexOf(next) < order.indexOf(section) ? 'back' : 'forward'); };
  const [items,setItems] = useState<SavedPipeline[]>([]);
  const liveRuns=useStudioRuns('pipeline', !draftTrial || nativePipelineRuntime);
  const jobs=liveRuns.jobs.filter(job=>job.pipeline_id) as Job[];
  const jobsLoaded=liveRuns.checkedAt>0;
- const [selectedId,setSelectedId] = useState('');
- const [previewId,setPreviewId] = useState('');
+ const [selectedId,setSelectedId] = useState(() => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(restored?.selectedId ?? '') ? restored!.selectedId! : '');
+ const [previewId,setPreviewId] = useState(restored?.previewId ?? '');
  const [loadedDetail,setDetail] = useState<PipelineDetail|null>(null);
  const detail=loadedDetail?.pipeline_id.toLowerCase()===selectedId.toLowerCase()?loadedDetail:null;
  const [filter,setFilter] = useState('');
@@ -67,7 +73,8 @@ export default function ETLWorkspace({onExplore,onExploreSource,initialSection='
  const [catalogLoaded,setCatalogLoaded] = useState(false);
  const [detailLoading,setDetailLoading] = useState(false);
  const [attempt,setAttempt] = useState(0);
- const [newCanvas,setNewCanvas] = useState(false);
+ const [newCanvas,setNewCanvas] = useState(!!restored?.newCanvas);
+ useEffect(()=>{writeNavigation(navKey,userId,{section,selectedId,previewId,newCanvas});},[navKey,userId,section,selectedId,previewId,newCanvas]);
  const [canvasOpened,setCanvasOpened] = useState(false);
  useEffect(()=>{ if(section==='canvas') setCanvasOpened(true); },[section]);
  useEffect(()=>{
@@ -218,8 +225,9 @@ export default function ETLWorkspace({onExplore,onExploreSource,initialSection='
      <UniverseHeader className="studio-etl-detail-header"><button type="button" onClick={()=>{setSelectedId('');setNewCanvas(false);setSection('overview');}}>← Semua pipeline</button><div><span className="studio-etl-kicker">ETL / PIPELINE DETAIL</span><h2>{newCanvas?'Pipeline baru':current?.pipeline_name||detail?.pipeline_name||'Memuat pipeline…'}</h2><small>{newCanvas?'Rancangan baru':`Versi ${detail?.version||current?.version||'—'} · ${selectedId}`}</small></div><div className="ca-scheduler-actions">{!newCanvas&&selectedId&&(current?.provider==='native' ? <NativeObjectSharing key={selectedId} kind="PIPELINE" id={selectedId} compact fallbackOwner={current.owner_name}/> : !draftTrial&&<OwnershipPicker objectType="PIPELINE" objectId={selectedId}/>)}<button type="button" disabled={loading} onClick={refresh} className="universe-refresh-icon" aria-label="Muat ulang" data-tooltip="Muat ulang">↻</button></div></UniverseHeader>
      {(!draftTrial||(nativePipelineRuntime&&current?.provider==='native'))&&!newCanvas&&selectedId&&section!=='history'&&<StudioRunStatus kind="pipeline" id={selectedId} onDetails={draftTrial ? undefined : ()=>setSection('history')}/>}
      <UniverseTabs className="studio-etl-nav" aria-label="Detail pipeline">
-      {(draftTrial ? (['overview','canvas'] as const) : (['overview','canvas','history','lineage'] as const)).map(tab=><button type="button" key={tab} className={section===tab?'is-active':''} onClick={()=>setSection(tab)} disabled={newCanvas&&tab!=='canvas'}>{({overview:'Overview',canvas:'DataFlow / Canvas',history:'Runs & History',lineage:'Lineage'})[tab]}</button>)}
+      {(draftTrial ? (['overview','canvas'] as const) : (['overview','canvas','history','lineage'] as const)).map(tab=><button type="button" key={tab} className={section===tab?'is-active':''} onClick={()=>changeSection(tab)} disabled={newCanvas&&tab!=='canvas'}>{({overview:'Overview',canvas:'DataFlow / Canvas',history:'Runs & History',lineage:'Lineage'})[tab]}</button>)}
      </UniverseTabs>
+     <div ref={tabContentRef} className="studio-tab-content">
      {section==='overview'&&!newCanvas&&<section className="studio-etl-overview">
        {error&&<p role="alert" className="studio-etl-error">{error}</p>}
        {detailError&&<p role="alert" className="studio-etl-error">{detailError}</p>}
@@ -231,7 +239,8 @@ export default function ETLWorkspace({onExplore,onExploreSource,initialSection='
      {/* Canvas stays mounted after first opening to retain an unsaved draft across tab changes. */}
      {(canvasOpened||section==='canvas'||newCanvas) && <div hidden={section!=='canvas'}><Pipelines key={newCanvas?'new':selectedId} startNew={newCanvas} initialPipelineId={newCanvas?undefined:selectedId} onPipelineSaved={(id)=>{setSelectedId(id);setNewCanvas(false);setAttempt(v=>v+1);}} /></div>}
      {section==='history'&&!newCanvas&&<JobMonitor key={'history-'+selectedId} pipelineId={selectedId} view="history" onExplore={onExplore} />}
-     {section==='lineage'&&!newCanvas&&<JobMonitor key={'lineage-'+selectedId} pipelineId={selectedId} view="lineage" onExplore={onExplore} onExploreSource={onExploreSource} onOpenCanvas={()=>setSection('canvas')} />}
+     {section==='lineage'&&!newCanvas&&<JobMonitor key={'lineage-'+selectedId} pipelineId={selectedId} view="lineage" onExplore={onExplore} onExploreSource={onExploreSource} onOpenCanvas={()=>changeSection('canvas')} />}
+     </div>
    </>}
  {archiveTarget&&<ArchiveConfirmation kind="pipeline" name={archiveTarget.pipeline_name}
    onCancel={()=>setArchiveTarget(null)} onConfirm={()=>{setArchiveTarget(null);void changeArchive(archiveTarget);}}/>}

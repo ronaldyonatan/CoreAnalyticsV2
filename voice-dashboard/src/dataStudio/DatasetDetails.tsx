@@ -1,6 +1,8 @@
 import StudioRunStatus from './StudioRunStatus';
+import { useStudioTabTransition } from './useStudioTabTransition';
 import { datasetRunTarget } from './datasetHistoryApi';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { readNavigation, writeNavigation } from '../navigationSession';
 import type { CatalogDataset } from './datasetCatalog';
 import { datasetKind, DATASET_KIND_INFO, datasetSource, isQueryDataset, isDatasetSnapshot, isNativeDataset, isNativeStoredDataset, isNativePipelineOutput, nativeDatasetUrl } from './datasetCatalog';
 import DataExplorer, { loadSavedQuery, refreshSavedQuery } from './DataExplorer';
@@ -13,21 +15,29 @@ import ParquetStorageDelete from './ParquetStorageDelete';
 import DatasetCatalogArchive from './DatasetCatalogArchive';
 import NativeDatasetSettings from './NativeDatasetSettings';
 import NativeObjectSharing from './NativeObjectSharing';
+import NativeSQLQueryDetails from './NativeSQLQueryDetails';
+import DatasetHistoricalValidation from './DatasetHistoricalValidation';
 import './dataset-row-access.css';
 
-type Tab = 'overview' | 'data' | 'pdp' | 'history' | 'lineage';
+type Tab = 'overview' | 'data' | 'query' | 'pdp' | 'history' | 'lineage' | 'validation';
 const tabs: { id: Tab; label: string }[] = [
-  { id: 'overview', label: 'Overview' }, { id: 'data', label: 'Data' }, { id: 'pdp', label: 'Data Access / PDP' }, { id: 'history', label: 'History' }, { id: 'lineage', label: 'Lineage' },
+  { id: 'overview', label: 'Overview' }, { id: 'data', label: 'Data' }, { id: 'query', label: 'SQL Query' }, { id: 'validation', label: 'Data Forensics' }, { id: 'pdp', label: 'Data Access / PDP' }, { id: 'history', label: 'History' }, { id: 'lineage', label: 'Lineage' },
 ];
-export default function DatasetDetails({ dataset, initialTab, onBack, onStorageDeleted, onArchived, onNativeChanged, onDirtyChange, onRefreshStored, refreshBusy }: {
+export default function DatasetDetails({ dataset, initialTab, onBack, onStorageDeleted, onArchived, onNativeChanged, onDirtyChange, onRefreshStored, refreshBusy, userId }: {
   dataset: CatalogDataset; initialTab: Tab; onBack: () => void;
+  userId?: string;
   onStorageDeleted: () => Promise<void>; onDirtyChange?: (dirty: boolean) => void;
   onArchived?: () => Promise<void>;
   onRefreshStored?: () => Promise<void>;
   refreshBusy?: boolean;
   onNativeChanged?: (action: 'UPDATE' | 'ARCHIVE' | 'RESTORE') => Promise<void>;
 }) {
-  const [tab, setTab] = useState(initialTab);
+  const [tab, setTab] = useState<Tab>(() => {
+    const saved = readNavigation<{ tab?: Tab }>(`studio-dataset:${dataset.dataset_id}`, userId);
+    return tabs.some(item => item.id === saved?.tab) ? saved!.tab! : initialTab;
+  });
+  useEffect(() => { writeNavigation(`studio-dataset:${dataset.dataset_id}`, userId, { tab }); }, [dataset.dataset_id, userId, tab]);
+  const { contentRef, transition } = useStudioTabTransition();
   const [dirty, setDirty] = useState(false);
   const snapshot = isDatasetSnapshot(dataset);
   const nativeStored = isNativeStoredDataset(dataset);
@@ -36,7 +46,10 @@ export default function DatasetDetails({ dataset, initialTab, onBack, onStorageD
   const runTarget = snapshot || nativeStored ? null : datasetRunTarget(dataset);
   const native = isNativeDataset(dataset) || nativeStored || isNativePipelineOutput(dataset);
   const nativePdp = isNativeDataset(dataset) && ['sqlserver', 'postgresql'].includes(dataset.connector_type || '') && dataset.effective_role === 'OWNER';
-  const availableTabs = tabs.filter(option => option.id === 'overview' || option.id === 'lineage' || (!snapshot && (!native || option.id === 'data' || (nativePdp && option.id === 'pdp'))));
+  const nativeQuery = nativeStored && isQueryDataset(dataset) && !dataset.archived
+    && import.meta.env.VITE_STUDIO_NATIVE_SQL_QUERY_SAVE === 'YES_LOCAL_ONLY'
+    && dataset.connection_id.toLowerCase() === String(import.meta.env.VITE_STUDIO_NATIVE_SQL_QUERY_CONNECTION_ID || '').toLowerCase();
+  const availableTabs = tabs.filter(option => option.id === 'validation' ? nativeStored && import.meta.env.VITE_STUDIO_HISTORICAL_VALIDATION === 'YES_LOCAL_ONLY' : option.id === 'query' ? nativeQuery : option.id === 'overview' || option.id === 'lineage' || (!snapshot && (!native || option.id === 'data' || (nativePdp && option.id === 'pdp'))));
   const currentTab = availableTabs.some(option => option.id === tab) ? tab : 'overview';
   const output = dataset.access_mode === 'PARQUET';
   function markDirty(value: boolean) {
@@ -49,7 +62,11 @@ export default function DatasetDetails({ dataset, initialTab, onBack, onStorageD
     next();
   }
   function selectTab(next: Tab, focus = false) {
-    if (next !== currentTab) leave(() => { setTab(next); if (focus) document.getElementById(`dataset-tab-${next}`)?.focus(); });
+    if (next !== currentTab) leave(() => {
+      const direction = availableTabs.findIndex(item => item.id === next) < availableTabs.findIndex(item => item.id === currentTab) ? 'back' : 'forward';
+      transition(() => setTab(next), direction);
+      if (focus) document.getElementById(`dataset-tab-${next}`)?.focus();
+    });
   }
   async function refreshStored() {
     setRefreshError('');
@@ -78,6 +95,7 @@ export default function DatasetDetails({ dataset, initialTab, onBack, onStorageD
         event.preventDefault(); selectTab(availableTabs[next].id, true);
       }}>{label}</button>)}
     </div>
+    <div ref={contentRef} className="studio-tab-content">
     {currentTab === 'overview' && <div id="dataset-panel-overview" role="tabpanel" aria-labelledby="dataset-tab-overview" className="dataset-overview-panel">
       <h2>Overview</h2><dl><dt>Nama dataset</dt><dd>{dataset.dataset_name}</dd><dt>Sumber</dt><dd>{datasetSource(dataset)}</dd><dt>Penyimpanan</dt><dd>{dataset.storage_status || '—'}</dd><dt>Owner</dt><dd>{dataset.owner_name || 'Belum tersedia'}</dd></dl>
       {dataset.description && <p>{dataset.description}</p>}
@@ -99,10 +117,13 @@ export default function DatasetDetails({ dataset, initialTab, onBack, onStorageD
     {currentTab === 'data' && <div id="dataset-panel-data" role="tabpanel" aria-labelledby="dataset-tab-data" className="dataset-data-panel">
       <DataExplorer key={dataset.dataset_id} initialDatasetId={dataset.dataset_id} initialDataset={dataset} initialParquet={output} embedded initialTab="data"/>
     </div>}
+    {currentTab === 'query' && nativeQuery && <div id="dataset-panel-query" role="tabpanel" aria-labelledby="dataset-tab-query"><NativeSQLQueryDetails datasetId={dataset.dataset_id} pending={refreshPending} onDirtyChange={markDirty} onChanged={onNativeChanged ? () => onNativeChanged('UPDATE') : undefined}/></div>}
+    {currentTab === 'validation' && <div id="dataset-panel-validation" role="tabpanel" aria-labelledby="dataset-tab-validation"><DatasetHistoricalValidation datasetId={dataset.dataset_id} canConfigure={dataset.effective_role==='OWNER'}/></div>}
     {currentTab === 'lineage' && <div id="dataset-panel-lineage" role="tabpanel" aria-labelledby="dataset-tab-lineage"><DatasetNativeLineage key={dataset.dataset_id} dataset={dataset}/></div>}
     {currentTab === 'history' && <div id="dataset-panel-history" role="tabpanel" aria-labelledby="dataset-tab-history"><DatasetHistory dataset={dataset}/></div>}
     {currentTab === 'pdp' && <div id="dataset-panel-pdp" role="tabpanel" aria-labelledby="dataset-tab-pdp">
       {output ? <div className="dataset-overview-panel" role="status"><h2>Data Access / PDP</h2><p>Policy dataset belum tersedia untuk output ETL. Akses output tetap mengikuti izin pipeline dan pemeriksaan sumber data.</p></div> : <DatasetRowAccess stored={dataset.access_mode === 'STORED'} datasetId={dataset.dataset_id} nativeUrl={nativePdp ? nativeDatasetUrl(dataset.connection_id,dataset.dataset_id) : undefined} onDirtyChange={markDirty}/>}
     </div>}
+    </div>
   </section>;
 }

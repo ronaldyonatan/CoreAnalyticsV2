@@ -45,6 +45,15 @@ class QuerySourceGuardTests(unittest.TestCase):
             read_sources(self.spark, [source()], '/tmp')
         self.spark.read.format.assert_not_called()
 
+    def test_local_trial_accepts_only_connection_identity_mode(self):
+        local = {**self.env, 'C1_NATIVE_SQLSERVER_QUERY_TRIAL': 'YES_LOCAL_ONLY'}
+        item = {**source(), 'username': 'CoreAnalytics_QueryReader_Dev', 'identity_mode': 'connection'}
+        with patch('app.batch_sources.QUERY_SECURITY_REVIEW_COMPLETE', False), patch.dict(os.environ, local, clear=True):
+            read_sources(self.spark, [item], '/tmp')
+        with patch('app.batch_sources.QUERY_SECURITY_REVIEW_COMPLETE', False), patch.dict(os.environ, local, clear=True), \
+             self.assertRaisesRegex(BatchError, 'QUERY_SOURCE_SECURITY_REVIEW_REQUIRED'):
+            read_sources(self.spark, [source()], '/tmp')
+
     def test_only_configured_connection_and_identity_are_accepted(self):
         for change in ({'connection_id': '00000000-0000-4000-8000-000000000001'},
                        {'execution_login': 'sa'}):
@@ -62,6 +71,17 @@ class QuerySourceGuardTests(unittest.TestCase):
         self.assertEqual(options['coreanalyticsExecutionLogin'], 'CoreAnalytics_QueryReader_Dev')
         self.assertEqual(options['dbtable'], '(SELECT value FROM dbo.example\n) AS [ca_source]')
         self.assertEqual(result['source'].columns, ['value'])
+
+    def test_connection_identity_mode_requires_the_same_readonly_login(self):
+        item = {**source(), 'username': 'CoreAnalytics_QueryReader_Dev', 'identity_mode': 'connection'}
+        with patch.dict(os.environ, self.env, clear=True):
+            read_sources(self.spark, [item], '/tmp')
+        options = dict(call.args for call in self.reader.option.call_args_list)
+        self.assertEqual(options['coreanalyticsIdentityMode'], 'connection')
+        self.spark.read.format.reset_mock()
+        with patch.dict(os.environ, self.env, clear=True), self.assertRaisesRegex(BatchError, 'QUERY_SOURCE_CONFIGURATION_INVALID'):
+            read_sources(self.spark, [{**item, 'username': 'other'}], '/tmp')
+        self.spark.read.format.assert_not_called()
 
     def test_trailing_comment_cannot_hide_the_closing_wrapper(self):
         with patch.dict(os.environ, self.env, clear=True):

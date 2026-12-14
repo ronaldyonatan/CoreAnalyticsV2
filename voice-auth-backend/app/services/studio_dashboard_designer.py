@@ -73,7 +73,9 @@ def _validate_v2(document):
     pages, cards, frames, blocks, style = (document[k] for k in ('pages', 'cards', 'frames', 'blocks', 'style'))
     if not isinstance(pages, list) or not 1 <= len(pages) <= 12 or not all(isinstance(v, list) for v in (cards, frames, blocks)) or sum(map(len, (cards, frames, blocks))) > 40:
         raise DashboardError('DASHBOARD_DOCUMENT_INVALID')
-    if not isinstance(style, dict) or set(style) != {'background', 'textColor'} or any(not isinstance(v, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', v) for v in style.values()):
+    if (not isinstance(style, dict) or set(style) not in ({'background', 'textColor'}, {'background', 'textColor', 'appearance'})
+            or any(not isinstance(style[k], str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', style[k]) for k in ('background', 'textColor'))
+            or ('appearance' in style and style['appearance'] != 'cosmic')):
         raise DashboardError('DASHBOARD_STYLE_INVALID')
     page_ids = set()
     for page in pages:

@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { readNavigation, writeNavigation } from '../navigationSession';
 import type { CSSProperties } from 'react';
 import { months } from './model';
 import type { Activity, KPI } from './model';
@@ -16,6 +17,8 @@ import './project-management.css';
 
 type Props = {
   actor: TaskActor;
+  approvalReady: boolean;
+  onApproveAction: (projectId: string, meetingId: string, actionId: string) => Promise<string>;
   canEdit: boolean;
   onDock: DockTransition;
   year: number;
@@ -31,26 +34,43 @@ type Props = {
   onProjection: (id: string) => void;
 };
 type Drawer = { projectId: string; task?: ProjectTask };
+type ProjectNavigation = { view?: 'gantt' | 'calendar'; projectId?: string | null; drawerProjectId?: string; drawerTaskId?: string; drawerNewTask?: boolean; drawerParentId?: string; openMeetingTab?: boolean; editorOpen?:boolean; editorId?:string };
 const all = '*';
 const unassigned = 'Belum ditetapkan';
 const quarters = ['Q1', 'Q2', 'Q3', 'Q4'];
 const unique = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b, 'id'));
 const normalize = (value: string) => value.trim().toLocaleLowerCase('id');
 
-export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tasksByProject, workspaceByProject, onWorkspaceChange, onTasksChange, onAnnualRkat, onAtlas, onProjection, actor, onDock, canEdit }: Props) {
+export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tasksByProject, workspaceByProject, onWorkspaceChange, onTasksChange, onAnnualRkat, onAtlas, onProjection, actor, onDock, canEdit, approvalReady, onApproveAction }: Props) {
+  const [restored] = useState(() => readNavigation<ProjectNavigation>(`ea-projects:${year}`, actor.id));
   const [division, setDivision] = useState(all);
-  const [view, setView] = useState<'gantt' | 'calendar'>('gantt');
+  const [view, setView] = useState<'gantt' | 'calendar'>(restored?.view === 'calendar' ? 'calendar' : 'gantt');
   const [pic, setPic] = useState(all);
   const [search, setSearch] = useState('');
   const [scale, setScale] = useState<'months' | 'quarters'>('months');
   const [openProjects, setOpenProjects] = useState(() => new Set<string>());
-  const [drawer, setDrawer] = useState<Drawer | null>(null);
-  const [projectEditor, setProjectEditor] = useState<{ project?: Activity; origin: DOMRect } | null>(null);
-  const [projectId, setProjectId] = useState<string | null>(null);
-  const [openMeetingTab, setOpenMeetingTab] = useState(false);
+  const [drawer, setDrawer] = useState<Drawer | null>(() => {
+    const project = projects.find(item => item.id === restored?.drawerProjectId);
+    if (!project) return null;
+    if (restored?.drawerNewTask) return { projectId: project.id, task: newProjectTask(project, (tasksByProject?.[project.id] ?? []).find(item => item.id === restored.drawerParentId)) };
+    if (restored?.drawerTaskId) { const task = (tasksByProject?.[project.id] ?? []).find(item => item.id === restored.drawerTaskId); return task ? { projectId: project.id, task } : null; }
+    return { projectId: project.id };
+  });
+  const [projectEditor, setProjectEditor] = useState<{ project?: Activity; origin: DOMRect | null } | null>(() => {
+    if (!restored?.editorOpen) return null;
+    if (!restored.editorId) return { origin:null };
+    const project = projects.find(item => item.id === restored.editorId && item.source === 'independent');
+    return project ? { project, origin:null } : null;
+  });
+  const [projectId, setProjectId] = useState<string | null>(() => projects.some(item => item.id === restored?.projectId) ? restored?.projectId ?? null : null);
+  const [openMeetingTab, setOpenMeetingTab] = useState(!!restored?.openMeetingTab);
   const [selectedRow, setSelectedRow] = useState<{ projectId: string; taskId?: string } | null>(null);
   const ganttBoard = useRef<HTMLElement>(null);
   const [ganttHeight, setGanttHeight] = useState<number>();
+  useEffect(() => {
+    const savedTask = drawer?.task && (tasksByProject?.[drawer.projectId] ?? []).some(task => task.id === drawer.task?.id);
+    writeNavigation<ProjectNavigation>(`ea-projects:${year}`, actor.id, { view, projectId, openMeetingTab, drawerProjectId:drawer?.projectId, drawerTaskId:savedTask ? drawer?.task?.id : undefined, drawerNewTask:!!drawer?.task && !savedTask, drawerParentId:drawer?.task?.parentId ?? undefined, editorOpen:!!projectEditor, editorId:projectEditor?.project?.id });
+  }, [actor.id, year, view, projectId, openMeetingTab, drawer, tasksByProject, projectEditor]);
   const periodLabels = scale === 'months' ? months : quarters;
   const records = useMemo(() => projects.map(project => ({
     project, tasks: tasksByProject?.[project.id] ?? [],
@@ -188,7 +208,8 @@ export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tas
       </footer>
     </section>
     </div>
-    {workspace && <ProjectWorkspace key={workspace.project.id} project={workspace.project} tasks={workspace.tasks} initialTab={openMeetingTab ? 'meeting' : 'summary'} onDock={onDock}
+    {workspace && <ProjectWorkspace key={workspace.project.id} project={workspace.project} tasks={workspace.tasks} initialTab={openMeetingTab ? 'meeting' : undefined} onTabChange={() => setOpenMeetingTab(false)} onDock={onDock}
+      actor={actor} approvalReady={approvalReady} onApproveAction={(meetingId, actionId) => onApproveAction(workspace.project.id, meetingId, actionId)}
       onAtlas={onAtlas}
       onEditProject={canEdit && workspace.project.source === 'independent' ? origin => setProjectEditor({ project:workspace.project, origin }) : undefined}
       data={workspaceByProject?.[workspace.project.id] ?? emptyProjectWorkspace}
@@ -197,7 +218,8 @@ export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tas
       selectedTaskId={selectedRow?.projectId === workspace.project.id ? selectedRow.taskId : undefined}
       onAddTask={() => addTask(workspace.project)} onEditTask={task => { setSelectedRow({ projectId: workspace.project.id, taskId: task.id }); setDrawer({ projectId: workspace.project.id, task }); }} />}
     {active && drawer && <ProjectTaskDrawer project={active.project} tasks={active.tasks} task={drawer.task ? active.tasks.find(item => item.id === drawer.task?.id) ?? drawer.task : undefined}
-      actor={actor} records={workspaceByProject?.[active.project.id]?.records ?? []}
+      actor={actor} records={workspaceByProject?.[active.project.id]?.records ?? []} team={workspaceByProject?.[active.project.id]?.team}
+      onUpdateRecord={record => onWorkspaceChange(active.project.id, previous => ({ ...previous, records: previous.records.map(item => item.id === record.id ? record : item) }))}
       onUpdateTask={(id, update) => onTasksChange(active.project.id, active.tasks.map(item => item.id === id ? update(item) : item))}
       fields={workspaceByProject?.[active.project.id]?.customFields ?? []}
       onFieldsChange={fields => onWorkspaceChange(active.project.id, previous => ({ ...previous, customFields: fields }))}
@@ -220,6 +242,6 @@ export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tas
       }}
       onViewProject={workspace ? undefined : () => { setDrawer(null); onDock(() => { setOpenMeetingTab(false); setProjectId(active.project.id); }); }}
       onProjection={() => onProjection(active.project.id)} />}
-    {projectEditor && <ActivityPlan year={year} entity="" activities={[]} kpis={kpis} legacyCount={0} standalone initialProject={projectEditor.project} origin={projectEditor.origin} onSave={onSaveIndependent} onDelete={() => {}} onDirty={() => {}} onFinish={() => setProjectEditor(null)} />}
+    {projectEditor && <ActivityPlan userId={actor.id} year={year} entity="" activities={[]} kpis={kpis} legacyCount={0} standalone initialProject={projectEditor.project} origin={projectEditor.origin} onSave={onSaveIndependent} onDelete={() => {}} onDirty={() => {}} onFinish={() => setProjectEditor(null)} />}
   </section>;
 }

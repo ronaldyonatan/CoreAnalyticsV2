@@ -1,21 +1,43 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { uid } from './model';
 import { documentLink, projectRecordDate, projectRecordTypes } from './projectRecords';
-import type { ProjectRecord, ProjectRecordKind } from './projectRecords';
+import type { MeetingAction, ProjectRecord, ProjectRecordKind } from './projectRecords';
+import { ActivityNarrativeEditor } from './ActivityNarrativeEditor';
+import { MeetingPresentation } from './MeetingPresentation';
+import { coraMeetingExampleHtml, coraMeetingExampleText } from './coraMeetingExample';
+import { useEaDialogMotion } from './useEaDialogMotion';
+import type { TaskActor } from './projectTimeline';
+import { EaFolderHeader } from './EaFolderHeader';
+import { MeetingMinutesGrid } from './MeetingMinutesGrid';
+import { readNavigation, writeNavigation } from '../navigationSession';
+
+const emptyMinute = (): MeetingAction => ({ id:uid(), description:'', picUserId:'', picName:'', division:'', startDate:'', dueDate:'', status:'pending' });
 
 type Props = {
   kind: ProjectRecordKind;
   records: ProjectRecord[];
   owner: string;
   projectName: string;
+  projectId: string;
+  actor: TaskActor;
+  approvalReady: boolean;
+  onApproveAction: (meetingId: string, actionId: string) => Promise<string>;
   onSave: (record: ProjectRecord) => void;
   onDelete: (id: string) => void;
 };
 
-export function ProjectRecords({ kind, records, owner, projectName, onSave, onDelete }: Props) {
-  const [editing, setEditing] = useState<ProjectRecord | 'new' | null>(null);
+export function ProjectRecords({ kind, records, owner, projectName, projectId, onSave, onDelete, actor, approvalReady, onApproveAction }: Props) {
+  const navKey = `ea-record:${projectId}:${kind}`;
+  const [editing, setEditing] = useState<ProjectRecord | 'new' | null>(() => {
+    const saved = readNavigation<{ editingId?: string }>(navKey, actor.id);
+    return saved?.editingId === 'new' ? 'new' : records.find(record => record.kind === kind && record.id === saved?.editingId) ?? null;
+  });
+  useEffect(() => { writeNavigation(navKey, actor.id, { editingId: editing === 'new' ? 'new' : editing?.id ?? null }); }, [navKey, actor.id, editing]);
   const [deleting, setDeleting] = useState('');
+  const [presenting, setPresenting] = useState<ProjectRecord | null>(null);
+  const [approving, setApproving] = useState('');
+  const [approvalError, setApprovalError] = useState('');
   const config = projectRecordTypes[kind];
   const entries = records.filter(record => record.kind === kind).sort((a, b) =>
     kind === 'meeting' ? b.date.localeCompare(a.date) : a.title.localeCompare(b.title, 'id'));
@@ -24,8 +46,10 @@ export function ProjectRecords({ kind, records, owner, projectName, onSave, onDe
     <div className="ea-project-section-head"><h3>{config.title}</h3>
       <button type="button" className="ea-primary" disabled={!!editing} onClick={() => setEditing('new')}>＋ {config.add}</button>
     </div>
-    {editing && <RecordForm key={editing === 'new' ? 'new' : editing.id} kind={kind} record={editing === 'new' ? undefined : editing}
-      owner={owner} projectName={projectName} onCancel={() => setEditing(null)} onSave={record => { onSave(record); setEditing(null); }} />}
+    {editing && (kind === 'meeting' ? <ProjectRecordDialog key={editing === 'new' ? 'new' : editing.id} kind={kind} record={editing === 'new' ? undefined : editing}
+      owner={owner} projectName={projectName} onCancel={() => setEditing(null)} onSave={record => { onSave(record); setEditing(null); }} /> : <RecordForm key={editing === 'new' ? 'new' : editing.id} kind={kind} record={editing === 'new' ? undefined : editing}
+      owner={owner} projectName={projectName} onCancel={() => setEditing(null)} onSave={record => { onSave(record); setEditing(null); }} />)}
+    {presenting && <MeetingPresentation meeting={presenting} projectName={projectName} onClose={() => setPresenting(null)} />}
     {entries.length ? <div className="ea-project-records">{entries.map(record => {
       const href = documentLink(record.url);
       return <article className="ea-project-record" key={record.id}>
@@ -33,7 +57,7 @@ export function ProjectRecords({ kind, records, owner, projectName, onSave, onDe
         <div className="ea-project-section-head"><h4>{record.title}</h4>
           <div className="ea-project-record-actions">
             <button type="button" disabled={!!editing} aria-label={`Edit ${record.title}`} onClick={() => { setDeleting(''); setEditing(record); }}>Edit</button>
-            <button type="button" disabled={!!editing} aria-label={`Hapus ${record.title}`} onClick={() => setDeleting(record.id)}>Hapus</button>
+            <button type="button" disabled={!!editing || !!record.actionItems?.some(item => item.status === 'approved')} title={record.actionItems?.some(item => item.status === 'approved') ? 'Meeting dengan tindak lanjut yang sudah disetujui harus dipertahankan sebagai referensi task.' : undefined} aria-label={`Hapus ${record.title}`} onClick={() => setDeleting(record.id)}>Hapus</button>
           </div>
         </div>
         {(record.owner || record.version || record.participants) && <p className="ea-project-record-meta">
@@ -42,8 +66,13 @@ export function ProjectRecords({ kind, records, owner, projectName, onSave, onDe
           {record.participants && <span>Peserta · {record.participants}</span>}
         </p>}
         {kind === 'meeting' && record.inviteOnCreate && <MeetingInvitationStatus meetingId={record.id} />}
-        {record.notes && <p className="ea-project-prose">{record.notes}</p>}
-        {record.followUp && <p className="ea-project-prose"><strong>Tindak lanjut</strong> · {record.followUp}</p>}
+        {kind !== 'meeting' && record.notes && <p className="ea-project-prose">{record.notes}</p>}
+        {kind !== 'meeting' && record.followUp && <p className="ea-project-prose"><strong>Tindak lanjut</strong> · {record.followUp}</p>}
+        {kind === 'meeting' && (!!record.notes || !!record.followUp || !!record.actionItems?.length) && <div className="ea-meeting-actions-list"><h4>Notulen meeting</h4>{[record.notes, record.followUp].filter(Boolean).map((text, index) => <div className="ea-meeting-action-item" key={`legacy-${index}`}><div><strong>{text}</strong></div></div>)}{record.actionItems?.map(item => <div className="ea-meeting-action-item" key={item.id}>
+          <div><strong>{item.description}</strong>{(item.picName || item.division || item.startDate || item.dueDate) && <p>{[item.picName, item.division, item.startDate && `Mulai ${projectRecordDate(item.startDate)}`, item.dueDate && `Target ${projectRecordDate(item.dueDate)}`].filter(Boolean).join(' · ')}</p>}<small>{item.status === 'approved' ? 'Disetujui · task terhubung' : item.picUserId ? 'Menunggu persetujuan PIC' : 'Catatan meeting'}</small></div>
+          {item.status === 'pending' && !!item.picUserId && actor.id === item.picUserId && <button type="button" className="ea-primary" disabled={!approvalReady || !!approving || !!editing} onClick={() => { setApprovalError(''); setApproving(item.id); void onApproveAction(record.id, item.id).catch(error => setApprovalError(error instanceof Error ? error.message : 'Persetujuan gagal.')).finally(() => setApproving('')); }}>{approving === item.id ? 'Menyetujui…' : 'Setujui & buat task'}</button>}
+        </div>)}{approvalError && <p role="alert">{approvalError}</p>}</div>}
+        {kind === 'meeting' && (record.presentationText?.trim() || /<img\b/i.test(record.presentationHtml || '')) && <div className="ea-meeting-material-card"><div><strong>Materi presentasi</strong><small>Tersimpan bersama meeting ini</small></div><button type="button" onClick={() => setPresenting(record)}>▷ Presentasikan</button></div>}
         {kind === 'meeting' && documentLink(record.meetingUrl) && <a className="ea-project-link" target="_blank" rel="noopener noreferrer" href={documentLink(record.meetingUrl)}>Bergabung ke meeting ↗</a>}
         {href && <a className="ea-project-link" target="_blank" rel="noopener noreferrer" href={href}>Buka dokumen ↗</a>}
         {deleting === record.id && <div className="ea-project-delete">
@@ -56,23 +85,54 @@ export function ProjectRecords({ kind, records, owner, projectName, onSave, onDe
   </section>;
 }
 
-export function RecordForm({ kind, record, owner, projectName, initialDate, initialStartTime, initialEndTime, compact = false, onSave, onCancel }: {
+export function ProjectRecordDialog({kind, record, owner, projectName, onSave, onCancel, origin, initialDirty = false}: {
+  kind: ProjectRecordKind; record?: ProjectRecord; owner: string; projectName: string;
+  onSave: (record: ProjectRecord) => void; onCancel: () => void; origin?: DOMRect | null; initialDirty?: boolean;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const originRef = useRef(origin ?? null);
+  const animateClose = useEaDialogMotion(dialog, true, originRef);
+  const title = kind === 'meeting' ? (record ? 'Edit meeting / update' : 'Tambah meeting / update') : (record ? 'Detail dokumen' : 'Tambah dokumen');
+  return <dialog ref={dialog} className="ea-pm-drawer ea-meeting-full-dialog ea-folder-dialog" aria-label={title} onCancel={event=>{event.preventDefault();event.stopPropagation();}}>
+    <EaFolderHeader title={title} context={projectName} onClose={()=>animateClose(onCancel)} />
+    <div className="ea-meeting-full-scroll"><RecordForm kind={kind} record={record} owner={owner} projectName={projectName} initialDirty={initialDirty} onCancel={()=>animateClose(onCancel)} onSave={item=>animateClose(()=>onSave(item))}/></div>
+  </dialog>;
+}
+
+export function RecordForm({ kind, record, owner, projectName, initialDate, initialStartTime, initialEndTime, compact = false, initialDirty = false, onSave, onCancel, onFullEdit }: {
   kind: ProjectRecordKind; record?: ProjectRecord; owner: string; projectName: string; initialDate?: string; initialStartTime?: string; initialEndTime?: string; compact?: boolean;
-  onSave: (record: ProjectRecord) => void; onCancel: () => void;
+  onSave: (record: ProjectRecord) => void; onCancel: () => void; onFullEdit?: (record: ProjectRecord, origin: DOMRect) => void; initialDirty?: boolean;
 }) {
   const config = projectRecordTypes[kind];
   const [error, setError] = useState('');
+  const [formDirty, setFormDirty] = useState(initialDirty);
+  useEffect(() => {
+    if (!formDirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [formDirty]);
   const [ownerName, setOwnerName] = useState(record?.owner ?? owner);
   const [ownerUserId, setOwnerUserId] = useState(record?.ownerUserId ?? '');
   const [users, setUsers] = useState<{ user_id: string; display_name: string; username: string; is_active: boolean }[]>([]);
   const [directoryError, setDirectoryError] = useState(false);
   const [invitees, setInvitees] = useState(record?.invitees ?? []);
+  const [actionItems, setActionItems] = useState<MeetingAction[]>(() => [
+    ...(kind === 'meeting' && !compact ? [record?.notes, record?.followUp].filter((text): text is string => !!text?.trim()).map(description => ({ id:uid(), description, picUserId:'', picName:'', division:'', startDate:'', dueDate:'', status:'pending' as const })) : []),
+    ...(record?.actionItems ?? []),
+  ]);
+  const [minuteDraft, setMinuteDraft] = useState<MeetingAction>(emptyMinute);
+  const [editingMinuteId, setEditingMinuteId] = useState<string | null>(null);
   const [inviteesOpen, setInviteesOpen] = useState(!compact);
   const [inviteSearch, setInviteSearch] = useState('');
   const [inviteUsers, setInviteUsers] = useState<{ user_id: string; display_name: string; username: string; email?: string; is_active: boolean }[]>([]);
   const [inviteDirectoryError, setInviteDirectoryError] = useState(false);
   const [externalName, setExternalName] = useState('');
   const [externalEmail, setExternalEmail] = useState('');
+  const [presentationText, setPresentationText] = useState(record?.presentationText ?? '');
+  const [presentationHtml, setPresentationHtml] = useState(record?.presentationHtml ?? '');
+  const [presentationRevision, setPresentationRevision] = useState(0);
+  const [presentingDraft, setPresentingDraft] = useState<ProjectRecord | null>(null);
   useEffect(() => {
     if (kind !== 'meeting') return;
     const controller = new AbortController();
@@ -114,17 +174,25 @@ export function RecordForm({ kind, record, owner, projectName, initialDate, init
       setError('Isi jam mulai dan jam selesai setelah jam mulai.');
       return;
     }
+    if (!compact && kind === 'meeting' && (editingMinuteId || minuteDraft.description.trim() || minuteDraft.picUserId || minuteDraft.division.trim() || minuteDraft.startDate || minuteDraft.dueDate)) {
+      setError('Tambahkan atau batalkan poin notulen yang sedang diisi sebelum menyimpan meeting.'); return;
+    }
+    if (!compact && kind === 'meeting' && actionItems.some(item => !item.description.trim() || (item.picUserId && !invitees.some(person => person.id === item.picUserId)) || (item.startDate && item.dueDate && item.startDate > item.dueDate))) {
+      setError('Isi setiap poin notulen, pilih PIC dari peserta jika diperlukan, dan pastikan tanggal berurutan.'); return;
+    }
+    setFormDirty(false);
     onSave({
       ...record,
       id: record?.id ?? uid(), kind, title, category: value('category') || record?.category || config.categories[0],
-      date: value('date'), owner: value('owner'), status: value('status') || record?.status || config.statuses[0], notes: compact ? record?.notes ?? '' : value('notes'),
-      participants: compact ? record?.participants ?? '' : value('participants'), followUp: compact ? record?.followUp ?? '' : value('followUp'),
+      date: value('date'), owner: value('owner'), status: value('status') || record?.status || config.statuses[0], notes: compact ? record?.notes ?? '' : kind === 'meeting' ? '' : value('notes'),
+      participants: compact ? record?.participants ?? '' : value('participants'), followUp: compact ? record?.followUp ?? '' : kind === 'meeting' ? '' : value('followUp'),
       version: value('version'), url: documentLink(url),
-      ...(kind === 'meeting' ? { ownerUserId: ownerUserId || undefined, startTime: value('startTime'), endTime: value('endTime'), room: value('room'), meetingUrl: documentLink(meetingUrl), invitees, inviteOnCreate: record ? record.inviteOnCreate : invitees.length > 0 } : {}),
+      ...(kind === 'meeting' ? { ownerUserId: ownerUserId || undefined, startTime: value('startTime'), endTime: value('endTime'), room: value('room'), meetingUrl: documentLink(meetingUrl), invitees, inviteOnCreate: record ? record.inviteOnCreate : invitees.length > 0, ...(!compact ? { presentationText, presentationHtml, actionItems } : {}) } : {}),
     });
   };
 
-  return <form className="ea-project-record-form" onSubmit={submit} onChange={() => setError('')}>
+  return <form className="ea-project-record-form" onSubmit={submit} onChange={() => { setFormDirty(true); setError(''); }}>
+    {presentingDraft && <MeetingPresentation meeting={presentingDraft} projectName={projectName} onClose={() => setPresentingDraft(null)} />}
     {kind === 'meeting' && !compact && <div className="ea-project-meeting-project"><span>PROYEK TERKAIT</span><strong>{projectName}</strong></div>}
     <label>Judul<input name="title" required defaultValue={record?.title} maxLength={180} /></label>
     <div className="ea-pm-fields">
@@ -138,6 +206,7 @@ export function RecordForm({ kind, record, owner, projectName, initialDate, init
       </>}
     </div>
     {kind === 'meeting' && <label>Link online meeting<input name="meetingUrl" type="url" defaultValue={record?.meetingUrl ?? ''} placeholder="https://zoom.us/... atau https://meet.google.com/..." maxLength={2048} /><small>Link disertakan dalam undangan meeting baru.</small></label>}
+    {kind === 'document' && documentLink(record?.url) && <a className="ea-project-link" href={documentLink(record?.url)} target="_blank" rel="noopener noreferrer">Buka dokumen ↗</a>}
     {kind === 'meeting' && <>{!compact && <label>Catatan peserta<input name="participants" defaultValue={record?.participants} placeholder="Opsional: catatan peserta lainnya" maxLength={240} /></label>}
       <div className="ea-meeting-invitees">{compact ? <button className="ea-meeting-invitees-toggle" type="button" aria-expanded={inviteesOpen} onClick={() => setInviteesOpen(!inviteesOpen)}><strong>Peserta undangan{invitees.length ? ` · ${invitees.length}` : ''}</strong><span>{inviteesOpen ? '−' : '+'}</span></button> : <strong>Peserta undangan</strong>}
         <div className="ea-meeting-invitees-content" hidden={compact && !inviteesOpen}><p>Pilih user CoreAnalytics atau tambahkan email peserta dari luar sistem.</p>
@@ -149,10 +218,18 @@ export function RecordForm({ kind, record, owner, projectName, initialDate, init
         {invitees.length > 0 && <ul className="ea-meeting-invitee-list">{invitees.map(person => <li key={person.email.toLowerCase()}><span><strong>{person.name}</strong> · {person.email}</span><button type="button" aria-label={`Hapus ${person.name}`} onClick={() => setInvitees(invitees.filter(item => item.email !== person.email))}>×</button></li>)}</ul>}
         <small>{record ? 'Perubahan meeting tidak mengirim ulang undangan secara otomatis.' : 'Undangan email dengan file kalender akan dikirim setelah meeting baru tersimpan.'}</small></div>
       </div></>}
-    {!compact && <label>{kind === 'meeting' ? 'Notulen / update' : kind === 'document' ? 'Catatan dokumen' : 'Rincian'}<textarea name="notes" rows={3} defaultValue={record?.notes} /></label>}
-    {!compact && kind !== 'document' && <label>Tindak lanjut<textarea name="followUp" rows={2} defaultValue={record?.followUp} /></label>}
+    {!compact && kind !== 'meeting' && <label>{kind === 'document' ? 'Catatan dokumen' : 'Rincian'}<textarea name="notes" rows={3} defaultValue={record?.notes} /></label>}
+    {!compact && kind === 'meeting' && <details className="ea-meeting-material-editor"><summary><span><strong>Materi presentasi</strong><small>Buat dan simpan slide bersama meeting</small></span><span aria-hidden="true">＋</span></summary><div className="ea-meeting-material-body"><div className="ea-meeting-example"><p>Gunakan editor untuk menyusun materi. Pilih “Slide baru” untuk menambahkan halaman; perubahan disimpan bersama meeting.</p><div className="ea-meeting-presentation-controls"><button type="button" onClick={() => { if ((presentationText.trim() || /<img\b/i.test(presentationHtml)) && !window.confirm('Ganti materi yang sedang diedit dengan contoh CoRa? Perubahan ini baru tersimpan saat meeting disimpan.')) return; setFormDirty(true); setPresentationText(coraMeetingExampleText); setPresentationHtml(coraMeetingExampleHtml); setPresentationRevision(value => value + 1); }}>Muat contoh progress CoRa</button><button type="button" disabled={!presentationText.trim() && !/<img\b/i.test(presentationHtml)} onClick={event => { const form = event.currentTarget.form; if (!form) return; const fields = new FormData(form); const value = (name: string) => String(fields.get(name) ?? '').trim(); setPresentingDraft({ ...record, id: record?.id || 'draft', kind: 'meeting', title: value('title') || 'Meeting proyek', category: value('category') || config.categories[0], date: value('date'), owner: ownerName, status: value('status') || config.statuses[0], notes: value('notes'), startTime: value('startTime'), endTime: value('endTime'), room: value('room'), presentationText, presentationHtml }); }}>▷ Presentasikan</button></div></div><ActivityNarrativeEditor key={presentationRevision} text={presentationText} html={presentationHtml} onChange={(text, html) => { setFormDirty(true); setPresentationText(text); setPresentationHtml(html); }} title="Dokumen presentasi meeting" editorLabel="Materi presentasi meeting" /></div></details>}
+    {!compact && kind === 'meeting' && <MeetingMinutesGrid items={actionItems} draft={minuteDraft} editingId={editingMinuteId} invitees={invitees}
+      onDraft={setMinuteDraft} onCancel={() => { setEditingMinuteId(null); setMinuteDraft(emptyMinute()); setError(''); }}
+      onEdit={item => { if (minuteDraft.description.trim() || minuteDraft.picUserId || minuteDraft.division.trim() || minuteDraft.startDate || minuteDraft.dueDate) { setError('Tambahkan atau batalkan poin yang sedang diisi terlebih dahulu.'); return; } setEditingMinuteId(item.id); setMinuteDraft({ ...item }); setError(''); }}
+      onRemove={id => setActionItems(current => current.filter(item => item.id !== id))}
+      onAdd={() => { if (!minuteDraft.description.trim()) { setError('Isi poin notulen sebelum menambahkan ke daftar.'); return; } if (minuteDraft.picUserId && !invitees.some(person => person.id === minuteDraft.picUserId)) { setError('Pilih PIC dari peserta meeting.'); return; } if (minuteDraft.startDate && minuteDraft.dueDate && minuteDraft.startDate > minuteDraft.dueDate) { setError('Tanggal target harus setelah atau sama dengan tanggal mulai.'); return; } const item = { ...minuteDraft, description:minuteDraft.description.trim(), division:minuteDraft.division.trim() }; setActionItems(current => editingMinuteId ? current.map(row => row.id === editingMinuteId ? item : row) : [...current, item]); setEditingMinuteId(null); setMinuteDraft(emptyMinute()); setError(''); }} /> }
+    {!compact && kind === 'governance' && <label>Tindak lanjut<textarea name="followUp" rows={2} defaultValue={record?.followUp} /></label>}
+
+    {compact && kind === 'meeting' && <small>Materi presentasi dapat dibuat melalui Meeting &amp; Updates di proyek.</small>}
     {error && <p role="alert" className="ea-pm-form-error">{error}</p>}
-    <div className="ea-project-record-actions"><button type="button" onClick={onCancel}>Batal</button><button type="submit" className="ea-primary">Simpan catatan</button></div>
+    <div className="ea-project-record-actions">{compact && onFullEdit && <button type="button" onClick={event=>{const form=event.currentTarget.form;if(!form)return;const fields=new FormData(form);const value=(name:string)=>String(fields.get(name)??'').trim();onFullEdit({...record,id:record?.id??uid(),kind,title:value('title'),category:record?.category??config.categories[0],date:value('date'),owner:ownerName,status:record?.status??config.statuses[0],notes:record?.notes??'',startTime:value('startTime'),endTime:value('endTime'),room:value('room'),meetingUrl:value('meetingUrl'),ownerUserId:ownerUserId||undefined,invitees,inviteOnCreate:record ? record.inviteOnCreate : true}, event.currentTarget.getBoundingClientRect());}}>Edit lengkap ↗</button>}<button type="button" onClick={onCancel}>Batal</button><button type="submit" className="ea-primary">Simpan catatan</button></div>
   </form>;
 }
 

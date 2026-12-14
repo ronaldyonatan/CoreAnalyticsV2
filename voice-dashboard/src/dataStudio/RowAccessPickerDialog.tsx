@@ -14,7 +14,7 @@ export default function RowAccessPickerDialog({ title, summary, disabled = false
   }, [open, disabled]);
   return <>
     <button type="button" className={`datasets-action dataset-pdp-picker-trigger${iconOnly ? ' dataset-pdp-avatar-trigger' : ''}`} title={summary} aria-label={summary} disabled={disabled} onClick={() => setOpen(true)} aria-haspopup="dialog">{trigger || <span className="dataset-pdp-picker-summary">{summary}</span>}</button>
-    <dialog ref={dialog} className="dataset-pdp-picker-dialog" aria-labelledby={heading} onClose={() => setOpen(false)} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
+    <dialog ref={dialog} className="dataset-pdp-picker-dialog" aria-labelledby={heading} onCancel={event => { event.preventDefault(); event.stopPropagation(); }} onClose={() => setOpen(false)} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
       <div className="dataset-pdp-picker-body">
         <header><h3 id={heading}>{title}</h3><button type="button" className="datasets-action" onClick={() => dialog.current?.close()}>Selesai</button></header>
         {open && !disabled && children}

@@ -445,7 +445,7 @@ def dataset_pdp_directory(dataset_id):
 @native_connections_bp.get("/sharing/<kind>/<uuid:object_id>")
 def source_sharing(kind, object_id):
     actor = _principal()
-    if kind not in ("CONNECTION", "DATASET", "PIPELINE"):
+    if kind not in ("CONNECTION", "DATASET", "PIPELINE", "DASHBOARD"):
         raise ValueError("NATIVE_DATASET_INPUT_INVALID")
     command = {"action": "GET"}
     if request.args:
@@ -593,6 +593,160 @@ def preview_source(connection_id):
         raise ValueError("DATASET_SOURCE_INVALID")
     source = _source_selection({key: body[key] for key in ("schema", "name", "type")})
     return _preview(actor, connection_id, source, body["page"])
+
+
+@native_connections_bp.post("/<uuid:connection_id>/sql-query-preview")
+def preview_sql_query(connection_id):
+    actor = _principal()
+    _mutating()
+    if os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_PREVIEW') != 'YES_LOCAL_ONLY':
+        return _respond({'success': False, 'code': 'QUERY_PREVIEW_DISABLED'}, 503)
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) != {'query'}:
+        raise ValueError('QUERY_INPUT_INVALID')
+    from app.services.studio_source_query_validation import validate_source_query
+    validate_source_query(body['query'], 'sqlserver')
+    record = runtime_call(actor, 'SOURCE_TARGET', connection_id)
+    if record.get('success') is not True:
+        return _result(record)
+    target = _runtime_body(record, connection_id)
+    if target.get('connector_type') != 'sqlserver':
+        raise ValueError('QUERY_SOURCE_UNSUPPORTED')
+    from app.services.studio_native_sqlserver_preview import preview
+    data = preview(_target(target), body['query'])
+    check = runtime_call(actor, 'CHECK_SOURCE', connection_id, record['version'])
+    if check.get('success') is not True:
+        return _result(check)
+    return _respond({'success': True, 'data': data})
+
+
+@native_connections_bp.post('/<uuid:connection_id>/sql-query-datasets')
+def save_sql_query_dataset(connection_id):
+    actor = _principal()
+    _mutating()
+    if (os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_SAVE') != 'YES_LOCAL_ONLY'
+            or os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_PREVIEW') != 'YES_LOCAL_ONLY'):
+        return _respond({'success': False, 'code': 'QUERY_DATASET_NOT_READY'}, 503)
+    if str(connection_id).lower() != os.getenv('STUDIO_DATASET_QUERY_CONNECTION_ID', '').strip().lower():
+        return _respond({'success': False, 'code': 'QUERY_CONNECTION_NOT_ENABLED'}, 403)
+    body = request.get_json(silent=True)
+    if (not isinstance(body, dict) or set(body) != {'dataset_name', 'description', 'query'}
+            or not isinstance(body['dataset_name'], str) or not 1 <= len(body['dataset_name'].strip()) <= 150
+            or not isinstance(body['description'], str) or len(body['description']) > 1000):
+        raise ValueError('DATASET_QUERY_INPUT_INVALID')
+    from app.services.studio_source_query_validation import validate_stored_sqlserver_query
+    validate_stored_sqlserver_query(body['query'])
+    record = runtime_call(actor, 'SOURCE_TARGET', connection_id)
+    if record.get('success') is not True:
+        return _result(record)
+    target = _runtime_body(record, connection_id)
+    if target.get('connector_type') != 'sqlserver':
+        raise ValueError('QUERY_SOURCE_UNSUPPORTED')
+    from app.services.studio_local_sqlserver_query import verify_local_base_tables
+    with _source_policy():
+        verify_local_base_tables(_target(target), body['query'])
+    from app.services.studio_native_sqlserver_preview import preview
+    preview(_target(target), body['query'])
+    check = runtime_call(actor, 'CHECK_SOURCE', connection_id, record['version'])
+    if check.get('success') is not True:
+        return _result(check)
+    from app.services.studio_native_sqlserver_query import create
+    result = create(actor, uuid.uuid4(), connection_id, record['version'], body['dataset_name'], body['description'], body['query'])
+    return _result(result, 201)
+
+
+@native_connections_bp.route('/stored-datasets/<uuid:dataset_id>/sql-query', methods=['GET', 'PUT'])
+def stored_sql_query(dataset_id):
+    actor = _principal()
+    if os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_SAVE') != 'YES_LOCAL_ONLY':
+        return _respond({'success': False, 'code': 'QUERY_DATASET_NOT_READY'}, 503)
+    from app.services.studio_native_sqlserver_query import edit
+    current = edit(actor, dataset_id, 'GET')
+    if current.get('success') is not True:
+        return _result(current)
+    connection = current['data']['connection_id']
+    if connection.lower() != os.getenv('STUDIO_DATASET_QUERY_CONNECTION_ID', '').strip().lower():
+        return _respond({'success': False, 'code': 'QUERY_CONNECTION_NOT_ENABLED'}, 403)
+    if request.method == 'GET':
+        return _result(current)
+    _mutating()
+    body = request.get_json(silent=True)
+    if (not isinstance(body, dict) or set(body) != {'query', 'expected_version'}
+            or type(body['expected_version']) is not int or body['expected_version'] < 1):
+        raise ValueError('DATASET_QUERY_INPUT_INVALID')
+    from app.services.studio_local_sqlserver_query import verify_local_base_tables
+    record = runtime_call(actor, 'SOURCE_TARGET', connection)
+    if record.get('success') is not True:
+        return _result(record)
+    target = _runtime_body(record, connection)
+    if target.get('connector_type') != 'sqlserver':
+        raise ValueError('QUERY_SOURCE_UNSUPPORTED')
+    with _source_policy():
+        verify_local_base_tables(_target(target), body['query'])
+    from app.services.studio_native_sqlserver_preview import preview
+    preview(_target(target), body['query'])
+    check = runtime_call(actor, 'CHECK_SOURCE', connection, record['version'])
+    if check.get('success') is not True:
+        return _result(check)
+    return _result(edit(actor, dataset_id, 'UPDATE', expected_version=body['expected_version'], query=body['query']))
+
+
+@native_connections_bp.get('/<uuid:connection_id>/sql-query-columns')
+def query_columns(connection_id):
+    actor = _principal()
+    if os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_PREVIEW') != 'YES_LOCAL_ONLY':
+        return _respond({'success': False, 'code': 'QUERY_PREVIEW_DISABLED'}, 503)
+    if set(request.args) != {'schema', 'name', 'type'} or any(len(request.args.getlist(k)) != 1 for k in request.args):
+        raise ValueError('DATASET_SOURCE_INVALID')
+    source = _source_selection({key: request.args[key] for key in ('schema', 'name', 'type')})
+    record = runtime_call(actor, 'SOURCE_TARGET', connection_id)
+    if record.get('success') is not True:
+        return _result(record)
+    target = _runtime_body(record, connection_id)
+    if target.get('connector_type') != 'sqlserver':
+        raise ValueError('QUERY_SOURCE_UNSUPPORTED')
+    with _source_policy():
+        _, columns, _ = sql_dataset_columns('sqlserver', _target(target), source)
+    check = runtime_call(actor, 'CHECK_SOURCE', connection_id, record['version'])
+    return _respond({'success': True, 'data': {'columns': columns}}) if check.get('success') is True else _result(check)
+
+
+@native_connections_bp.get('/<uuid:connection_id>/sql-query-column-search')
+def query_column_search(connection_id):
+    actor = _principal()
+    if os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_PREVIEW') != 'YES_LOCAL_ONLY':
+        return _respond({'success': False, 'code': 'QUERY_PREVIEW_DISABLED'}, 503)
+    if set(request.args) - {'q', 'schema', 'table'} or any(len(request.args.getlist(key)) > 1 for key in request.args):
+        raise ValueError('QUERY_METADATA_INVALID')
+    query = request.args.get('q', '')
+    table = request.args.get('table', '')
+    schema = request.args.get('schema', '')
+    if (len(query) > 128 or '\x00' in query or len(table) > 128 or len(schema) > 128
+            or '\x00' in table or '\x00' in schema or (schema and not table)):
+        raise ValueError('QUERY_METADATA_INVALID')
+    record = runtime_call(actor, 'SOURCE_TARGET', connection_id)
+    if record.get('success') is not True:
+        return _result(record)
+    target = _runtime_body(record, connection_id)
+    if target.get('connector_type') != 'sqlserver':
+        raise ValueError('QUERY_SOURCE_UNSUPPORTED')
+    from app.connectors.sqlserver import open_readonly_connection
+    escaped = query.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_').replace('[', '\\[')
+    quote = lambda value: '[' + value.replace(']', ']]') + ']'
+    relation = ((quote(schema) + '.' if schema else '') + quote(table)) if table else None
+    with _source_policy(), closing(open_readonly_connection(_target(target))) as db, closing(db.cursor()) as cursor:
+        db.timeout = min(_target(target).timeout, 30)
+        cursor.execute("SELECT TOP (50) s.name,o.name,c.name FROM sys.columns AS c "
+            "JOIN sys.objects AS o ON o.object_id=c.object_id JOIN sys.schemas AS s ON s.schema_id=o.schema_id "
+            "WHERE o.type IN ('U','V') AND o.is_ms_shipped=0 AND s.name NOT IN ('sys','INFORMATION_SCHEMA') "
+            "AND HAS_PERMS_BY_NAME(QUOTENAME(s.name)+'.'+QUOTENAME(o.name), 'OBJECT', 'SELECT')=1 "
+            "AND c.name LIKE ? ESCAPE '\\' AND (? IS NULL OR o.object_id=OBJECT_ID(?)) "
+            "ORDER BY c.name,s.name,o.name,c.column_id", escaped + '%', relation, relation)
+        rows = cursor.fetchmany(50)
+    check = runtime_call(actor, 'CHECK_SOURCE', connection_id, record['version'])
+    if check.get('success') is not True:
+        return _result(check)
+    return _respond({'success': True, 'data': {'items': [{'schema': str(row[0]), 'table': str(row[1]), 'name': str(row[2])} for row in rows]}})
 
 
 @native_connections_bp.get("/<uuid:connection_id>/direct-datasets")

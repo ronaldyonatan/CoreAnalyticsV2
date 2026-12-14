@@ -6,6 +6,8 @@ import { useTheme } from '../theme/ThemeContext';
 import ThemeSwitcher from '../components/ThemeSwitcher';
 import { AnnualWizard } from './AnnualWizard';
 import { ProjectManagement } from './ProjectManagement';
+import { EaFolderHeader } from './EaFolderHeader';
+import { readNavigation, writeNavigation } from '../navigationSession';
 import { emptyProjectWorkspace } from './projectRecords';
 import { supportProjectTasks } from './projectTimeline';
 import { useEnterpriseWorkspace } from './workspaceRepository';
@@ -165,6 +167,9 @@ export default function EnterpriseArchitecture({ onExit, userId, userName, prepa
   const [deleteMessage, setDeleteMessage] = useState('');
   const [planEditor, setPlanEditor] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [planDirty, setPlanDirty] = useState(false);
+  const [restoredPlan] = useState(() => readNavigation<{open?:boolean;id?:string;year?:number}>('ea-renstra-editor',userId));
+  const planRestorePending = useRef(!!restoredPlan?.open);
   const planDialog = useRef<HTMLDialogElement>(null);
   const planOrigin = useRef<DOMRect | null>(null);
   const planBounds = useRef<DOMRect | null>(null);
@@ -180,6 +185,16 @@ export default function EnterpriseArchitecture({ onExit, userId, userName, prepa
   const workspaceTitle = useRef<HTMLHeadingElement>(null);
   const atlasOrigin = useRef<Workspace>('annual');
   const dock = useEaDock(scroll, motion && !isStaticTheme && !hidden && !preparing && !returning);
+  useEffect(() => {
+    if (!planRestorePending.current || workspace.status === 'loading' || preparing) return;
+    planRestorePending.current = false;
+    if (!restoredPlan || page !== 'renstra' || restoredPlan.year !== year) return;
+    const existing = restoredPlan.id ? data.plans.find(item => item.id === restoredPlan.id && item.year === year) : null;
+    if (!restoredPlan.id || existing) { setPlan(existing ?? null); setPlanEditor(true); }
+  }, [workspace.status,preparing,page,year,data.plans,restoredPlan]);
+  useEffect(() => { if (!planRestorePending.current && !preparing) writeNavigation('ea-renstra-editor',userId,{open:planEditor,id:plan?.id,year}); }, [userId,year,planEditor,plan,preparing]);
+  useEffect(() => { if (!planEditor) setPlanDirty(false); },[planEditor]);
+  useEffect(() => { if (!planDirty) return; const warn = (event:BeforeUnloadEvent) => { event.preventDefault(); event.returnValue=''; }; window.addEventListener('beforeunload',warn); return () => window.removeEventListener('beforeunload',warn); },[planDirty]);
 
   useLayoutEffect(() => {
     const dialog = planDialog.current;
@@ -205,7 +220,7 @@ export default function EnterpriseArchitecture({ onExit, userId, userName, prepa
     const dialog = planDialog.current;
     if (planClosing.current) return;
     planClosing.current = true;
-    const finish = () => { setPlanEditor(false); setPlan(null); planClosing.current = false; };
+    const finish = () => { setPlanEditor(false); setPlan(null); setPlanDirty(false); planClosing.current = false; };
     if (!dialog || !motion || isStaticTheme || window.matchMedia('(prefers-reduced-motion: reduce)').matches || !planOrigin.current) { finish(); return; }
     const rect = planBounds.current;
     const origin = planOrigin.current;
@@ -346,9 +361,9 @@ export default function EnterpriseArchitecture({ onExit, userId, userName, prepa
                 <span>{en ? 'Year' : 'Tahun'} {year}</span><strong>{plans.length}</strong><p>{en ? 'Strategic objectives' : 'Sasaran strategis'}</p><strong>{kpis.length}</strong><p>Corporate KPI</p>
                 <button type="button" onClick={() => navigate('kpi')}>Corporate KPI →</button>
               </aside></div>
-              {planEditor && <dialog ref={planDialog} className="ea-renstra-dialog" aria-labelledby="ea-renstra-dialog-title" onCancel={event => { event.preventDefault(); closePlanEditor(); }}>
-                <header className="ea-renstra-dialog-header"><div><span>{en ? 'STRATEGIC PLAN' : 'RENCANA STRATEGIS'} · {year}</span><h2 id="ea-renstra-dialog-title">{plan ? (en ? 'Edit objective' : 'Edit sasaran') : (en ? 'Add objective' : 'Tambah sasaran')}</h2></div><button type="button" aria-label={en ? 'Close' : 'Tutup'} onClick={closePlanEditor}>×</button></header>
-                <form key={plan?.id ?? year} className="ea-fields ea-edit-form" onSubmit={e => {
+              {planEditor && <dialog ref={planDialog} className="ea-renstra-dialog ea-folder-dialog" aria-labelledby="ea-renstra-dialog-title" onCancel={event => { event.preventDefault(); event.stopPropagation(); }}>
+                <EaFolderHeader titleId="ea-renstra-dialog-title" title={plan ? (en ? 'Edit objective' : 'Edit sasaran') : (en ? 'Add objective' : 'Tambah sasaran')} context={`${en ? 'Strategic Plan' : 'Renstra'} · ${year}`} closeLabel={en ? 'Close' : 'Tutup'} onClose={closePlanEditor} />
+                <form key={plan?.id ?? year} className="ea-fields ea-edit-form" onChange={() => setPlanDirty(true)} onSubmit={e => {
                 e.preventDefault(); if (planClosing.current) return; const form = new FormData(e.currentTarget);
                 const item = { id: plan?.id ?? uid(), year, subject: value(form, 'subject'), description: value(form, 'description'), pic: plan?.pic ?? '' };
                 setData(old => ({ ...old, plans: updateById(old.plans, item) })); closePlanEditor();
@@ -416,7 +431,7 @@ export default function EnterpriseArchitecture({ onExit, userId, userName, prepa
               {organizationUnits.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
             {entity === 'corporate' && <p>Corporate · Divisi dan departemen simulasi · {departments.join(', ')}</p>}
           </section>}
-          {page === 'annual' && <AnnualWizard key={year} year={year} entity={annualDivision} scopeKey={scope(year, annualDivision)} onBack={() => navigate('atlas')} divisions={organizationUnits.filter(item => item.id.startsWith('div-')).map(item => ({ id: item.id, name: item.name.replace('Corporate / ', '') }))} onChangeDivision={division => { setAnnualDivision(division); if (division) setEntity(division); setActivity(null); setUnitStep(0); }} rows={data.unitRows} activities={data.activities} kpis={kpis}
+          {page === 'annual' && <AnnualWizard key={year} userId={userId} year={year} entity={annualDivision} scopeKey={scope(year, annualDivision)} onBack={() => navigate('atlas')} divisions={organizationUnits.filter(item => item.id.startsWith('div-')).map(item => ({ id: item.id, name: item.name.replace('Corporate / ', '') }))} onChangeDivision={division => { setAnnualDivision(division); if (division) setEntity(division); setActivity(null); setUnitStep(0); }} rows={data.unitRows} activities={data.activities} kpis={kpis}
             saveStatus={workspace.status} savePending={workspace.pending} saveError={workspace.errorCode} retrySave={workspace.retrySave}
             onSave={(rowKey, entries) => setData(old => ({ ...old, unitRows: { ...old.unitRows, [rowKey]: entries } }))}
             onSaveActivity={item => setData(old => {
@@ -479,6 +494,7 @@ export default function EnterpriseArchitecture({ onExit, userId, userName, prepa
             </form>) : <p>Tambahkan anggaran melalui Activity Plan atau Budgeting.</p>}
           </section>}
           {page === 'project-management' && <ProjectManagement key={year} year={year} projects={allProjects} kpis={kpis}
+            approvalReady={workspace.status === 'ready' && !workspace.pending} onApproveAction={workspace.approveMeetingAction}
             onSaveIndependent={item => setData(old => {
               const previous = (old.independentProjects ?? []).find(project => project.id === item.id);
               const independent = { ...item, source: 'independent' as const };

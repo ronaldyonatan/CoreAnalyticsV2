@@ -33,6 +33,43 @@ _IDENTITY_CHECK = """SELECT SUSER_SNAME(), IS_SRVROLEMEMBER('sysadmin'),
  HAS_PERMS_BY_NAME(NULL,'DATABASE','EXECUTE')"""
 
 
+def preview_readonly_connection_query(target, query, *, connect):
+    """Preview a SELECT using an independently provisioned read-only login.
+
+    The connection must be dedicated and its privileges audited on the source
+    server, including object grants and linked servers. The checks here are
+    defense in depth and do not replace that audit.
+    """
+    import pyodbc
+    if pyodbc.pooling is not False:
+        raise ValueError('QUERY_NONPOOLED_CONNECTION_REQUIRED')
+    validate_source_query(query, 'sqlserver')
+    with closing(connect(target)) as connection:
+        connection.timeout = min(target.timeout, 30)
+        cursor = connection.cursor()
+        try:
+            cursor.execute(_IDENTITY_CHECK)
+            identity = cursor.fetchone()
+            if (identity is None or len(identity) != 9
+                    or not isinstance(identity[0], str)
+                    or any(permission != 0 for permission in identity[1:])):
+                raise ValueError('QUERY_EXECUTION_IDENTITY_UNSAFE')
+            cursor.execute('SET ROWCOUNT 51;')
+            cursor.execute('EXEC sys.sp_executesql ?', query)
+            if cursor.description is None:
+                raise ValueError('QUERY_PREVIEW_RESULT_REQUIRED')
+            columns = [str(column[0]) for column in cursor.description]
+            if not columns or len(columns) > 128 or len(set(columns)) != len(columns):
+                raise ValueError('QUERY_PREVIEW_COLUMNS_INVALID')
+            rows = cursor.fetchmany(51)
+            if cursor.nextset():
+                raise ValueError('QUERY_PREVIEW_MULTIPLE_RESULTS')
+            return {'columns': columns, 'rows': [[_preview_cell(cell) for cell in row] for row in rows[:50]],
+                    'has_more': len(rows) > 50}
+        finally:
+            cursor.close()
+
+
 def preview_guarded_query(target, query, execution_login, *, connect):
     """Run bounded preview on a *dedicated*, non-pooled SQL Server connection.
 

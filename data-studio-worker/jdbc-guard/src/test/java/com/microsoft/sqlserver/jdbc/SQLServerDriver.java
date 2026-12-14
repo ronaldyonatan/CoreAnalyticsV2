@@ -71,6 +71,7 @@ public final class SQLServerDriver implements Driver {
                             return false;
                         case "executeQuery":
                             events.add("identity-check");
+                            switched[0] = true;
                             final int[] index = {0};
                             return proxy(ResultSet.class, (rs, rm, ra) -> {
                                 switch (rm.getName()) {

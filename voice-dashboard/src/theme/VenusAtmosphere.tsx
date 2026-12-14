@@ -8,6 +8,8 @@ export default function VenusAtmosphere({ paused = false }: { paused?: boolean }
   return <div className="venus-atmosphere" style={clock} data-paused={paused || undefined} aria-hidden="true">
     <i className="venus-atmosphere-nebula" />
     <i className="venus-atmosphere-clouds" />
+    <i className="venus-atmosphere-depth" />
+    <i className="venus-atmosphere-sweep" />
     <i className="venus-atmosphere-stardust" />
   </div>;
 }

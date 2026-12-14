@@ -1,0 +1,35 @@
+.ea-shell dialog.ea-folder-dialog, .ea-shell .ea-pm dialog.ea-folder-dialog {
+  --studio-folder-tab-width:min(360px, 74%);
+  clip-path:polygon(0 36px,0 8px,8px 0,var(--studio-folder-tab-width) 0,calc(var(--studio-folder-tab-width) + 24px) 36px,100% 36px,100% 100%,0 100%);
+  border-radius:0 0 1rem 1rem;
+}
+.ea-shell dialog.ea-folder-dialog[open], .ea-shell .ea-pm dialog.ea-folder-dialog[open] {
+  display:flex; flex-direction:column; overflow:hidden;
+}
+.ea-shell .ea-folder-dialog > :is(.ea-project-preview-body,.ea-task-workspace,.ea-edit-form) {
+  flex:0 1 auto; min-height:0; overflow:auto; overscroll-behavior:contain;
+}
+.ea-shell .ea-folder-dialog > .ea-task-workspace { flex:1 1 auto; }
+.ea-shell .ea-folder-dialog > .ea-task-workspace .ea-task-side { top:0; height:calc(100dvh - 36px); }
+@media (max-width:900px) { .ea-shell .ea-folder-dialog > .ea-task-workspace .ea-task-side { height:auto; } }
+.ea-shell .ea-folder-header {
+  position:relative; z-index:3; flex:none; height:36px; min-height:36px;
+  display:flex; align-items:stretch; padding:0; background:transparent; border:0;
+}
+.ea-shell .ea-folder-header::after {
+  content:''; position:absolute; top:35px; left:calc(var(--studio-folder-tab-width) + 24px); right:0;
+  height:1px; background:color-mix(in srgb,var(--ea-accent) 38%,transparent); pointer-events:none;
+}
+.ea-shell .ea-folder-tab {
+  position:relative; isolation:isolate; display:flex; align-items:center; gap:.5rem;
+  width:var(--studio-folder-tab-width); min-width:0; padding:0 8px 0 12px;
+}
+.ea-shell .ea-folder-glyph { flex:none; color:var(--ea-accent); font-size:1rem; }
+.ea-shell .ea-folder-tab h2 { flex:1; min-width:0; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ea-ink); font-size:.78rem; font-weight:700; }
+.ea-shell .ea-folder-tab h2 span { color:var(--ea-muted); font-weight:400; }
+.ea-shell .ea-folder-voice { display:flex; align-items:center; flex:none; max-width:42%; }
+.ea-shell .ea-folder-voice .voice-header-toggle { min-height:28px; padding:2px 5px; font-size:.62rem; overflow:hidden; }
+.ea-shell .ea-folder-voice :is(.voice-header-error,.voice-header-cora-status) { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
+.ea-shell .ea-folder-tab button.ea-folder-close { flex:none; width:28px; height:28px; min-height:28px; padding:0; border:1px solid transparent; background:transparent; color:var(--ea-ink); font-size:1.2rem; line-height:1; }
+.ea-shell .ea-folder-tab button.ea-folder-close:hover { border-color:var(--ea-line); background:color-mix(in srgb,var(--ea-accent) 10%,transparent); }
+@media (max-width:600px) { .ea-shell dialog.ea-folder-dialog { --studio-folder-tab-width:min(320px, 85%); } .ea-shell .ea-folder-voice { display:none; } }

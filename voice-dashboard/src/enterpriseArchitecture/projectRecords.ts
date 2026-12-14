@@ -1,4 +1,5 @@
 export type ProjectRecordKind = 'meeting' | 'document' | 'governance';
+export type MeetingAction = { id: string; description: string; picUserId: string; picName: string; division: string; startDate: string; dueDate: string; status: 'pending' | 'approved'; approvedAt?: string; approvedBy?: string; taskId?: string };
 export type ProjectRecord = {
   id: string;
   kind: ProjectRecordKind;
@@ -18,6 +19,9 @@ export type ProjectRecord = {
   endTime?: string;
   room?: string;
   meetingUrl?: string;
+  actionItems?: MeetingAction[];
+  presentationText?: string;
+  presentationHtml?: string;
   version?: string;
   url?: string;
 };

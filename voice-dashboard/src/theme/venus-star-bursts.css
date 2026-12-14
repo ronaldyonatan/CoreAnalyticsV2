@@ -1,0 +1,12 @@
+.venus-star-bursts { position:absolute; inset:0; z-index:4; pointer-events:none; overflow:visible; }
+.venus-star-bursts::before { content:''; position:absolute; inset:-10%; border-radius:50%; pointer-events:none; opacity:.38; background:radial-gradient(circle,transparent 23%,rgba(104,201,247,.10) 32%,rgba(54,146,230,.09) 40%,transparent 62%); animation:venus-corona-drift 13s ease-in-out infinite alternate; }
+.venus-star-burst { position:absolute; width:1px; height:1px; }
+.venus-star-burst--0 { left:70%; top:33%; --burst-delay:-1s; --burst-duration:15s; }
+.venus-star-burst--1 { left:30%; top:67%; --burst-delay:-7s; --burst-duration:21s; }
+.venus-star-burst-glow { position:absolute; left:-24px; top:-24px; width:48px; height:48px; border-radius:50%; opacity:0; background:radial-gradient(circle,rgba(238,253,255,.94),rgba(119,216,255,.4) 25%,transparent 70%); animation:venus-star-glow var(--burst-duration) ease-out var(--burst-delay) infinite; }
+.venus-star-particle { position:absolute; left:0; top:0; width:var(--spark-size); height:var(--spark-size); opacity:0; border-radius:50%; background:#efffff; box-shadow:0 0 5px 2px rgba(108,215,255,.9),0 0 12px rgba(72,173,255,.65); animation:venus-star-particle-flight var(--burst-duration) cubic-bezier(.15,.64,.3,1) calc(var(--burst-delay) + var(--spark-lag)) infinite; }
+@keyframes venus-corona-drift { from { opacity:.25; transform:scale(.94); } to { opacity:.55; transform:scale(1.06); } }
+@keyframes venus-star-glow { 0%,8%,37%,100% { opacity:0; transform:scale(.3); } 14% { opacity:.85; transform:scale(.7); } 28% { opacity:.24; transform:scale(1.35); } }
+@keyframes venus-star-particle-flight { 0%,8% { opacity:0; transform:translate(0,0) scale(.35); } 14% { opacity:1; } 32% { opacity:.78; } 43%,100% { opacity:0; transform:translate(var(--spark-x),var(--spark-y)) scale(.35); } }
+.studio-login-core[data-paused] .venus-star-burst :is(.venus-star-particle,.venus-star-burst-glow),.studio-login-core[data-paused] .venus-star-bursts::before { animation-play-state:paused; }
+@media (prefers-reduced-motion:reduce) { .venus-star-burst :is(.venus-star-particle,.venus-star-burst-glow) { animation:none; opacity:0; } .venus-star-bursts::before { animation:none; } }

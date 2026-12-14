@@ -1,6 +1,6 @@
 // Versions are reconstructed from dashboard image tags and source changes in
 // Git. These dates are Git snapshot dates, not unverified registry push times.
-export const RELEASE_NOTES_VERSION = '1.3.0';
+export const RELEASE_NOTES_VERSION = '1.3.1';
 
 export interface ReleaseNote {
   version: string;
@@ -140,8 +140,8 @@ const RELEASE_1_2_0: ReleaseNote = {
   }
 };
 
-export const APP_RELEASE: ReleaseNote = {
-  version: RELEASE_NOTES_VERSION,
+const RELEASE_1_3_0: ReleaseNote = {
+  version: '1.3.0',
   date: '2026-12-08',
   title: 'Enterprise Architecture & perencanaan terintegrasi',
   summary: 'Strategi, RKAT dan pengelolaan proyek terhubung dalam Enterprise Architecture.',
@@ -152,8 +152,21 @@ export const APP_RELEASE: ReleaseNote = {
   evidence: { label: 'Catatan versi', references: ['CoreAnalytics 1.3.0'], description: 'Disusun berdasarkan perubahan aplikasi yang disiapkan untuk versi ini.' },
 };
 
+export const APP_RELEASE: ReleaseNote = {
+  version: RELEASE_NOTES_VERSION,
+  date: '2026-12-14',
+  title: 'Penyempurnaan Data Studio dan Project Management',
+  summary: 'Peningkatan pengalaman analisis, pengelolaan proyek, dan tampilan aplikasi.',
+  sections: [
+    { title: 'Data Studio', items: ['Penyempurnaan katalog, dashboard dan indikator proses.', 'Data Forensics dan dataset SQL tersedia untuk pengujian di lingkungan lokal.'] },
+    { title: 'Enterprise Architecture', items: ['Peningkatan meeting, task, dokumen dan whiteboard proyek.', 'Penyempurnaan tampilan serta transisi.'] },
+  ],
+  evidence: { label: 'Catatan versi', references: ['CoreAnalytics 1.3.1'], description: 'Disusun dari perubahan yang disiapkan dalam workspace.' },
+};
+
 export const RELEASE_HISTORY: readonly ReleaseNote[] = [
   APP_RELEASE,
+  RELEASE_1_3_0,
   RELEASE_1_2_0,
   RELEASE_1_1_0,
   RELEASE_1_0_4,

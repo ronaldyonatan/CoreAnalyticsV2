@@ -1,5 +1,6 @@
 """Server-only full-source binding. Never persist source secrets inside pipeline definitions."""
 import copy
+import hashlib
 import json
 import re
 import uuid
@@ -128,7 +129,10 @@ def bind_stored_ingest(owner, run_id, graph, definitions, target_resolver, *, le
     if not metadata or metadata.get('access_mode') != 'STORED':
         raise ValueError('INGEST_BIND_FAILED')
     bounded = metadata.get('bounded_query') if leased and metadata.get('source_kind')=='QUERY' else None
-    if bounded is None:
+    query_text = metadata.get('query_text') if leased and metadata.get('source_kind') == 'QUERY' else None
+    if bounded is not None and query_text is not None:
+        raise ValueError('INGEST_BIND_FAILED')
+    if bounded is None and query_text is None:
         _reject_query_source(metadata, 'INGEST_QUERY_SOURCE_NOT_READY')
     elif metadata.get('row_policy_enabled') is not False or 'destination' in graph['outputs'][0]:
         raise ValueError('INGEST_BIND_FAILED')
@@ -137,6 +141,25 @@ def bind_stored_ingest(owner, run_id, graph, definitions, target_resolver, *, le
     spec = resolve(kind)
     if spec.validate_target is None:
         raise ValueError('INGEST_BIND_FAILED')
+    if query_text is not None:
+        # This path is reachable only from an authorized worker lease once a
+        # future native metadata gateway supplies a version-pinned definition.
+        # The JDBC worker has an independent, currently closed security gate.
+        from app.connectors.sqlserver import SqlServerTarget
+        from app.services.studio_source_query_sqlserver import validate_guarded_query
+        from app.services.studio_source_query_validation import sqlserver_derived_table_query
+        from app.services.studio_local_sqlserver_query import verify_local_base_tables
+        if (not isinstance(target, SqlServerTarget) or not isinstance(query_text, str)
+                or metadata.get('query_digest') != hashlib.sha256(query_text.encode('utf8')).hexdigest()):
+            raise ValueError('INGEST_BIND_FAILED')
+        validate_guarded_query(query_text, target.username)
+        verify_local_base_tables(target, query_text)
+        query = sqlserver_derived_table_query(query_text)
+        bound = spec.bind_source(graph['sources'][0], {'source_schema': 'unused', 'source_name': 'unused'}, target, spec.validate_target)
+        bound.pop('schema'); bound.pop('table')
+        bound.update(kind='sqlserver_query', connection_id=metadata['connection_id'],
+                     execution_login=target.username, identity_mode='connection', query=query)
+        return {'run_id': run_id, 'sources': [bound], 'nodes': [], 'outputs': copy.deepcopy(graph['outputs'])}
     if bounded is not None:
         from app.services.studio_bounded_source_query import resolve_bounded_relation
         metadata = resolve_bounded_relation(target,bounded,kind)

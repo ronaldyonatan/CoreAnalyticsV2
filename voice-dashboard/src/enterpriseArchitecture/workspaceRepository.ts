@@ -1,3 +1,4 @@
+import { workspaceUpload } from './taskDetails';
 import { useEffect, useRef, useState } from 'react';
 import { emptyWorkspace } from './model';
 import type { State } from './model';
@@ -32,13 +33,16 @@ export async function checkWorkspaceAccess(signal: AbortSignal) {
   return result.success;
 }
 
-function saveWorkspace(state: State, revision: number) {
+async function saveWorkspace(state: State, revision: number) {
   const token = document.cookie.split('; ').find(item => item.startsWith('core_csrf='))?.slice('core_csrf='.length);
-  return request<{ revision: number }>('/workspace', {
+  const upload = workspaceUpload(state, revision);
+  const result = await request<{ revision: number }>('/workspace', {
     method: 'PUT',
-    body: JSON.stringify({ state, revision }),
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token ? decodeURIComponent(token) : '' },
+    body: upload.body,
+    headers: { ...upload.headers, 'X-CSRF-Token': token ? decodeURIComponent(token) : '' },
   });
+  upload.confirm();
+  return result;
 }
 
 type Status = 'loading' | 'ready' | 'saving' | 'unavailable' | 'failed' | 'conflict';
@@ -52,6 +56,8 @@ export function useEnterpriseWorkspace() {
   const [errorCode, setErrorCode] = useState('');
   const confirmed = useRef<State | null>(null);
   const inflight = useRef(false);
+  const dataRef = useRef(data);
+  dataRef.current = data;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -95,6 +101,28 @@ export function useEnterpriseWorkspace() {
 
   return {
     data, setData, status, revision, pending, canEdit, errorCode,
+    approveMeetingAction: async (projectId: string, meetingId: string, actionId: string) => {
+      if (inflight.current || status !== 'ready' || confirmed.current !== dataRef.current) throw new Error('Tunggu sampai perubahan tersimpan, lalu coba lagi.');
+      const before = dataRef.current;
+      inflight.current = true;
+      setStatus('saving');
+      try {
+        const token = document.cookie.split('; ').find(item => item.startsWith('core_csrf='))?.slice('core_csrf='.length);
+        const result = await request<{ state: State; revision: number; taskId: string }>('/meeting-actions/approve', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token ? decodeURIComponent(token) : '' },
+          body: JSON.stringify({ projectId, meetingId, actionId, revision }),
+        });
+        if (dataRef.current !== before) { setStatus('conflict'); throw new Error('Persetujuan tersimpan, tetapi ada perubahan lain. Muat ulang untuk melihat hasilnya.'); }
+        confirmed.current = result.state;
+        setData(result.state);
+        setRevision(result.revision);
+        setStatus('ready');
+        return result.taskId;
+      } catch (error) {
+        if (dataRef.current === before) setStatus(error instanceof WorkspaceError && error.status === 409 ? 'conflict' : 'ready');
+        throw error instanceof WorkspaceError ? new Error(error.status === 403 ? 'Hanya PIC yang ditunjuk dapat menyetujui tindak lanjut ini.' : 'Persetujuan gagal. Periksa koneksi dan coba lagi.') : error;
+      } finally { inflight.current = false; }
+    },
     retrySave: () => setStatus('ready'),
     reloadData: () => { setStatus('loading'); setReload(key => key + 1); },
   };

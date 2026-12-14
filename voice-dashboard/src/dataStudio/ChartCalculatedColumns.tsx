@@ -55,7 +55,7 @@ export default function ChartCalculatedColumns({ columns, sourceColumns, onChang
     <button type="button" className="datasets-action" aria-haspopup="dialog"
       disabled={columns.length >= 8} onClick={() => edit(columns.length)}>+ Kolom SQL</button>
     {editor && <dialog ref={dialog} className="studio-archive-confirmation ca-chart-sql-dialog" aria-labelledby={title}
-      onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); setEditor(null); }}>
+      onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); event.stopPropagation(); }}>
       <h2 id={title}>{editor.index < columns.length ? 'Edit kolom SQL' : 'Kolom SQL baru'}</h2>
       <form onSubmit={event => { event.preventDefault(); event.stopPropagation(); apply(); }}>
       <div className="ca-chart-sql-fields">

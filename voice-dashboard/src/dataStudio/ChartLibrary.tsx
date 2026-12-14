@@ -4,6 +4,7 @@ import OwnershipPicker from './OwnershipPicker';
 import { UniverseRefreshButton } from '../design-system/components/universe/UniverseRefreshButton';
 import { UniverseTable, UniverseInspector, UniverseToolbar, UniverseField, UniverseFormSection, UniverseCatalogHeader } from '../design-system/components/universe';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { readNavigation, writeNavigation } from '../navigationSession';
 import type { DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { loadDatasetCatalog, parquetPreviewUrl, isNativeDataset, isNativeStoredDataset, isNativePipelineOutput, nativeDatasetUrl, nativeProviderTrial } from './datasetCatalog';
@@ -235,7 +236,9 @@ function ImportedChartPreview({ chart, onClose }: { chart: SavedChart; onClose: 
   </dialog>;
 }
 
-export default function ChartLibrary() {
+export default function ChartLibrary({userId}:{userId?:string} = {}) {
+  const [restored] = useState(() => readNavigation<{chartId?:string;newChart?:boolean}>('studio-chart',userId));
+  const restorePending = useRef(!!restored?.chartId || !!restored?.newChart);
   const [catalog, setCatalog] = useState<CatalogDataset[]>([]);
   const [charts, setCharts] = useState<SavedChart[]>([]);
   const [importedCharts, setImportedCharts] = useState<Array<{ chart_id: string; version: number }>>([]);
@@ -256,6 +259,12 @@ export default function ChartLibrary() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [working, setWorking] = useState<'library' | 'analyzer'>('library');
+  const [baseline, setBaseline] = useState('');
+  useEffect(() => {
+    if (working !== 'analyzer' || !baseline || baseline === JSON.stringify({ name, config })) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload',warn); return () => window.removeEventListener('beforeunload',warn);
+  }, [working,baseline,name,config]);
   const [fieldSearch, setFieldSearch] = useState('');
   const [chartSearch, setChartSearch] = useState('');
   const [typeSearch, setTypeSearch] = useState('');
@@ -271,6 +280,7 @@ export default function ChartLibrary() {
   const [propertyTab, setPropertyTab] = useState<string | null>('General');
   const propertyPanelId = useId();
   const props = { ...defaultChartProperties(), ...config.properties };
+  const monthFilter = config.chart_type === 'filter_date' && props.dateMode === 'month';
   const selectedDataset = catalog.find(item => item.dataset_id === config.dataset_id);
   const nativeSource = nativeProviderTrial || Boolean(isNativeDataset(selectedDataset) || isNativePipelineOutput(selectedDataset) || config.dataset_kind === 'STORED');
   // Progress requires its explicit target during query validation.
@@ -309,7 +319,7 @@ export default function ChartLibrary() {
   const toggle = (key: keyof ChartProperties, label: string) => <label className="ca-chart-prop-check"><span>{label}</span><input type="checkbox" checked={Boolean(props[key])} onChange={e => updateProp(key, e.target.checked as never)} /></label>;
   const textField = (key: keyof ChartProperties, label: string) => <UniverseField className="ca-chart-setting-control"><span>{label}</span><input maxLength={100} value={String(props[key])} onChange={e => updateProp(key, e.target.value as never)} /></UniverseField>;
   const numberField = (key: keyof ChartProperties, label: string, min: number, max: number) => <UniverseField className="ca-chart-setting-control"><span>{label}</span><input type="number" min={min} max={max} value={Number(props[key])} onChange={e => updateProp(key, Math.round(Math.max(min,Math.min(max,Number(e.target.value)||min))) as never)} /></UniverseField>;
-  const choice = (key: keyof ChartProperties, label: string, choices: Array<[string | number,string]>) => <UniverseField className="ca-chart-setting-control"><span>{label}</span><select value={String(props[key])} onChange={e => updateProp(key, (typeof choices[0][0] === 'number' ? Number(e.target.value) : e.target.value) as never)}>{choices.map(([value,name]) => <option key={value} value={value}>{name}</option>)}</select></UniverseField>;
+  const choice = (key: keyof ChartProperties, label: string, choices: Array<[string | number,string]>) => <UniverseField className="ca-chart-setting-control"><span>{label}</span><select value={String(props[key] ?? (key === 'dateMode' ? 'range' : ''))} onChange={e => updateProp(key, (typeof choices[0][0] === 'number' ? Number(e.target.value) : e.target.value) as never)}>{choices.map(([value,name]) => <option key={value} value={value}>{name}</option>)}</select></UniverseField>;
   const chart3DReady = isChart3DSupported(config.chart_type);
   useEffect(() => {
     if (!fullCanvas) return;
@@ -508,6 +518,8 @@ export default function ChartLibrary() {
     setVersion(0);
     setName('Chart baru');
     setConfig(emptyConfig());
+    setBaseline(JSON.stringify({name:'Chart baru',config:emptyConfig()}));
+    writeNavigation('studio-chart',userId,{newChart:true});
     setColumns([]);
     setResults(null);
     setWorking('analyzer');
@@ -527,6 +539,8 @@ export default function ChartLibrary() {
       setVersion(chart.version);
       setName(chart.name);
       setConfig(chart.config);
+      setBaseline(JSON.stringify({name:chart.name,config:chart.config}));
+      writeNavigation('studio-chart',userId,{chartId:chart.chart_id});
       setResults(null);
       setWorking('analyzer');
     } catch (err) {
@@ -535,6 +549,13 @@ export default function ChartLibrary() {
       setBusy(false);
     }
   };
+  useEffect(() => {
+    if (libraryLoading || !restorePending.current) return;
+    restorePending.current = false;
+    if (restored?.newChart) { openNew(); return; }
+    const chart = charts.find(item => item.chart_id === restored?.chartId);
+    if (chart) void openSaved(chart.chart_id);
+  }, [libraryLoading,charts]);
 
   // Stage 1E: debounce automatic full-dataset aggregation, cancel stale queries.
   // React StrictMode may mount twice: AbortController protects both cases.
@@ -606,6 +627,7 @@ export default function ChartLibrary() {
       setChartSearch('');
       setLibraryLoading(true);
       setWorking('library');
+      writeNavigation('studio-chart',userId,{});
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'CHART_SAVE_FAILED');
@@ -712,7 +734,7 @@ export default function ChartLibrary() {
         </div>
       )}
       <div className="ca-chart-canvas ca-chart-preview-container" aria-busy={queryBusy}>
-        {validResults && (isFilterCard ? <div className="ca-filter-card-preview"><label><span>{config.dimension}</span>{config.chart_type === 'filter_dropdown' ? <select key={signature} defaultValue=""><option value="">Pilih {config.dimension}</option>{validResults.rows.map((row, index) => <option key={index} value={row.dimension}>{row.dimension}</option>)}</select> : <div className="ca-filter-date-fields"><input type="date" aria-label="Tanggal awal" /><span>hingga</span><input type="date" aria-label="Tanggal akhir" /></div>}</label><small>Preview saja. Target filter diatur di Dashboard Designer.{config.chart_type === 'filter_dropdown' && validResults.truncated ? ' Daftar preview dibatasi.' : ''}</small></div> : fullCanvas && fullscreenView === '3d' && chart3DReady
+        {validResults && (isFilterCard ? <div className="ca-filter-card-preview"><label><span>{config.dimension}</span>{config.chart_type === 'filter_dropdown' ? <select key={signature} defaultValue=""><option value="">Pilih {config.dimension}</option>{validResults.rows.map((row, index) => <option key={index} value={row.dimension}>{row.dimension}</option>)}</select> : monthFilter ? <input type="month" aria-label="Bulan" /> : <div className="ca-filter-date-fields"><input type="date" aria-label="Tanggal awal" /><span>hingga</span><input type="date" aria-label="Tanggal akhir" /></div>}</label><small>Preview saja. Target filter diatur di Dashboard Designer.{config.chart_type === 'filter_dropdown' && validResults.truncated ? ' Daftar preview dibatasi.' : ''}</small></div> : fullCanvas && fullscreenView === '3d' && chart3DReady
           ? <Chart3DFullscreen kind={config.chart_type} rows={validResults.rows} title={name} height={Math.max(540, props.chartHeight)} properties={props} />
           : <SharedChart kind={config.chart_type} rows={validResults.rows} title={name} height={fullCanvas ? Math.max(540, props.chartHeight) : props.chartHeight} properties={props} />)}
         {!validResults && !queryBusy && <div className="chart-empty">{error ? 'Preview belum tersedia. Periksa pesan di atas.' : ready ? 'Menyiapkan preview otomatis…' : 'Pilih dataset dan lengkapi field grafik.'}</div>}
@@ -728,7 +750,7 @@ export default function ChartLibrary() {
   return (
     <section className={`ca-chart-library${working === 'analyzer' ? ' is-analyzer' : ''}`}>
       <UniverseCatalogHeader title={working === 'library' ? 'Chart Library' : 'Data Vision'} count={working === 'library' ? (libraryLoading ? '—' : charts.length) : undefined} hint="Katalog visualisasi" actions={<>
-        {working === 'analyzer' && <button type="button" className="u-dataset-action" onClick={() => {setFullCanvas(false);setWorking('library');}}>← Chart Library</button>}
+        {working === 'analyzer' && <button type="button" className="u-dataset-action" onClick={() => {setFullCanvas(false);setWorking('library');writeNavigation('studio-chart',userId,{});}}>← Chart Library</button>}
         {/* V11.4: catalogue reload */}
         {working === 'library' && <UniverseRefreshButton
           disabled={libraryLoading || busy}
@@ -1015,6 +1037,7 @@ export default function ChartLibrary() {
                             <div id={panelId} hidden={!expanded}>
                               {expanded && <div className="ca-chart-property-controls">
                                 {group === 'General' && <>
+                                  {config.chart_type === 'filter_date' && choice('dateMode','Pilihan periode',[['range','Rentang tanggal'],['month','Bulan']])}
                                   {toggle('showTitle','Tampilkan judul')}{choice('colorDirection','Arah warna',[['normal','Normal'],['reverse','Reverse']])}
                                   {textField('noDataMessage','Pesan tanpa data')}{numberField('fontSize','Ukuran font',9,20)}
                                   {config.chart_type === 'table' && choice('tableTextAlign', 'Perataan teks tabel', [['left','Rata kiri'],['center','Tengah'],['right','Rata kanan']])}

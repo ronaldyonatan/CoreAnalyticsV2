@@ -2,7 +2,8 @@ import type { PipelineProvider } from './pipelineClient';
 import './ownership-all-modules.css';
 import OwnershipPicker from './OwnershipPicker';
 import { UniverseToolbar, UniversePanel, UniverseFormSection, UniverseTable } from '../design-system/components/universe';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { readNavigation, writeNavigation } from '../navigationSession';
 import { isNativeStoredDataset, loadDatasetCatalog } from './datasetCatalog';
 import type { CatalogDataset as Dataset } from './datasetCatalog';
 import { pipelineApi } from './pipelineMetadata';
@@ -52,19 +53,22 @@ function displayFrequency(s:Schedule) {
   return `Tanggal ${s.month_day} · ${s.time_of_day} WIB`;
 }
 
-export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewDataset}:{target?:ScheduleTarget;focusTarget?:ScheduleTarget|null;onClose?:()=>void;onSaved?:()=>void;onPreviewDataset?:(id:string,parquet:boolean)=>void}) {
+export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewDataset,userId}:{target?:ScheduleTarget;focusTarget?:ScheduleTarget|null;onClose?:()=>void;onSaved?:()=>void;onPreviewDataset?:(id:string,parquet:boolean)=>void;userId?:string}) {
+  const [restored] = useState(() => !target ? readNavigation<{view?:'schedules'|'history';selectedKey?:string|null;showForm?:boolean;scheduleId?:string}>('studio-scheduler',userId) : null);
+  const restorePending = useRef(!!restored?.showForm && !!restored.scheduleId);
   const [schedules,setSchedules]=useState<Schedule[]>([]);
   const [history,setHistory]=useState<History[]>([]);
   const [datasets,setDatasets]=useState<Dataset[]>([]);
   const [pipelines,setPipelines]=useState<Pipeline[]>([]);
-  const [view,setView]=useState<'schedules'|'history'>(focusTarget?'history':'schedules');
-  const [selectedKey,setSelectedKey]=useState<string|null>(focusTarget ? `${focusTarget.type}:${focusTarget.id.toLowerCase()}` : null);
+  const [view,setView]=useState<'schedules'|'history'>(focusTarget || restored?.view==='history' ? 'history':'schedules');
+  const [selectedKey,setSelectedKey]=useState<string|null>(focusTarget ? `${focusTarget.type}:${focusTarget.id.toLowerCase()}` : restored?.selectedKey ?? null);
   const [query,setQuery]=useState('');
   const [typeFilter,setTypeFilter]=useState<'ALL'|'STORED'|'PIPELINE'>('ALL');
   const [stateFilter,setStateFilter]=useState<'ALL'|'ACTIVE'|'PAUSED'>('ALL');
   const [repeatUnit,setRepeatUnit]=useState<'hours'|'minutes'>('hours');
   const [form,setForm]=useState<Form>(()=>({...defaults(),target_type:target?.type||'STORED',target_id:target?.id||'',schedule_name:target?`${target.type==='PIPELINE'?'Jalankan':'Refresh'} ${target.name}`:''}));
-  const [showForm,setShowForm]=useState(Boolean(target));
+  const [showForm,setShowForm]=useState(Boolean(target) || (!!restored?.showForm && !restored.scheduleId));
+  const [formDirty,setFormDirty]=useState(false);
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -72,8 +76,7 @@ export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewD
   const [catalogNotices,setCatalogNotices]=useState<string[]>([]);
   const [reload,setReload]=useState(0);
   useEffect(() => {
-    if(focusTarget)setView('history');
-    setSelectedKey(focusTarget ? `${focusTarget.type}:${focusTarget.id.toLowerCase()}` : null);
+    if(focusTarget){setView('history');setSelectedKey(`${focusTarget.type}:${focusTarget.id.toLowerCase()}`);}
   }, [focusTarget?.type, focusTarget?.id]);
   useEffect(()=>{
     const controller=new AbortController();
@@ -111,18 +114,21 @@ export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewD
     ? datasets.map(d=>({id:d.dataset_id,name:d.dataset_name,version:null}))
     : pipelines.filter(p=>p.provider!=='snapshot').map(p=>({id:p.pipeline_id,name:p.pipeline_name,version:p.version}));
   const selected=choices.find(c=>c.id.toLowerCase()===form.target_id.toLowerCase());
-  function change<K extends keyof Form>(key:K,value:Form[K]){setForm(current=>({...current,[key]:value}));}
-  function updateFrequency(value:Frequency){setForm(current=>({...current,frequency:value,interval_minutes:value==='INTERVAL'?60:null,
+  function change<K extends keyof Form>(key:K,value:Form[K]){setFormDirty(true);setForm(current=>({...current,[key]:value}));}
+  function updateFrequency(value:Frequency){setFormDirty(true);setForm(current=>({...current,frequency:value,interval_minutes:value==='INTERVAL'?60:null,
     time_of_day:value==='INTERVAL'?null:(current.time_of_day||'07:00'),week_day:null,week_days_mask:value==='WEEKLY'?1:null,
     repeat_minutes:null,month_day:value==='MONTHLY'?1:null}));}
-  function selectWeekDay(index:number){setForm(current=>{
+  function selectWeekDay(index:number){setFormDirty(true);setForm(current=>{
     const mask=(current.week_days_mask??(1<<((current.week_day||1)-1)))^(1<<index);
     return mask===0?current:{...current,week_day:null,week_days_mask:mask};
   });}
 
-  function start(){setForm(defaults());setShowForm(true);setNotice('');setError('');}
-  function closeEditor(){if(target)onClose?.();else setShowForm(false);}
-  function edit(item:Schedule){if(item.provider==='native'&&item.enabled){setError('Jeda jadwal native sebelum mengubahnya.');return;}setForm(toForm(item));setRepeatUnit(item.repeat_minutes&&item.repeat_minutes%60!==0?'minutes':'hours');setShowForm(true);setNotice('');setError('');}
+  function start(){setForm(defaults());setFormDirty(false);setShowForm(true);setNotice('');setError('');}
+  function closeEditor(){setFormDirty(false);if(target)onClose?.();else setShowForm(false);}
+  function edit(item:Schedule){if(item.provider==='native'&&item.enabled){setError('Jeda jadwal native sebelum mengubahnya.');return;}setForm(toForm(item));setFormDirty(false);setRepeatUnit(item.repeat_minutes&&item.repeat_minutes%60!==0?'minutes':'hours');setShowForm(true);setNotice('');setError('');}
+  useEffect(()=>{if(!restorePending.current || loading)return;restorePending.current=false;const item=schedules.find(row=>row.schedule_id===restored?.scheduleId);if(item)edit(item);},[loading,schedules,restored]);
+  useEffect(()=>{if(target || restorePending.current)return;writeNavigation('studio-scheduler',userId,{view,selectedKey,showForm,scheduleId:showForm ? form.schedule_id || undefined : undefined});},[target,userId,view,selectedKey,showForm,form.schedule_id]);
+  useEffect(()=>{if(!showForm||!formDirty)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[showForm,formDirty]);
   useEffect(()=>{if(!showForm)return;const close=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!busy)closeEditor();};document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close);},[showForm,busy,target,onClose]);
   async function save(){
     if(!form.schedule_name.trim()||!form.target_id)return;
@@ -130,7 +136,7 @@ export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewD
     try {
       await schedulerApi('',{...form,enabled:nativeForm?false:form.enabled,week_day:null,pipeline_version:form.target_type==='PIPELINE'?(form.pipeline_version??selected?.version??null):null},undefined,nativeForm);
       setNotice(nativeForm?'Jadwal native tersimpan nonaktif. Aktifkan melalui daftar jadwal.':'Jadwal tersimpan. Scheduler service akan mengantrekan job pada waktu yang ditentukan.');
-      if(target){onSaved?.();onClose?.();}else{setShowForm(false);setReload(n=>n+1);}
+      setFormDirty(false);if(target){onSaved?.();onClose?.();}else{setShowForm(false);setReload(n=>n+1);}
     } catch(e){setError(e instanceof Error?e.message:'SCHEDULER_SAVE_FAILED');} finally{setBusy(false);}
   }
   async function toggle(s:Schedule){

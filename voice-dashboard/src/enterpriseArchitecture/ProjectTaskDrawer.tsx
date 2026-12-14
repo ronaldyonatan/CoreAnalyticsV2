@@ -1,5 +1,6 @@
+import type { TaskDetails } from './taskDetails';
 import { useEaDialogMotion } from './useEaDialogMotion';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { departments } from './model';
 import type { Activity } from './model';
@@ -8,9 +9,16 @@ import type { ProjectTask } from './projectTimeline';
 import { Avatar } from '../dataStudio/OwnershipPicker';
 import { ProjectCustomFields } from './ProjectCustomFields';
 import type { ProjectCustomField } from './projectRecords';
-import type { ProjectRecord } from './projectRecords';
+import type { ProjectRecord, ProjectTeamMember } from './projectRecords';
+import { projectPeople, projectReferences } from './taskComments';
+import type { MentionOption } from './taskComments';
 import type { TaskActor } from './projectTimeline';
 import { TaskSidePanel } from './TaskSidePanel';
+import { ProjectRecordDialog } from './ProjectRecordList';
+import { EaFolderHeader } from './EaFolderHeader';
+import { readNavigation, writeNavigation } from '../navigationSession';
+
+const TaskDetailsEditor = lazy(() => import('./TaskDetailsEditor'));
 
 type Props = {
   project: Activity;
@@ -20,8 +28,10 @@ type Props = {
   divisions: string[];
   fields: ProjectCustomField[];
   actor: TaskActor;
+  team?: ProjectTeamMember[];
   records: ProjectRecord[];
   onUpdateTask: (id: string, update: (task: ProjectTask) => ProjectTask) => void;
+  onUpdateRecord: (record: ProjectRecord) => void;
   onFieldsChange: (fields: ProjectCustomField[]) => void;
   onClose: () => void;
   onEditTask: (task: ProjectTask) => void;
@@ -32,29 +42,49 @@ type Props = {
   onViewProject?: () => void;
 };
 
-export function ProjectTaskDrawer({ project, task, tasks, people, divisions, fields, onFieldsChange, actor, records, onUpdateTask, onClose, onEditTask, onAddSubtask, onSave, onDelete, onProjection, onViewProject }: Props) {
+export function ProjectTaskDrawer({ project, task, tasks, people, divisions, fields, onFieldsChange, actor, team, records, onUpdateTask, onUpdateRecord, onClose, onEditTask, onAddSubtask, onSave, onDelete, onProjection, onViewProject }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [formDirty, setFormDirty] = useState(false);
-  useEffect(() => { setFormDirty(false); }, [task?.id]);
+  useEffect(() => {
+    if (!formDirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [formDirty]);
+  const [openedRecord, setOpenedRecord] = useState<{ record: ProjectRecord; origin: DOMRect | null } | null>(() => {
+    const saved = readNavigation<{taskId?:string;recordId?:string}>(`ea-related:${project.id}`,actor.id);
+    const record = task?.id === saved?.taskId ? records.find(item => item.id === saved?.recordId && (item.kind === 'meeting' || item.kind === 'document')) : undefined;
+    return record ? { record, origin:null } : null;
+  });
+  const [dialogReady, setDialogReady] = useState(false);
+  useEffect(() => {
+    // Open restored child dialogs after the task dialog has entered the top layer.
+    const frame = requestAnimationFrame(() => setDialogReady(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  useEffect(() => { writeNavigation(`ea-related:${project.id}`,actor.id,{taskId:task?.id,recordId:openedRecord?.record.id}); },[actor.id,project.id,task?.id,openedRecord]);
+  useEffect(() => {
+    dialog.current?.querySelector('.ea-task-workspace')?.scrollTo(0, 0);
+  }, [task?.id]);
   const animateClose = useEaDialogMotion(dialog, true);
 
+  const mentionOptions = useMemo(() => task?.id ? projectReferences(task.id, tasks, records,
+    projectPeople(project, tasks, records, actor, team)) : [], [task, project, tasks, records, actor, team]);
   const editing = !!task && tasks.some(item => item.id === task.id);
   const children = task ? tasks.filter(item => item.parentId === task.id) : [];
   const parent = task ? tasks.find(item => item.id === task.parentId) : undefined;
   const close = () => animateClose(onClose);
   const kind = task?.parentId ? 'Subtask' : 'Task';
 
-  return <dialog ref={dialog} className={`ea-pm-drawer ${task ? 'ea-pm-drawer-task' : 'ea-pm-drawer-project'}`} aria-labelledby="ea-pm-drawer-title"
-    onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}>
-    <header className="ea-pm-drawer-header">
-      <div><p className="ea-kicker">{task ? project.name : project.source === 'independent' ? 'Proyek di luar RKAT' : 'Annual RKAT'}</p>
-        <h2 id="ea-pm-drawer-title">{task ? (editing ? `Detail ${kind.toLowerCase()}` : `Tambah ${kind.toLowerCase()}`) : project.name}</h2></div>
-      <button type="button" aria-label="Tutup detail proyek" onClick={close}>×</button>
-    </header>
+  return <dialog ref={dialog} className={`ea-pm-drawer ea-folder-dialog ${task ? 'ea-pm-drawer-task' : 'ea-pm-drawer-project'}`} aria-labelledby="ea-pm-drawer-title"
+    onCancel={event => { event.preventDefault(); event.stopPropagation(); }}>
+    <EaFolderHeader titleId="ea-pm-drawer-title" title={task ? (editing ? `Detail ${kind.toLowerCase()}` : `Tambah ${kind.toLowerCase()}`) : project.name} context={task ? project.name : project.source === 'independent' ? 'Proyek di luar RKAT' : 'Annual RKAT'} closeLabel="Tutup detail proyek" onClose={close} />
     {task ? <div className="ea-task-workspace"><TaskForm key={task.id} task={task} project={project} tasks={tasks} parent={parent} children={children}
+      mentionOptions={mentionOptions} userId={actor.id} dialogReady={dialogReady} records={records} onOpenRecord={(record, origin) => setOpenedRecord({ record, origin })}
       editing={editing} people={people} divisions={divisions} onSave={next => animateClose(() => onSave(next))} onClose={close}
       fields={fields} onFieldsChange={onFieldsChange} onDirty={setFormDirty} onAddSubtask={onAddSubtask} onEditTask={onEditTask} onDelete={id => animateClose(() => onDelete(id))} />
-      <TaskSidePanel task={task} tasks={tasks} records={records} actor={actor} saved={editing} dirty={formDirty} onEditTask={onEditTask} onUpdate={update => onUpdateTask(task.id, update)} /></div> :
+      <TaskSidePanel mentionOptions={mentionOptions} key={`panel-${task.id}`} task={task} tasks={tasks} records={records} actor={actor} saved={editing} dirty={formDirty} onEditTask={onEditTask} onOpenRecord={(record, origin) => setOpenedRecord({ record, origin })} onUpdate={update => onUpdateTask(task.id, update)} />
+      {dialogReady && openedRecord && <ProjectRecordDialog kind={openedRecord.record.kind} record={openedRecord.record} origin={openedRecord.origin} owner={openedRecord.record.owner} projectName={project.name} onCancel={() => setOpenedRecord(null)} onSave={record => { onUpdateRecord(record); setOpenedRecord(null); }} />}</div> :
       <div className="ea-pm-drawer-body ea-project-preview-body">
         <dl className="ea-pm-project-info">
           <div><dt>PIC proyek</dt><dd>{project.pic || 'Belum ditetapkan'}</dd></div>
@@ -77,14 +107,17 @@ export function ProjectTaskDrawer({ project, task, tasks, people, divisions, fie
   </dialog>;
 }
 
-function TaskForm({ task, project, tasks, parent, children, editing, people, divisions, fields, onFieldsChange, onDirty, onSave, onClose, onAddSubtask, onEditTask, onDelete }: {
+function TaskForm({ mentionOptions, userId, dialogReady, task, project, tasks, records, onOpenRecord, parent, children, editing, people, divisions, fields, onFieldsChange, onDirty, onSave, onClose, onAddSubtask, onEditTask, onDelete }: {
+  mentionOptions: MentionOption[]; userId?: string; dialogReady: boolean;
   task: ProjectTask; project: Activity; tasks: ProjectTask[]; parent?: ProjectTask; children: ProjectTask[];
+  records: ProjectRecord[]; onOpenRecord: (record: ProjectRecord, origin: DOMRect) => void;
   editing: boolean; people: string[]; divisions: string[];
   fields: ProjectCustomField[]; onFieldsChange: (fields: ProjectCustomField[]) => void;
   onDirty: (dirty: boolean) => void;
   onSave: (task: ProjectTask) => void; onClose: () => void; onAddSubtask: (parent: ProjectTask, name: string) => void;
   onEditTask: (task: ProjectTask) => void; onDelete: (id: string) => void;
 }) {
+  const [detailChanges, setDetailChanges] = useState<TaskDetails & { description?: string }>({});
   const [status, setStatus] = useState(task.status);
   const [priority, setPriority] = useState<keyof typeof taskPriorities>(task.priority && task.priority in taskPriorities ? task.priority : 'none');
   const [progress, setProgress] = useState(task.progress);
@@ -124,13 +157,13 @@ function TaskForm({ task, project, tasks, parent, children, editing, people, div
     const name = read('name');
     const startDate = read('startDate');
     const endDate = read('endDate');
-    if (!name || !isProjectDate(startDate, project.year) || !isProjectDate(endDate, project.year) || startDate > endDate) {
-      setError(`Isi nama dan pilih tanggal mulai–selesai yang berurutan di tahun ${project.year}.`);
+    if (!name || (startDate && !isProjectDate(startDate, project.year)) || (endDate && !isProjectDate(endDate, project.year)) || (startDate && endDate && startDate > endDate)) {
+      setError(`Isi nama; jika tanggal diisi, pilih tanggal berurutan di tahun ${project.year}.`);
       return;
     }
     const next = {
       ...task, name, startDate, endDate, status, progress, priority,
-      pic, picUserId: picUserId || undefined, division: read('division'), description: read('description'), customValues,
+      pic, picUserId: picUserId || undefined, division: read('division'), ...detailChanges, customValues,
       predecessorIds: data.getAll('predecessor').map(String),
     };
     const conflict = projectTaskConflict(tasks, next);
@@ -152,7 +185,7 @@ function TaskForm({ task, project, tasks, parent, children, editing, people, div
           {pic && <button type="button" onClick={() => { setPic(''); setPicUserId(''); setDirty(true); setPicker(false); }}>Hapus PIC</button>}
         </div>}</div>
       <label className="ea-task-division">Divisi<select name="division" defaultValue={task.division} required>{taskDivisions.map(division => <option key={division}>{division}</option>)}</select></label>
-      <div className="ea-task-dates"><span>Jadwal</span><div className="ea-task-date-pair"><label><span className="ea-task-sr-only">Tanggal mulai</span><input aria-label="Tanggal mulai" type="date" name="startDate" defaultValue={task.startDate} min={yearStart(project.year)} max={yearEnd(project.year)} required /></label><span aria-hidden="true" className="ea-task-date-arrow">→</span><label><span className="ea-task-sr-only">Target selesai</span><input aria-label="Tanggal target selesai" type="date" name="endDate" defaultValue={task.endDate} min={yearStart(project.year)} max={yearEnd(project.year)} required /></label></div></div>
+      <div className="ea-task-dates"><span>Jadwal</span><div className="ea-task-date-pair"><label><span className="ea-task-sr-only">Tanggal mulai</span><input aria-label="Tanggal mulai" type="date" name="startDate" defaultValue={task.startDate} min={yearStart(project.year)} max={yearEnd(project.year)} /></label><span aria-hidden="true" className="ea-task-date-arrow">→</span><label><span className="ea-task-sr-only">Target selesai</span><input aria-label="Tanggal target selesai" type="date" name="endDate" defaultValue={task.endDate} min={yearStart(project.year)} max={yearEnd(project.year)} /></label></div></div>
       <label className="ea-task-status-field" data-status={status}>Status<select value={status} onChange={event => {
         const next = event.target.value as ProjectTask['status'];
         setStatus(next);
@@ -162,7 +195,12 @@ function TaskForm({ task, project, tasks, parent, children, editing, people, div
       <label className="ea-task-progress">Progres (%)<input type="number" value={progress} min={0} max={status === 'done' ? 100 : 99} disabled={status === 'done'}
         onChange={event => setProgress(Number(event.target.value))} required /></label>
     </div>
-    <label className="ea-task-description">Rincian pekerjaan<textarea name="description" rows={4} defaultValue={task.description} placeholder="Tambahkan rincian pekerjaan…" /></label>
+    <Suspense fallback={<p role="status">Memuat editor…</p>}>
+      <TaskDetailsEditor options={mentionOptions} task={{ ...task, ...detailChanges }} records={records} tasks={tasks} dirty={dirty}
+        projectId={project.id} userId={userId} dialogReady={dialogReady}
+        onEditTask={onEditTask} onOpenRecord={onOpenRecord}
+        onChange={change => { setDetailChanges(previous => ({ ...previous, ...change })); setDirty(true); setError(''); }} />
+    </Suspense>
     <ProjectCustomFields fields={fields} values={customValues} onFieldsChange={onFieldsChange} onValuesChange={next => { setCustomValues(next); setDirty(true); }} />
     {!!predecessors.length && <details className="ea-pm-dependency-picker" open={!!task.predecessorIds?.length || undefined}>
       <summary>Hubungan antar task {task.predecessorIds?.length ? `· ${task.predecessorIds.length} pendahulu` : ''}</summary>

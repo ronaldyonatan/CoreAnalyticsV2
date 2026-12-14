@@ -31,17 +31,18 @@ const tooltipStyle = {
 };
 const legendStyle = { color: muted, fontSize: 11, paddingTop: 6 };
 
-export function SharedChart({ kind, rows, title = '', height = 370, properties, onSelectDimension }: {
-  kind: ChartKind; rows: ChartResultRow[]; title?: string; height?: number; properties?: ChartProperties; onSelectDimension?: (value: string) => void;
+export function SharedChart({ kind, rows, title = '', height = 370, properties, onSelectDimension, compact = false }: {
+  kind: ChartKind; rows: ChartResultRow[]; title?: string; height?: number; properties?: ChartProperties; onSelectDimension?: (value: string) => void; compact?: boolean;
 }) {
   const p = properties;
   const formatValue = (n: unknown) => formatChartValue(n, p);
   const formatPercent = (n: unknown) => `${new Intl.NumberFormat('id-ID', { maximumFractionDigits: p?.decimals ?? 2 }).format(asNumber(n))}%`;
-  const colors = p?.colorDirection === 'reverse' ? [...palette].reverse() : palette;
+  const baseColors = p?.colorDirection === 'reverse' ? [...palette].reverse() : palette;
+  const colors = compact && kind === 'line' ? ['#f49b3d', ...baseColors] : baseColors;
   const axisFont = p?.fontSize ?? 11;
   const chartTick = { fill: muted, fontSize: axisFont };
-  const axisNumber = (n: unknown) => p?.numberFormat === 'standard' && !p?.divideBy ? shortChartNumber(n) : formatValue(n);
-  const chartHeight = Math.max(260, height);
+  const axisNumber = (n: unknown) => (compact && !p?.numberFormat && !p?.divideBy) || (p?.numberFormat === 'standard' && !p?.divideBy) ? shortChartNumber(n) : formatValue(n);
+  const chartHeight = Math.max(compact ? 200 : 260, height);
   const legendPosition = p?.legendPosition ?? 'bottom';
   const sideLegend = legendPosition === 'left' || legendPosition === 'right';
   const legendDirection = legendPosition === 'left' ? 'row-reverse' : legendPosition === 'right' ? 'row'
@@ -409,8 +410,8 @@ export function SharedChart({ kind, rows, title = '', height = 370, properties, 
       <ResponsiveContainer width="100%" height="100%"><C data={table} margin={{ top: 18, right: 24, left: 14, bottom: 18 }} onClick={state => { if (state?.activeLabel != null) onSelectDimension?.(String(state.activeLabel)); }}>
         {grid}{p?.showTooltip !== false && tooltip}{legend}
         {p?.showXAxis !== false && <XAxis dataKey="dimension" tick={chartTick} axisLine={axisLine} tickLine={false}
-          label={p?.xAxisLabel ? { value: p.xAxisLabel, position: "insideBottom", offset: -6 } : undefined} tickFormatter={v => shorten(v, 14)} angle={-25} textAnchor="end" height={74}
-          interval={0} minTickGap={12} />}
+          label={p?.xAxisLabel ? { value: p.xAxisLabel, position: "insideBottom", offset: -6 } : undefined} tickFormatter={v => shorten(v, 14)} angle={compact ? 0 : -25} textAnchor={compact ? "middle" : "end"} height={compact ? 30 : 74}
+          interval={compact ? "preserveStartEnd" : 0} minTickGap={compact ? 38 : 12} />}
         {p?.showYAxis !== false && <YAxis width={64} tick={chartTick} axisLine={false} tickLine={false} tickFormatter={axisNumber} label={p?.yAxisLabel ? { value: p.yAxisLabel, angle: -90, position: "insideLeft" } : undefined} />}
         {dataKeys.map((k, i) => kind !== 'area'
           ? <Line key={k} name={k === 'value' ? 'Value' : k} type={kind === 'step' ? 'stepAfter' : 'monotone'} dataKey={k}
@@ -424,24 +425,22 @@ export function SharedChart({ kind, rows, title = '', height = 370, properties, 
     </div>;
   }
   const horizontal = kind === 'bar' || kind === 'lollipop';
-  return <div role="img" aria-label={title || kind} style={{ width: '100%', height: chartHeight, minWidth: 0 }}>
+  const plotHeight = horizontal ? Math.max(chartHeight, table.length * 30 + 85) : chartHeight;
+  return <div role="img" aria-label={title || kind} style={{ width: '100%', height: plotHeight, minWidth: 0 }}>
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={table} layout={horizontal ? 'vertical' : 'horizontal'}
         margin={{ top: 18, right: horizontal ? 45 : 24, left: horizontal ? 8 : 14, bottom: horizontal ? 14 : 18 }}
         barCategoryGap="18%">
         {grid}{p?.showTooltip !== false && tooltip}{legend}
-        {horizontal ? <>
-          {p?.showXAxis !== false && <XAxis type="number" tick={chartTick} axisLine={axisLine} tickLine={false}
-            tickFormatter={axisNumber} label={p?.yAxisLabel ? { value: p.yAxisLabel, angle: -90, position: "insideLeft" } : undefined} />}
-          {p?.showYAxis !== false && <YAxis type="category" dataKey="dimension" width={138} tick={chartTick}
-            axisLine={false} tickLine={false} tickFormatter={v => shorten(v, 21)} interval={0} />}
-        </> : <>
-          {p?.showXAxis !== false && <XAxis type="category" dataKey="dimension" tick={chartTick} axisLine={axisLine}
-            tickLine={false} label={p?.xAxisLabel ? { value: p.xAxisLabel, position: "insideBottom", offset: -6 } : undefined} tickFormatter={v => shorten(v, 14)} angle={-25}
-            textAnchor="end" height={74} interval={0} minTickGap={12} />}
-          {p?.showYAxis !== false && <YAxis type="number" width={64} tick={chartTick} axisLine={false}
-            tickLine={false} tickFormatter={axisNumber} label={p?.yAxisLabel ? { value: p.yAxisLabel, angle: -90, position: "insideLeft" } : undefined} />}
-        </>}
+        {horizontal && p?.showXAxis !== false && <XAxis type="number" tick={chartTick} axisLine={axisLine} tickLine={false}
+          tickFormatter={axisNumber} label={p?.xAxisLabel ? { value: p.xAxisLabel, position: "insideBottom", offset: -6 } : undefined} />}
+        {horizontal && p?.showYAxis !== false && <YAxis type="category" dataKey="dimension" width={138} tick={chartTick}
+          axisLine={false} tickLine={false} tickFormatter={v => shorten(v, 21)} interval={0} />}
+        {!horizontal && p?.showXAxis !== false && <XAxis type="category" dataKey="dimension" tick={chartTick} axisLine={axisLine}
+          tickLine={false} label={p?.xAxisLabel ? { value: p.xAxisLabel, position: "insideBottom", offset: -6 } : undefined} tickFormatter={v => shorten(v, 14)} angle={-25}
+          textAnchor="end" height={74} interval={0} minTickGap={12} />}
+        {!horizontal && p?.showYAxis !== false && <YAxis type="number" width={64} tick={chartTick} axisLine={false}
+          tickLine={false} tickFormatter={axisNumber} label={p?.yAxisLabel ? { value: p.yAxisLabel, angle: -90, position: "insideLeft" } : undefined} />}
         {dataKeys.map((k, i) => <Bar key={k} name={k === 'value' ? 'Value' : k} dataKey={k}
           onClick={(entry: { dimension?: string }) => { if (entry.dimension != null) onSelectDimension?.(String(entry.dimension)); }}
           stackId={kind === 'stacked' ? 'total' : undefined}

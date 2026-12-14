@@ -1,0 +1,15 @@
+html[data-studio-tab-transition]::view-transition-old(root) { animation: none; opacity: 0; }
+html[data-studio-tab-transition]::view-transition-new(root) { animation: none; opacity: 1; }
+html[data-studio-tab-transition]::view-transition-group(studio-tab-content),
+html[data-studio-tab-transition]::view-transition-old(studio-tab-content),
+html[data-studio-tab-transition]::view-transition-new(studio-tab-content) { animation-duration: 700ms; animation-timing-function: cubic-bezier(.35,0,.2,1); }
+html[data-studio-tab-transition]::view-transition-old(studio-tab-content),
+html[data-studio-tab-transition]::view-transition-new(studio-tab-content) { mix-blend-mode: normal; animation-fill-mode: both; }
+html[data-studio-tab-transition="forward"]::view-transition-old(studio-tab-content) { animation-name: studio-tab-out-left; }
+html[data-studio-tab-transition="forward"]::view-transition-new(studio-tab-content) { animation-name: studio-tab-in-right; }
+html[data-studio-tab-transition="back"]::view-transition-old(studio-tab-content) { animation-name: studio-tab-out-right; }
+html[data-studio-tab-transition="back"]::view-transition-new(studio-tab-content) { animation-name: studio-tab-in-left; }
+@keyframes studio-tab-out-left { to { transform: translateX(-100%); } }
+@keyframes studio-tab-in-right { from { transform: translateX(100%); } }
+@keyframes studio-tab-out-right { to { transform: translateX(100%); } }
+@keyframes studio-tab-in-left { from { transform: translateX(-100%); } }

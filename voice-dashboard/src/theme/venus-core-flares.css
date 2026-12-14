@@ -1,0 +1,39 @@
+.venus-core-flares { position:absolute; inset:0; z-index:4; overflow:hidden; border-radius:50%; pointer-events:none; }
+.venus-core-spin {
+  position:absolute; left:-100%; top:-14%; width:200%; height:128%; opacity:.8; mix-blend-mode:soft-light;
+  background-image:radial-gradient(ellipse 33% 18% at 22% 26%,rgba(238,251,255,.85),transparent 72%),
+    radial-gradient(ellipse 26% 20% at 68% 41%,rgba(14,82,160,.8),transparent 72%),
+    radial-gradient(ellipse 36% 16% at 42% 67%,rgba(219,244,255,.85),transparent 72%),
+    radial-gradient(ellipse 20% 18% at 84% 78%,rgba(32,119,198,.7),transparent 72%);
+  background-size:50% 100%; background-repeat:repeat-x;
+  filter:blur(7px);
+  animation:venus-core-horizontal-flow 3.2s linear infinite;
+}
+.venus-core-clouds {
+  position:absolute; left:-100%; top:0; width:200%; height:100%; opacity:.48; mix-blend-mode:screen;
+  background-image:radial-gradient(ellipse 25% 10% at 33% 23%,rgba(235,251,255,.8),transparent 75%),
+    radial-gradient(ellipse 35% 12% at 74% 48%,rgba(173,228,255,.6),transparent 75%),
+    radial-gradient(ellipse 27% 12% at 24% 74%,rgba(217,245,255,.7),transparent 75%);
+  background-size:50% 100%; background-repeat:repeat-x; filter:blur(5px);
+  animation:venus-core-horizontal-flow 5.4s linear infinite;
+}
+@keyframes venus-core-horizontal-flow { to { transform:translateX(50%); } }
+.studio-login-core[data-paused] :is(.venus-core-spin,.venus-core-clouds) { animation-play-state:paused; }
+@media (prefers-reduced-motion:reduce) { .venus-core-spin,.venus-core-clouds { animation:none; } }
+.login-solaris-core .login-solaris-core-surface:has(.venus-core-flares) .login-solaris-core-granulation {
+  opacity:.7; filter:blur(4px); mix-blend-mode:soft-light;
+  background:radial-gradient(ellipse 45% 18% at 27% 34%,rgba(241,252,255,.65),transparent 72%),
+    radial-gradient(ellipse 48% 20% at 70% 43%,rgba(61,158,224,.48),transparent 74%),
+    radial-gradient(ellipse 42% 22% at 38% 72%,rgba(194,235,255,.65),transparent 75%),
+    radial-gradient(ellipse 32% 18% at 78% 78%,rgba(40,113,192,.38),transparent 74%);
+}
+.venus-core-detail {
+  position:absolute; inset:0; border-radius:50%;
+  background:
+    radial-gradient(ellipse 50% 18% at 30% 32%,rgba(243,253,255,.34),transparent 72%),
+    radial-gradient(ellipse 50% 17% at 74% 56%,rgba(39,116,187,.25),transparent 72%),
+    radial-gradient(ellipse 60% 20% at 37% 74%,rgba(11,87,156,.22),transparent 70%),
+    radial-gradient(circle at 32% 25%,transparent 25%,rgba(21,83,149,.13) 69%,rgba(7,46,105,.52) 100%);
+  box-shadow:inset -12px -15px 24px rgba(7,45,97,.32),inset 5px 4px 12px rgba(255,255,255,.22);
+}
+[data-orb-state="listening"] .venus-core-clouds { opacity:.68; }

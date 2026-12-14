@@ -1,0 +1,17 @@
+/* Compact, reusable dashboard treatment inspired by the legacy command deck. */
+.dd-shell[data-appearance="cosmic"]{--cosmic-accent:var(--studio-info,#4fdaf4);--cosmic-line:color-mix(in srgb,var(--cosmic-accent) 25%,var(--studio-border,#31536c));--ca-chart-line:color-mix(in srgb,var(--cosmic-accent) 16%,transparent);--ca-chart-muted:color-mix(in srgb,var(--cosmic-accent) 68%,var(--studio-text,#e9f4ff))}
+.dd-shell[data-appearance="cosmic"] .dd-canvas{border-color:var(--cosmic-line);background-image:radial-gradient(ellipse at 85% 0%,color-mix(in srgb,var(--cosmic-accent) 18%,transparent),transparent 42%),radial-gradient(ellipse at 5% 38%,color-mix(in srgb,var(--studio-accent,#9489ec) 9%,transparent),transparent 42%)!important}
+.dd-shell[data-appearance="cosmic"] .dd-card{border:1px solid var(--cosmic-line);border-radius:13px;box-shadow:inset 0 1px color-mix(in srgb,white 7%,transparent),0 5px 18px #0002;background-image:linear-gradient(145deg,color-mix(in srgb,var(--cosmic-accent) 9%,transparent),transparent 58%)!important}
+.dd-shell[data-appearance="cosmic"] .dd-card-head{height:29px;padding:0 11px;gap:7px;border-color:color-mix(in srgb,var(--cosmic-line) 70%,transparent);color:var(--cosmic-accent);font:700 10px/1.2 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.1em}
+.dd-shell[data-appearance="cosmic"] .dd-card-head>span:not(.dd-handle){width:6px;height:6px;overflow:hidden;border-radius:50%;font-size:0;background:var(--cosmic-accent);box-shadow:0 0 9px var(--cosmic-accent)}
+.dd-shell[data-appearance="cosmic"] .dd-card-body{height:calc(100% - 29px);padding:5px 10px}
+.dd-shell[data-appearance="cosmic"] .dd-card-body .chart-kpi{align-items:flex-start;padding:2px 12px}
+.dd-shell[data-appearance="cosmic"] .chart-kpi strong{font:700 clamp(19px,1.7vw,28px)/1.1 ui-monospace,monospace;letter-spacing:-.04em}
+.dd-shell[data-appearance="cosmic"] .chart-kpi span{font:10px ui-monospace,monospace;color:var(--ca-chart-muted)}
+.dd-shell[data-appearance="cosmic"] .dd-content-text{display:flex;flex-direction:column;justify-content:center;padding:7px 17px;font-family:ui-monospace,monospace;font-weight:700;line-height:1.35;letter-spacing:.1em;text-shadow:0 0 16px color-mix(in srgb,var(--cosmic-accent) 35%,transparent)}
+.dd-shell[data-appearance="cosmic"] .dd-filter,.dd-shell[data-appearance="cosmic"] .dd-date label{gap:3px;margin:0;font-size:10px}
+.dd-shell[data-appearance="cosmic"] .dd-date{flex-wrap:nowrap;gap:6px}.dd-shell[data-appearance="cosmic"] .dd-date label{min-width:0}.dd-shell[data-appearance="cosmic"] .dd-date button{margin:0}
+.dd-shell[data-appearance="cosmic"] .dd-card-body :is(select,input,button){padding:5px 7px;border-color:var(--cosmic-line)}
+.dd-shell[data-appearance="cosmic"] .recharts-line-curve{stroke-width:2}
+.dd-shell[data-appearance="cosmic"] .recharts-cartesian-grid line{stroke-dasharray:2 5}.dd-shell[data-appearance="cosmic"] .dd-note{font-size:10px}
+@media(max-width:700px){.dd-shell[data-appearance="cosmic"] .dd-date{flex-wrap:wrap}}

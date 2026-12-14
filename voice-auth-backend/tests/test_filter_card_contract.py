@@ -27,6 +27,12 @@ class FilterCardContractTests(unittest.TestCase):
             build_direct_query(card, {'schema': 'dbo', 'name': 'items'}, [{'name': 'Healthcare', 'type': 'nvarchar'}])
         build_direct_query(card, {'schema': 'dbo', 'name': 'items'}, [{'name': 'Healthcare', 'type': 'datetime2'}])
 
+    def test_month_mode_is_validated_and_optional(self):
+        self.assertEqual(parse_chart_spec({**spec('filter_date'), 'properties': {'dateMode': 'month'}})['properties']['dateMode'], 'month')
+        self.assertEqual(parse_chart_spec({**spec('filter_date'), 'properties': {'dateMode': 'range'}})['properties']['dateMode'], 'range')
+        with self.assertRaises(ChartQueryError):
+            parse_chart_spec({**spec('filter_date'), 'properties': {'dateMode': 'year'}})
+
     def test_dropdown_queries_one_extra_row_for_truncation(self):
         sql, _ = build_direct_query(parse_chart_spec(spec()), {'schema': 'dbo', 'name': 'items'}, [{'name': 'Healthcare', 'type': 'nvarchar'}])
         self.assertIn('TOP (31)', sql)

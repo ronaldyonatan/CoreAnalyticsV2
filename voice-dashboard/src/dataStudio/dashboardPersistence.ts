@@ -1,10 +1,11 @@
 import { chartColumns } from './visualization/chartTypes';
+import { nativeProviderTrial } from './datasetCatalog';
 import type { ChartConfig, SavedChart } from './visualization/chartTypes';
 export type PersistedPage = { id: string; name: string };
 export type PersistedFrame = { id: string; page_id: string; x: number; y: number; w: number; h: number };
 export type PersistedCard = PersistedFrame & { chart_id: string; title: string; background: string; mappings: {target_card_id:string;target_column:string}[]; drill_path:string[] };
 export type PersistedBlock = PersistedFrame & {kind:'text'|'image'|'divider'|'spacer';text:string;image:string;alt:string;color:string;font_size:number;align:'left'|'center'|'right'};
-export type DashboardDocument = {version:2;pages:PersistedPage[];cards:PersistedCard[];frames:PersistedFrame[];blocks:PersistedBlock[];style:{background:string;textColor:string}};
+export type DashboardDocument = {version:2;pages:PersistedPage[];cards:PersistedCard[];frames:PersistedFrame[];blocks:PersistedBlock[];style:{background:string;textColor:string;appearance?:'cosmic'}};
 export type LoadedDashboard = {name:string;document:DashboardDocument;charts:Record<string,{chart:SavedChart;columns:{name:string;type:string}[]}>};
 /** JSON object ordering is not stable across BEAM/Flask round trips. */
 export function dashboardFingerprint(name:string, document:DashboardDocument):string {
@@ -46,14 +47,15 @@ export async function loadLobbyDashboards(includeNative:boolean):Promise<{entrie
         access_level:typeof item.access_level==='number' ? item.access_level : 30,provider:native?'native':'legacy'};
     });
   };
-  const requests=[load(false),...(includeNative?[load(true)]:[])];
-  const results=await Promise.allSettled(requests);
+  const requests=[...(!nativeProviderTrial?[{native:false, request:load(false)}]:[]),...(includeNative?[{native:true, request:load(true)}]:[])];
+  if (!requests.length) return {entries:[],notices:[]};
+  const results=await Promise.allSettled(requests.map(item=>item.request));
   for(const result of results) if(result.status==='rejected' && result.reason instanceof DashboardApiError && (result.reason.status===401 || result.reason.status===403)) throw result.reason;
   if(results.every(result=>result.status==='rejected')) throw new Error('DASHBOARD_METADATA_UNAVAILABLE');
   const entries:DashboardCatalogEntry[]=[];const notices:string[]=[];
   results.forEach((result,index)=>{
     if(result.status==='fulfilled') entries.push(...result.value);
-    else notices.push(index ? 'Draft dashboard pribadi belum dapat dimuat.' : 'Dashboard tersimpan belum dapat dimuat.');
+    else notices.push(requests[index].native ? 'Draft dashboard pribadi belum dapat dimuat.' : 'Dashboard tersimpan belum dapat dimuat.');
   });
   return {entries,notices};
 }

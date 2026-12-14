@@ -10,6 +10,7 @@ import NativeObjectSharing from './NativeObjectSharing';
 import ArchiveConfirmation from './ArchiveConfirmation';
 import { UniverseHeader, UniverseToolbar, UniverseForm, UniverseFormSection, UniverseField, UniverseCatalogHeader, UniverseCatalogSplit, UniverseCatalogEntry, UniverseCatalogInspector, UniverseDatabaseMark, UniverseDatabaseSourceIcon } from '../design-system/components/universe';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { readNavigation, writeNavigation } from '../navigationSession';
 
 type Connection = { version?: number; credential_state?: 'READY' | 'REKEY_REQUIRED' | 'UNVERIFIED'; effective_role?: string; connection_id: string; connection_name: string; connection_type: string; server_host: string; server_port: number; database_name: string; login_username: string; is_active: boolean; encrypt_transport: boolean; trust_server_certificate: boolean; created_at?: string };
 type CatalogItem = { id: string; label: string; category: string; description: string; capabilities: string[]; enabled: boolean };
@@ -107,18 +108,20 @@ function Icon({ name }: { name: IconName }) {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <UniverseField className="connection-field"><span>{label}</span>{children}</UniverseField>;
 }
-export default function Connections({ active = true }: { active?: boolean }) {
+export default function Connections({ active = true, userId }: { active?: boolean; userId?:string }) {
   const { language } = useSpotlightLanguage();
   const en = language === 'en';
-  const [view, setView] = useState<'universe'|'list'>('universe');
-  const [groupFilter, setGroupFilter] = useState('all');
+  const [restored] = useState(() => readNavigation<{view?:'universe'|'list'; groupFilter?:string; selectedId?:string; catalogOpen?:boolean; adding?:boolean; editingId?:string; connector?:string}>('studio-connections',userId));
+  const restorePending = useRef(!!restored?.adding);
+  const [view, setView] = useState<'universe'|'list'>(restored?.view === 'list' ? 'list' : 'universe');
+  const [groupFilter, setGroupFilter] = useState(restored?.groupFilter ?? 'all');
   const [preview, setPreview] = useState<string|null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [items, setItems] = useState<Connection[]>([]);
   const [form, setForm] = useState<Form>(empty);
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(!!restored?.catalogOpen);
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogCategory, setCatalogCategory] = useState('All');
   const [selectedConnector, setSelectedConnector] = useState('sqlserver');
@@ -137,7 +140,8 @@ export default function Connections({ active = true }: { active?: boolean }) {
     return () => window.clearTimeout(timer);
   }, [active, notice]);
   const [search, setSearch] = useState('');
-  const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(null);
+  const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(restored?.selectedId ?? null);
+  const [formDirty, setFormDirty] = useState(false);
   const [status, setStatus] = useState('all');
   const [showArchive,setShowArchive] = useState(false);
   const [archiveTarget,setArchiveTarget] = useState<Connection|null>(null);
@@ -204,8 +208,9 @@ export default function Connections({ active = true }: { active?: boolean }) {
     setView(next);
   }
   function openCatalog() { setAdding(false); setCatalogOpen(true); setCatalogQuery(''); setCatalogCategory('All'); setSelectedConnector('sqlserver'); }
-  function chooseConnector(id: string) { const item = catalog.find(c => c.id === id); if (nativeTrial && universalPreviews[id] && !item?.enabled) {setPreview(id);setCatalogOpen(false);return;} if (!item?.enabled && !(nativeTrial && enterprisePreviews.has(id))) return; setEditingId(null); setSelectedConnector(id); setForm({...empty,server_port:id === 'typesense' || id === 'bigquery' || id === 'snowflake' ? 443 : id === 'oracle' ? 1521 : id === 'mongodb' ? 27017 : id === 'redshift' ? 5439 : id === 'postgresql' ? 5432 : id === 'mysql' || id === 'mariadb' ? 3306 : 1433,database_name:id === 'typesense' ? 'typesense' : '',login_username:id === 'typesense' ? 'api-key' : ''}); setCatalogOpen(false); setAdding(true); }
+  function chooseConnector(id: string) { setFormDirty(false); const item = catalog.find(c => c.id === id); if (nativeTrial && universalPreviews[id] && !item?.enabled) {setPreview(id);setCatalogOpen(false);return;} if (!item?.enabled && !(nativeTrial && enterprisePreviews.has(id))) return; setEditingId(null); setSelectedConnector(id); setForm({...empty,server_port:id === 'typesense' || id === 'bigquery' || id === 'snowflake' ? 443 : id === 'oracle' ? 1521 : id === 'mongodb' ? 27017 : id === 'redshift' ? 5439 : id === 'postgresql' ? 5432 : id === 'mysql' || id === 'mariadb' ? 3306 : 1433,database_name:id === 'typesense' ? 'typesense' : '',login_username:id === 'typesense' ? 'api-key' : ''}); setCatalogOpen(false); setAdding(true); }
   function startEdit(item: Connection) {
+    setFormDirty(false);
     setCatalogOpen(false);
     setError('');
     setNotice('');
@@ -214,7 +219,18 @@ export default function Connections({ active = true }: { active?: boolean }) {
     setForm({ connection_name:item.connection_name,server_host:item.server_host,server_port:item.server_port,database_name:item.database_name,login_username:item.login_username,password:'',encrypt_transport:item.encrypt_transport,trust_server_certificate:item.trust_server_certificate,connection_timeout_seconds:(item as Connection & {connection_timeout_seconds?:number}).connection_timeout_seconds ?? 10 });
     setAdding(true);
   }
-  const update = <K extends keyof Form>(key: K, value: Form[K]) => setForm(prev => ({ ...prev, [key]: value }));
+  useEffect(() => {
+    if (!active || !restorePending.current || !hasLoaded || !catalog.length) return;
+    restorePending.current = false;
+    if (restored?.editingId) { const item = items.find(row => row.connection_id === restored.editingId); if (item) startEdit(item); }
+    else if (restored?.connector) chooseConnector(restored.connector);
+  }, [active,hasLoaded,catalog,items,restored]);
+  useEffect(() => {
+    if (!active || restorePending.current) return;
+    writeNavigation('studio-connections',userId,{view,groupFilter,selectedId:selectedConnectionId,catalogOpen,adding,editingId,connector:selectedConnector});
+  }, [active,userId,view,groupFilter,selectedConnectionId,catalogOpen,adding,editingId,selectedConnector]);
+  useEffect(() => { if (!adding || !formDirty) return; const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; }; window.addEventListener('beforeunload',warn); return () => window.removeEventListener('beforeunload',warn); },[adding,formDirty]);
+  const update = <K extends keyof Form>(key: K, value: Form[K]) => { setFormDirty(true); setForm(prev => ({ ...prev, [key]: value })); };
   async function test() { if (enterprisePreviews.has(selectedConnector)) return; setBusy(true); setNotice(''); setError(''); try { const result = await api('/test', 'POST', {...form, connector_type:selectedConnector}); setNotice(result.message || result.data?.message || 'Test connection berhasil.'); } catch(e) { setError(e instanceof Error ? e.message : 'Test connection gagal'); } finally { setBusy(false); } }
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -230,7 +246,7 @@ export default function Connections({ active = true }: { active?: boolean }) {
       } else {
         setNotice(editingId ? 'Connection berhasil diperbarui.' : 'Connection berhasil ditambahkan.');
       }
-      setEditingId(null); setAdding(false); setForm(empty);
+      setEditingId(null); setAdding(false); setFormDirty(false); setForm(empty);
       await reload();
     } catch(e) { setError(e instanceof Error ? e.message : 'Gagal menyimpan koneksi'); }
     finally { setBusy(false); }

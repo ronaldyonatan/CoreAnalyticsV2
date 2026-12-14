@@ -149,7 +149,7 @@ def pin_private_driver_sources(environment, request, allowed_ips):
     addresses = {
         ipaddress.ip_address(source['address'])
         for source in request['sources']
-        if source['kind'] in ('sqlserver', 'postgresql')
+        if source['kind'] in ('sqlserver', 'sqlserver_query', 'postgresql')
     }
     private = {str(address) for address in addresses if address.is_private}
     if private and private.issubset(allowed_ips):

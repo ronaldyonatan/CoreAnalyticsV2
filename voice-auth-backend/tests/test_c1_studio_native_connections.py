@@ -37,6 +37,19 @@ class NativeConnectionsTests(unittest.TestCase):
             self.assertEqual(self.client.post(PATH, json=BODY).status_code, 401)
             session.assert_not_called()
 
+    def test_dashboard_sharing_lookup_uses_native_access_gateway(self):
+        dashboard_id = UUID(int=87)
+        url = f"{PATH}/sharing/DASHBOARD/{dashboard_id}"
+        with patch.object(api, "_principal", return_value=ACTOR), \
+             patch.object(api, "_key", return_value=b"x" * 32), \
+             patch.object(api, "identity_connect") as connect:
+            conn = connect.return_value.__enter__.return_value
+            conn.execute.return_value.fetchone.return_value = ({"success": True, "data": {"effective_role": "OWNER"}},)
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.get_json()["data"]["effective_role"], "OWNER")
+            self.assertEqual(conn.execute.call_args.args[1][:3], (ACTOR, "DASHBOARD", dashboard_id))
+
     def test_stored_refresh_requires_csrf_and_validates_request_id(self):
         dataset_id, request_id = UUID(int=61), UUID(int=7)
         url = f"{PATH}/stored-datasets/{dataset_id}/refresh"

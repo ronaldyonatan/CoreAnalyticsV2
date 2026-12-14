@@ -1,7 +1,8 @@
 """PostgreSQL workspace for Enterprise Architecture."""
-from json import dumps
+from io import BytesIO
+from json import dumps, loads
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, send_file
 from psycopg import Error
 from psycopg.types.json import Jsonb
 
@@ -9,6 +10,8 @@ from app.services.identity_pg_connection import identity_connect
 from app.services.session_security import SESSION_COOKIE, current_session, valid_csrf
 from app.services.ea_invitation_queue import enqueue
 from app.services.ea_narrative_security import safe_narrative
+from app.services.ea_meeting_actions import approve_action, valid_workspace_actions
+from app.services.ea_task_details import MAX_UPLOAD, attachment_changes, save_attachments, valid_task_details
 
 
 enterprise_architecture_bp = Blueprint("enterprise_architecture", __name__, url_prefix="/api/enterprise-architecture")
@@ -44,6 +47,23 @@ def _valid_state(state):
         return False
     start = state.get("renstraStart", 2027)
     return type(start) is int and 2000 <= start <= 2096
+
+
+def _valid_meeting_presentations(state, old_state):
+    previous_workspaces = old_state.get('projectWorkspaces', {})
+    for project_id, workspace in state.get('projectWorkspaces', {}).items():
+        old_workspace = previous_workspaces.get(project_id, {})
+        old_records = {record.get('id'): record for record in old_workspace.get('records', []) if isinstance(record, dict)} if isinstance(old_workspace, dict) else {}
+        for record in workspace.get('records', []):
+            if not isinstance(record, dict):
+                continue
+            html = record.get('presentationHtml')
+            text = record.get('presentationText')
+            if text is not None and not isinstance(text, str):
+                return False
+            if html is not None and (not isinstance(html, str) or (html != old_records.get(record.get('id'), {}).get('presentationHtml') and not safe_narrative(html))):
+                return False
+    return True
 
 
 def _reply(status=200, **body):
@@ -100,8 +120,24 @@ def workspace():
                 return _reply(success=True, revision=row[0] if row else 0, state=row[1] if row else None,
                               updatedAt=row[2].isoformat() if row else None, canEdit=membership[0])
 
-            request.max_content_length = MAX_STATE_BYTES
-            payload = request.get_json(silent=True)
+            uploads = {}
+            if request.mimetype == 'multipart/form-data':
+                request.max_content_length = MAX_STATE_BYTES + MAX_UPLOAD + 256 * 1024
+                request.max_form_parts = 101
+                parts = request.files
+                if 'workspace' not in parts or any(len(parts.getlist(k)) != 1 for k in parts):
+                    return _reply(400, code='EA_ATTACHMENT_INVALID')
+                raw = parts['workspace'].read(MAX_STATE_BYTES + 1)
+                if len(raw) > MAX_STATE_BYTES:
+                    return _reply(413, code='EA_STATE_TOO_LARGE')
+                try:
+                    payload = loads(raw)
+                except (ValueError, RecursionError):
+                    return _reply(400, code='EA_INVALID_STATE')
+                uploads = {k: parts[k] for k in parts if k != 'workspace'}
+            else:
+                request.max_content_length = MAX_STATE_BYTES
+                payload = request.get_json(silent=True)
             if not isinstance(payload, dict):
                 return _reply(400, code="EA_INVALID_STATE")
             revision, state = payload.get("revision"), payload.get("state")
@@ -118,6 +154,16 @@ def workspace():
             if (previous is None and revision != 0) or (previous is not None and previous[0] != revision):
                 return _reply(409, code="EA_REVISION_CONFLICT")
             old_state = previous[1] if previous else {}
+            if not valid_task_details(state):
+                return _reply(400, code='EA_TASK_DETAILS_INVALID')
+            try:
+                changes = attachment_changes(state, old_state, uploads)
+            except ValueError:
+                return _reply(400, code='EA_ATTACHMENT_INVALID')
+            if not valid_workspace_actions(state, old_state):
+                return _reply(400, code='EA_MEETING_ACTION_INVALID')
+            if not _valid_meeting_presentations(state, old_state):
+                return _reply(400, code='EA_NARRATIVE_UNSAFE')
             old_activities = {item.get('id'): item for key in ('activities', 'independentProjects') for item in old_state.get(key, []) if isinstance(item, dict)}
             for item in [*state['activities'], *state.get('independentProjects', [])]:
                 html = item.get('notesHtml')
@@ -145,9 +191,59 @@ def workspace():
             if not row:
                 conn.rollback()
                 return _reply(409, code="EA_REVISION_CONFLICT")
+            save_attachments(cursor, WORKSPACE_ID, user_id, changes)
             return _reply(success=True, revision=row[0], updatedAt=row[1].isoformat())
     except (RuntimeError, Error):
         return _reply(503, code="EA_UNAVAILABLE")
+
+
+@enterprise_architecture_bp.get('/task-files/<uuid:file_id>')
+def download_task_file(file_id):
+    try:
+        user_id = _session_user()
+        if not user_id:
+            return _reply(401, code='EA_SESSION_REQUIRED')
+        with identity_connect(application_name='coreanalytics_ea') as conn, conn.cursor() as cursor:
+            if _membership(cursor, user_id) is None:
+                return _reply(403, code='EA_ACCESS_DENIED')
+            cursor.execute('SELECT filename, contents FROM ca_ea.task_file WHERE workspace_id = %s AND id = %s',
+                           (WORKSPACE_ID, file_id))
+            row = cursor.fetchone()
+            if not row:
+                return _reply(404, code='EA_ATTACHMENT_NOT_FOUND')
+            response = send_file(BytesIO(row[1]), mimetype='application/octet-stream',
+                                 as_attachment=True, download_name=row[0])
+            response.headers['Cache-Control'] = 'private, no-store'
+            response.headers['X-Content-Type-Options'] = 'nosniff'
+            return response
+    except (RuntimeError, Error):
+        return _reply(503, code='EA_UNAVAILABLE')
+
+
+@enterprise_architecture_bp.post('/meeting-actions/approve')
+def approve_meeting_action():
+    if not valid_csrf(): return _reply(403, code='EA_CSRF_INVALID')
+    try:
+        user_id=_session_user()
+        if not user_id: return _reply(401,code='EA_SESSION_REQUIRED')
+        request.max_content_length=4096
+        payload=request.get_json(silent=True)
+        if not isinstance(payload,dict) or set(payload)!={'projectId','meetingId','actionId','revision'} or type(payload['revision']) is not int or any(not isinstance(payload[key],str) or not payload[key] or len(payload[key])>200 for key in ('projectId','meetingId','actionId')):
+            return _reply(400,code='EA_INVALID_STATE')
+        with identity_connect(application_name='coreanalytics_ea_approval') as conn, conn.cursor() as cursor:
+            cursor.execute('SET TRANSACTION READ WRITE')
+            if _membership(cursor,user_id) is None: return _reply(403,code='EA_ACCESS_DENIED')
+            cursor.execute('SELECT revision,state FROM ca_ea.workspace WHERE id=%s FOR UPDATE',(WORKSPACE_ID,))
+            row=cursor.fetchone()
+            if not row or row[0]!=payload['revision']: return _reply(409,code='EA_REVISION_CONFLICT')
+            state=row[1]
+            try: task_id=approve_action(state,payload['projectId'],payload['meetingId'],payload['actionId'],user_id)
+            except PermissionError: return _reply(403,code='EA_ACTION_FORBIDDEN')
+            except (ValueError,KeyError,TypeError): return _reply(400,code='EA_MEETING_ACTION_INVALID')
+            if len(dumps(state,allow_nan=False).encode('utf-8')) > MAX_STATE_BYTES: return _reply(413,code='EA_STATE_TOO_LARGE')
+            cursor.execute('UPDATE ca_ea.workspace SET revision=revision+1,state=%s,updated_by=%s,updated_at=clock_timestamp() WHERE id=%s RETURNING revision',(Jsonb(state),user_id,WORKSPACE_ID))
+            return _reply(success=True,revision=cursor.fetchone()[0],state=state,taskId=task_id)
+    except (RuntimeError, Error): return _reply(503,code='EA_UNAVAILABLE')
 
 
 @enterprise_architecture_bp.get('/meeting-invitations')

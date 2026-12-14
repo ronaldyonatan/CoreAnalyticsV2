@@ -12,6 +12,13 @@ reviewed login is still required, and object-level permissions, executable
 modules, linked servers and every reachable database must be independently
 audited; database-level checks alone do not establish read-only safety.
 
+The optional, server-controlled `coreanalyticsIdentityMode=connection` uses
+the connected principal directly and checks its identity and permissions before
+handing the connection to Spark. It is not enabled by this change. That source
+account must still be independently audited and restricted to read-only access,
+including object grants, executable functions and linked servers. The default
+mode continues to use impersonation.
+
 `coreanalyticsExecutionLogin` is a **server-controlled** JDBC property and must
 never be accepted from a browser or dataset SQL. The guard removes this
 property before forwarding options to the Microsoft JDBC driver. It must not be

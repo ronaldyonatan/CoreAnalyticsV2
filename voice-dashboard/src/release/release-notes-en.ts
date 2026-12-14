@@ -3,6 +3,15 @@ import type { ReleaseNote } from './release-notes';
 type Translation = Omit<ReleaseNote, 'version' | 'date'>;
 
 export const ENGLISH_RELEASES: Record<string, Translation> = {
+  '1.3.1': {
+    title: 'Data Studio and Project Management improvements',
+    summary: 'Updates to analytics, project management, and the application experience.',
+    sections: [
+      { title: 'Data Studio', items: ['Improved catalogs, dashboards and loading indicators.', 'Data Forensics and SQL datasets are available for local testing.'] },
+      { title: 'Enterprise Architecture', items: ['Improvements to meetings, tasks, documents and project whiteboards.', 'Updated visual themes and transitions.'] },
+    ],
+    evidence: { label: 'Release notes', references: ['CoreAnalytics 1.3.1'], description: 'Based on changes prepared in the workspace.' },
+  },
   '1.3.0': {
     title: 'Enterprise Architecture & integrated planning',
     summary: 'Strategy, annual planning and project management come together in Enterprise Architecture.',

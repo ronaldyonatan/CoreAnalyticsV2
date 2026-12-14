@@ -18,3 +18,15 @@
 .dd-grid .dd-drop-left::after{left:0;top:0;bottom:0;width:5px}.dd-grid .dd-drop-right::after{right:0;top:0;bottom:0;width:5px}.dd-grid .dd-drop-above::after{left:0;right:0;top:0;height:5px}.dd-grid .dd-drop-below::after{left:0;right:0;bottom:0;height:5px}
 .dd-gap-preview{position:absolute;z-index:10;pointer-events:none;border:2px dashed var(--studio-info,#39b9ec);background:color-mix(in srgb,var(--studio-info,#39b9ec) 15%,transparent);border-radius:8px}
 .dd-add-overlay{position:absolute;inset:0;z-index:12;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px;padding:12px;background:color-mix(in srgb,var(--studio-panel,#0b1d2b) 88%,transparent);color:var(--studio-text,#e9f4ff);font-size:12px;text-align:center;cursor:wait}.dd-add-overlay-canvas{min-height:180px}.dd-chart-loading{display:flex;align-items:center;justify-content:center;gap:9px;min-height:70px;color:var(--studio-muted,#a8bdce);font-size:12px}.dd-loading-spinner{display:inline-block;width:19px;height:19px;flex:none;border:2px solid color-mix(in srgb,var(--studio-info,#39b9ec) 25%,transparent);border-top-color:var(--studio-info,#39b9ec);border-radius:50%;animation:dd-loading-spin .8s linear infinite}@keyframes dd-loading-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.dd-loading-spinner{animation:none;border-color:var(--studio-info,#39b9ec)}}
+
+/* Open saved dashboards as a workspace, independently of the lobby folder. */
+.studio-dashboard-viewer{position:fixed;inset:0;z-index:15000;overflow:auto;background:var(--studio-surface,var(--core-bg,#071725));color:var(--studio-text,#e9f4ff)}
+.studio-dashboard-viewer .dd-shell-viewer{min-height:100dvh;padding:12px clamp(12px,1.5vw,28px)}
+.studio-dashboard-viewer .dd-shell-viewer .dd-canvas{min-height:calc(100dvh - 115px)}
+.dd-shell-viewer .dd-pages[hidden],.dd-shell-viewer .dd-canvas-title[hidden]{display:none}
+.dd-shell-viewer .dd-card{box-shadow:none;background-image:linear-gradient(135deg,rgba(24,107,137,.09),transparent 60%)}
+.dd-shell-viewer .dd-card-head{height:36px;color:var(--studio-info,#8fddf5);letter-spacing:.04em;text-transform:uppercase;font-size:11px}
+.dd-shell-viewer .dd-card-body{height:calc(100% - 36px);padding:8px 10px}
+.dd-card-body .chart-kpi{min-height:0;height:100%;gap:4px}
+.dd-card-body .chart-kpi strong{font-size:clamp(22px,2vw,32px)}
+.dd-card-body .chart-kpi span{font-size:11px}

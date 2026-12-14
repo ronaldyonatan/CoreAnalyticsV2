@@ -111,7 +111,7 @@ class NativeDriverNetworkPolicyTests(unittest.TestCase):
         from app.services.studio_native_pipeline_dispatcher import pin_private_driver_sources
 
         request = {"sources": [
-            {"kind": "sqlserver", "address": "10.2.3.4"},
+            {"kind": "sqlserver_query", "address": "10.2.3.4"},
             {"kind": "postgresql", "address": "8.8.8.8"},
         ]}
         environment = {}

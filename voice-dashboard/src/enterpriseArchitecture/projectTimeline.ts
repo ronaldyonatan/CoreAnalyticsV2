@@ -1,3 +1,4 @@
+import type { CommentPart, TaskDetails } from './taskDetails';
 import { months, organizationUnits, uid } from './model';
 import type { Activity } from './model';
 
@@ -10,7 +11,7 @@ export const taskStatuses = {
 
 export const taskPriorities = { none: 'Belum ditetapkan', urgent: 'Mendesak', high: 'Tinggi', normal: 'Normal', low: 'Rendah' } as const;
 
-export type ProjectTask = {
+export type ProjectTask = TaskDetails & {
   id: string;
   parentId: string | null;
   name: string;
@@ -31,7 +32,7 @@ export type ProjectTask = {
   activityLog?: TaskActivity[];
 };
 
-export type TaskComment = { id: string; author: string; authorId?: string; at: string; text: string };
+export type TaskComment = { id: string; author: string; authorId?: string; at: string; text: string; parts?: CommentPart[] };
 export type TaskActivity = { id: string; actor: string; actorId?: string; at: string; text: string };
 export type TaskActor = { id?: string; name: string };
 
@@ -41,9 +42,9 @@ export function taskActivity(task: ProjectTask, actor: TaskActor, text: string):
 
 export function recordTaskChanges(previous: ProjectTask | undefined, next: ProjectTask, actor: TaskActor): ProjectTask {
   if (!previous) return taskActivity(next, actor, 'Task dibuat');
-  const fields: [keyof ProjectTask, string][] = [['name','Nama'], ['description','Rincian'], ['pic','PIC'], ['division','Divisi'], ['startDate','Tanggal mulai'], ['endDate','Target selesai'], ['status','Status'], ['priority','Prioritas'], ['progress','Progres'], ['predecessorIds','Ketergantungan'], ['customValues','Custom fields']];
+  const fields: [keyof ProjectTask, string][] = [['name','Nama'], ['description','Rincian'], ['details','Rincian'], ['whiteboards','Whiteboard'], ['attachments','Lampiran'], ['pic','PIC'], ['division','Divisi'], ['startDate','Tanggal mulai'], ['endDate','Target selesai'], ['status','Status'], ['priority','Prioritas'], ['progress','Progres'], ['predecessorIds','Ketergantungan'], ['customValues','Custom fields']];
   const changed = fields.filter(([key]) => JSON.stringify(previous[key] ?? null) !== JSON.stringify(next[key] ?? null)).map(([, label]) => label);
-  return changed.length ? taskActivity(next, actor, `Memperbarui: ${changed.join(', ')}`) : next;
+  return changed.length ? taskActivity(next, actor, `Memperbarui: ${[...new Set(changed)].join(', ')}`) : next;
 }
 
 export function dependencyOptions(tasks: ProjectTask[], task: ProjectTask) {
@@ -65,9 +66,9 @@ export function projectTaskConflict(tasks: ProjectTask[], task: ProjectTask) {
       const other = tasks.find(item => item.id === id);
       pending.push(...(other?.predecessorIds ?? []));
     }
-    if (task.startDate <= predecessor.endDate) return `Mulai setelah ${predecessor.name} selesai (${taskDateLabel({ startDate: predecessor.endDate, endDate: predecessor.endDate })}).`;
+    if (task.startDate && predecessor.endDate && task.startDate <= predecessor.endDate) return `Mulai setelah ${predecessor.name} selesai (${taskDateLabel({ startDate: predecessor.endDate, endDate: predecessor.endDate })}).`;
   }
-  const successor = tasks.find(other => other.predecessorIds?.includes(task.id) && other.startDate <= task.endDate);
+  const successor = tasks.find(other => other.predecessorIds?.includes(task.id) && other.startDate && task.endDate && other.startDate <= task.endDate);
   return successor ? `Jadwal selesai melewati waktu mulai ${successor.name}. Sesuaikan salah satu jadwal.` : '';
 }
 
@@ -106,11 +107,15 @@ export function projectDates(activity: Activity) {
 }
 
 export function taskDateLabel({ startDate, endDate }: Pick<ProjectTask, 'startDate' | 'endDate'>) {
+  if (!startDate && !endDate) return 'Belum dijadwalkan';
+  if (!startDate) return `Target ${dateLabel.format(dayOf(endDate))}`;
+  if (!endDate) return `Mulai ${dateLabel.format(dayOf(startDate))}`;
   const first = dateLabel.format(dayOf(startDate));
   return startDate === endDate ? first : `${first} – ${dateLabel.format(dayOf(endDate))}`;
 }
 
 export function timelinePosition(value: string, inclusiveEnd = false) {
+  if (!value) return 0;
   const date = dayOf(value);
   const month = date.getUTCMonth();
   const days = new Date(Date.UTC(date.getUTCFullYear(), month + 1, 0)).getUTCDate();

@@ -5,12 +5,14 @@ import json
 import os
 import re
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from pathlib import Path
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
-from parquet_reader import OutputError, read_page, output_index, build_output_index, safe_file, validate_request
+from parquet_reader import OutputError, read_page, output_index, build_output_index, safe_file, validate_request, display_value
 from chart_aggregate_duckdb import aggregate_parquet
+from historical_diff import compare_historical
+from historical_audit_storage import LocalAuditStorage
 from oss_parquet_storage import configured_storage
 
 
@@ -31,7 +33,7 @@ def artifact_root(root, storage, run_id, node_id):
         yield work
 
 
-def create_app(root, token, storage=None):
+def create_app(root, token, storage=None, audits=None):
     if not re.fullmatch(r'[A-Za-z0-9]{32,256}', token):
         raise RuntimeError('Reader secret must contain 32–256 alphanumeric characters.')
     app = Flask(__name__)
@@ -120,6 +122,72 @@ def create_app(root, token, storage=None):
         except Exception:
             app.logger.exception('Parquet aggregate failed')
             return jsonify(success=False,code='PARQUET_AGGREGATE_FAILED'),503
+    @app.post('/internal/historical-diff')
+    def historical_diff():
+        if not authenticated():
+            return jsonify(success=False, code='PARQUET_READER_AUTH_REQUIRED'), 403
+        try:
+            payload = request.get_json(silent=True)
+            if not isinstance(payload, dict) or set(payload) != {'old','new','keys','date_column','cutoff','limit','offset'}:
+                raise OutputError('VALIDATION_REQUEST_INVALID', 400)
+            with ExitStack() as stack:
+                directories = []
+                for snapshot in (payload['old'], payload['new']):
+                    if not isinstance(snapshot,dict) or set(snapshot) != {'run_id','node_id','row_count','schema_digest'}:
+                        raise OutputError('VALIDATION_REQUEST_INVALID',400)
+                    run,node,_ = validate_request({'run_id':snapshot['run_id'],'node_id':snapshot['node_id'],'page':1})
+                    if type(snapshot['row_count']) is not int or snapshot['row_count'] < 0 or not isinstance(snapshot['schema_digest'],str) or not re.fullmatch(r'[0-9a-f]{64}', snapshot['schema_digest']):
+                        raise OutputError('VALIDATION_REQUEST_INVALID',400)
+                    materialized = stack.enter_context(artifact_root(root,storage,run,node))
+                    root_path = Path(materialized).resolve()
+                    schema, _, count = build_output_index(str(root_path),run,node)
+                    digest = hashlib.sha256(json.dumps(schema,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+                    if count != snapshot['row_count'] or digest != snapshot['schema_digest']:
+                        raise OutputError('VALIDATION_VERSION_MISMATCH',409)
+                    run_dir = safe_file(root_path,root_path/run)
+                    manifest = json.loads((run_dir/'manifest.json').read_text(encoding='utf-8'))
+                    matches = [i for i,item in enumerate(manifest['outputs']) if item.get('id') == node]
+                    if len(matches) != 1: raise OutputError('PARQUET_OUTPUT_NOT_FOUND',404)
+                    directories.append(safe_file(root_path,run_dir/('output-'+str(matches[0]))))
+                result = compare_historical(*directories,payload['keys'],payload['date_column'],payload['cutoff'],limit=payload['limit'],offset=payload['offset'])
+                for item in result['items']:
+                    for side in ('old','new'):
+                        if item[side] is not None:
+                            item[side] = {key:display_value(value)[0] for key,value in item[side].items()}
+                return jsonify(success=True,data=result)
+        except OutputError as exc:
+            return jsonify(success=False,code=str(exc)),exc.http_status
+        except (ValueError,KeyError,TypeError) as exc:
+            code = str(exc)
+            return jsonify(success=False,code=code if code.startswith('VALIDATION_') else 'VALIDATION_REQUEST_INVALID'),400
+        except RequestEntityTooLarge:
+            return jsonify(success=False,code='PARQUET_REQUEST_TOO_LARGE'),413
+        except Exception:
+            app.logger.exception('Historical comparison failed')
+            return jsonify(success=False,code='VALIDATION_COMPARE_FAILED'),503
+
+    @app.post('/internal/historical-audit-page')
+    def historical_audit_page():
+        if not authenticated():
+            return jsonify(success=False,code='PARQUET_READER_AUTH_REQUIRED'),403
+        if audits is None:
+            return jsonify(success=False,code='VALIDATION_AUDIT_UNAVAILABLE'),503
+        try:
+            body=request.get_json(silent=True)
+            if not isinstance(body,dict) or not {'receipt','offset','limit'} <= set(body) or set(body)-{'receipt','offset','limit','kind'} or not isinstance(body['receipt'],dict) or set(body['receipt'])!={'audit_id','sha256','size_bytes'}:
+                raise ValueError('VALIDATION_REQUEST_INVALID')
+            result=audits.read_page(body['receipt'],offset=body['offset'],limit=body['limit'],kind=body.get('kind'))
+            for item in result['items']:
+                for side in ('old','new'):
+                    if item[side] is not None:
+                        item[side]={key:display_value(value)[0] for key,value in item[side].items()}
+            return jsonify(success=True,data=result)
+        except (ValueError,KeyError,TypeError):
+            return jsonify(success=False,code='VALIDATION_AUDIT_INVALID'),400
+        except Exception:
+            app.logger.exception('Historical audit read failed')
+            return jsonify(success=False,code='VALIDATION_AUDIT_UNAVAILABLE'),503
+
     return app
 
 
@@ -134,7 +202,9 @@ if __name__ == '__main__':
         if not (1 <= uid <= 65534 and 1 <= gid <= 65534):
             raise SystemExit('Reader requires an unprivileged UID and GID.')
         os.setgroups([]);os.setgid(gid);os.setuid(uid)
-    app=create_app(os.environ['STUDIO_BATCH_STORAGE_ROOT'],token,configured_storage())
+    audit_path=os.getenv('STUDIO_HISTORICAL_AUDIT_ROOT')
+    audits=LocalAuditStorage(audit_path) if audit_path and os.getenv('STUDIO_HISTORICAL_VALIDATION_LOCAL')=='YES_LOCAL_ONLY' else None
+    app=create_app(os.environ['STUDIO_BATCH_STORAGE_ROOT'],token,configured_storage(),audits)
     from gunicorn.app.base import BaseApplication
     class Server(BaseApplication):
         def load_config(self):

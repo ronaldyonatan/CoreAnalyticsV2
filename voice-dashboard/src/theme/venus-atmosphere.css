@@ -4,9 +4,9 @@
   overflow: hidden;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 54% 65% at 86% 8%, rgba(178, 226, 237, .34), transparent 100%),
-    radial-gradient(ellipse 70% 54% at 48% 84%, rgba(39, 128, 157, .32), transparent 100%),
-    linear-gradient(147deg, #102b45 0%, #285776 55%, #638e9d 100%);
+    radial-gradient(ellipse 46% 55% at 82% 10%, rgba(114, 189, 220, .27), transparent 100%),
+    radial-gradient(ellipse 60% 58% at 43% 86%, rgba(41, 112, 163, .30), transparent 100%),
+    linear-gradient(147deg, #081a32 0%, #173d60 55%, #385f79 100%);
 }
 .venus-atmosphere i {
   position: absolute;
@@ -16,6 +16,19 @@
 .venus-atmosphere-nebula,
 .venus-atmosphere-clouds {
   inset: -8%;
+}
+.venus-atmosphere-depth {
+  inset:-12%;
+  background:radial-gradient(ellipse 38% 32% at 20% 32%,rgba(79,132,204,.20),transparent 75%),
+    radial-gradient(ellipse 31% 36% at 75% 71%,rgba(54,170,210,.18),transparent 76%),
+    radial-gradient(ellipse 38% 29% at 56% 45%,rgba(111,112,203,.11),transparent 76%);
+  animation:venus-deep-field 38s ease-in-out var(--atmosphere-clock,0ms) infinite alternate;
+}
+.venus-atmosphere-sweep {
+  inset:-15%; opacity:.65;
+  background:radial-gradient(ellipse 27% 8% at 21% 38%,rgba(146,218,246,.19),transparent 74%),
+    radial-gradient(ellipse 31% 9% at 72% 68%,rgba(111,177,241,.16),transparent 74%);
+  animation:venus-nebula-drift 30s ease-in-out var(--atmosphere-clock,0ms) infinite alternate-reverse;
 }
 .venus-atmosphere-nebula {
   background:
@@ -47,6 +60,7 @@
   to { transform: translate3d(3.5%, 1.9%, 0) rotate(1.3deg); }
 }
 @keyframes venus-star-orbit { to { transform: rotate(360deg); } }
+@keyframes venus-deep-field { from { transform:translate3d(-2%,1%,0) scale(.98); } to { transform:translate3d(2%,-1%,0) scale(1.04); } }
 
 @media (prefers-reduced-motion: reduce) {
   .venus-atmosphere i { animation: none; }

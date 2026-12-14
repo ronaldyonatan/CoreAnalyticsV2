@@ -2853,6 +2853,14 @@
 }
 
 /* Shared voice states; only orb visuals consume these colors. */
+@property --orb-ice { syntax:'<color>'; inherits:true; initial-value:#eaf8ff; }
+@property --orb-sky { syntax:'<color>'; inherits:true; initial-value:#bfeaff; }
+@property --orb-primary { syntax:'<color>'; inherits:true; initial-value:#00bfe8; }
+@property --orb-azure { syntax:'<color>'; inherits:true; initial-value:#318cff; }
+@property --orb-deep { syntax:'<color>'; inherits:true; initial-value:#1b63d9; }
+.studio-login-core[data-orb-state], .jec-brand-orb[data-orb-state] {
+  transition:--orb-ice .45s ease,--orb-sky .45s ease,--orb-primary .45s ease,--orb-azure .45s ease,--orb-deep .45s ease;
+}
 [data-orb-state="idle"], [data-orb-state="armed"] {
   --orb-state-filter:grayscale(1) sepia(1) saturate(3.6) hue-rotate(155deg);
   --orb-ice:#eaf8ff;--orb-sky:#bfeaff;--orb-primary:#00bfe8;--orb-azure:#318cff;--orb-deep:#1b63d9;
@@ -2887,16 +2895,9 @@
 [data-orb-state="success"] .solaris-helios-crown { filter:var(--orb-state-filter); }
 
 /* Arm the microphone in the original blue before the wake phrase is accepted. */
-[data-orb-state="armed"] .login-solaris-core { --solaris-core-breath:4.8s; }
 [data-orb-state="armed"] .login-solaris-core-aura { opacity:1; }
-[data-orb-state="listening"] .login-solaris-core { --solaris-core-breath:3.2s; }
-[data-orb-state="listening"] .login-solaris-core-granulation { animation-duration:7s; }
-[data-orb-state="success"] .login-solaris-core { --solaris-core-breath:6s; }
 [data-orb-state="success"] .login-solaris-core-aura { opacity:1; }
 .jec-brand-orb[data-orb-state="armed"] .jec-brand-orb__halo { opacity:.95; }
-.jec-brand-orb[data-orb-state="armed"] .jec-brand-orb__orbit--outer { animation-duration:9s; }
-.jec-brand-orb[data-orb-state="armed"] .jec-brand-orb__wave { animation-duration:3.5s; }
-.jec-brand-orb[data-orb-state="listening"] .jec-brand-orb__wave { animation-duration:2.4s; }
 .jec-brand-orb[data-orb-state="success"] .jec-brand-orb__state-ring { animation:orbCommandComplete 1.1s ease-out both; }
 [data-orb-state="armed"] .login-static-core::before,
 [data-orb-state="success"] .login-static-core::before { border-width:2px; }

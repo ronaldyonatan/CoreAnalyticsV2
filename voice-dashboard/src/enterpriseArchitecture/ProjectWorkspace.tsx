@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import { readNavigation, writeNavigation } from '../navigationSession';
 import type { CSSProperties } from 'react';
 import { months } from './model';
 import type { Activity } from './model';
 import { ProjectRecords } from './ProjectRecordList';
 import { TimelineBar } from './ProjectTimelineBar';
 import { projectDates, projectDivision, taskDateLabel, taskStatuses, timelinePosition } from './projectTimeline';
-import type { ProjectTask } from './projectTimeline';
+import type { ProjectTask, TaskActor } from './projectTimeline';
 import { projectRecordDate, projectRecordTypes } from './projectRecords';
 import type { ProjectWorkspaceData } from './projectRecords';
 import { ProjectTeam } from './ProjectTeam';
@@ -18,12 +19,15 @@ const tabs = [
   { id: 'team', label: 'Tim proyek' },
   { id: 'meeting', label: projectRecordTypes.meeting.title },
   { id: 'document', label: projectRecordTypes.document.title },
-  { id: 'governance', label: projectRecordTypes.governance.title },
 ] as const;
 type Tab = typeof tabs[number]['id'];
 
 type Props = {
   project: Activity;
+  actor: TaskActor;
+  approvalReady: boolean;
+  onApproveAction: (meetingId: string, actionId: string) => Promise<string>;
+  onTabChange?: () => void;
   tasks: ProjectTask[];
   data: ProjectWorkspaceData;
   onUpdate: (update: (previous: ProjectWorkspaceData) => ProjectWorkspaceData) => void;
@@ -38,10 +42,15 @@ type Props = {
   onDock: DockTransition;
 };
 
-export function ProjectWorkspace({ project, tasks, data, onUpdate, onBack, onAtlas, onProjection, onEditProject, onAddTask, onEditTask, selectedTaskId, initialTab = 'summary', onDock }: Props) {
-  const [tab, setTab] = useState<Tab>(initialTab);
+export function ProjectWorkspace({ project, tasks, data, onUpdate, onBack, onAtlas, onProjection, onEditProject, onAddTask, onEditTask, selectedTaskId, initialTab, onDock, actor, approvalReady, onApproveAction, onTabChange }: Props) {
+  const [tab, setTab] = useState<Tab>(() => {
+    if (initialTab === 'meeting') return 'meeting';
+    const saved = readNavigation<{ tab?: Tab }>(`ea-project:${project.id}`, actor.id);
+    return tabs.some(item => item.id === saved?.tab) ? saved!.tab! : 'summary';
+  });
   const title = useRef<HTMLHeadingElement>(null);
-  const changeTab = (next: Tab) => { if (next === tab) return; onDock(() => setTab(next), tabs.findIndex(item => item.id === next) < tabs.findIndex(item => item.id === tab) ? 'back' : 'forward', 'project-tab'); };
+  useEffect(() => { writeNavigation(`ea-project:${project.id}`, actor.id, { tab }); }, [actor.id, project.id, tab]);
+  const changeTab = (next: Tab) => { if (next === tab) return; onDock(() => { setTab(next); onTabChange?.(); }, tabs.findIndex(item => item.id === next) < tabs.findIndex(item => item.id === tab) ? 'back' : 'forward', 'project-tab'); };
 
   useEffect(() => {
     title.current?.closest('.ea-main')?.scrollTo(0, 0);
@@ -67,6 +76,8 @@ export function ProjectWorkspace({ project, tasks, data, onUpdate, onBack, onAtl
       tab === 'tasks' ? <ProjectTaskTimeline tasks={tasks} year={project.year} onAdd={onAddTask} onEdit={onEditTask} selectedTaskId={selectedTaskId} /> :
       tab === 'team' ? <ProjectTeam members={data.team ?? []} onChange={team => onUpdate(previous => ({ ...previous, team }))} /> :
         <ProjectRecords key={tab} kind={tab} records={data.records} owner={project.pic} projectName={project.name}
+          projectId={project.id}
+          actor={actor} approvalReady={approvalReady} onApproveAction={onApproveAction}
           onSave={record => onUpdate(previous => ({
             ...previous, records: previous.records.some(item => item.id === record.id)
               ? previous.records.map(item => item.id === record.id ? record : item)
@@ -87,7 +98,7 @@ function ProjectSummary({ project, tasks, data, onUpdate, onNavigate }: {
   const progress = tasks.length ? Math.round(tasks.reduce((total, task) => total + task.progress, 0) / tasks.length) : 0;
   const meetings = data.records.filter(record => record.kind === 'meeting' && record.status === 'Terjadwal')
     .sort((a, b) => a.date.localeCompare(b.date));
-  const deadlines = tasks.filter(task => task.status !== 'done')
+  const deadlines = tasks.filter(task => task.status !== 'done' && !!task.endDate)
     .sort((a, b) => a.endDate.localeCompare(b.endDate));
   const latest = data.records.filter(record => record.kind === 'meeting' && record.status === 'Selesai')
     .sort((a, b) => b.date.localeCompare(a.date))[0];
@@ -131,7 +142,6 @@ function ProjectSummary({ project, tasks, data, onUpdate, onNavigate }: {
         </section>
         <section className="ea-project-section ea-project-counts">
           <button type="button" onClick={() => onNavigate('document')}><strong>{data.records.filter(record => record.kind === 'document').length}</strong> Dokumen</button>
-          <button type="button" onClick={() => onNavigate('governance')}><strong>{data.records.filter(record => record.kind === 'governance' && record.category !== 'Keputusan' && record.status !== 'Ditutup').length}</strong> Risiko / kendala terbuka</button>
         </section>
       </aside>
     </div>
@@ -169,7 +179,7 @@ function ProjectTaskTimeline({ tasks, year, onAdd, onEdit, selectedTaskId }: {
           <div className="ea-project-dependency-lines" aria-hidden="true">{ordered.flatMap((task, index) =>
             (task.predecessorIds ?? []).flatMap(id => {
               const predecessor = positions.get(id);
-              if (!predecessor) return [];
+              if (!predecessor || !predecessor.task.endDate || !task.startDate) return [];
               const from = timelinePosition(predecessor.task.endDate, true);
               const to = timelinePosition(task.startDate);
               return [<i key={`${task.id}-${id}`} style={{

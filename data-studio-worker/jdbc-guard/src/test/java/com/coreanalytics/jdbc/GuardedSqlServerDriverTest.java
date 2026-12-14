@@ -43,6 +43,32 @@ public final class GuardedSqlServerDriverTest {
         check(!SQLServerDriver.events.contains("connection-close"), "successful connection stays open for Spark");
         connection.close();
 
+        SQLServerDriver.reset();
+        Properties direct = properties("coreanalytics_reader");
+        direct.setProperty("user", "coreanalytics_reader");
+        direct.setProperty("coreanalyticsIdentityMode", "connection");
+        connection = driver.connect("jdbc:sqlserver://example:1433", direct);
+        check(connection != null, "read-only connection expected");
+        check(SQLServerDriver.events.contains("identity-check"), "direct mode must check identity");
+        check(SQLServerDriver.events.stream().noneMatch(event -> event.startsWith("execute:EXECUTE AS")), "direct mode must not impersonate");
+        check(!SQLServerDriver.received.containsKey("coreanalyticsIdentityMode"), "private mode is not forwarded");
+        connection.prepareStatement("SELECT 1").close();
+        check(SQLServerDriver.events.indexOf("identity-check") < SQLServerDriver.events.indexOf("schema-prepare"), "identity check must precede schema discovery");
+        connection.close();
+
+        SQLServerDriver.reset(); SQLServerDriver.unsafe = true; mustFail(driver, direct);
+        check(SQLServerDriver.events.contains("connection-close"), "unsafe direct principal must close connection");
+        SQLServerDriver.reset();
+        Properties mismatch = properties("different_reader");
+        mismatch.setProperty("coreanalyticsIdentityMode", "connection");
+        mustFail(driver, mismatch);
+        check(SQLServerDriver.events.contains("connection-close"), "unexpected connected identity must close connection");
+        SQLServerDriver.reset();
+        Properties invalidMode = properties("coreanalytics_reader");
+        invalidMode.setProperty("coreanalyticsIdentityMode", "unexpected");
+        mustFail(driver, invalidMode);
+        check(!SQLServerDriver.events.contains("connect"), "invalid mode must not connect");
+
         for (String login : new String[]{"sa", "dbo", "", "bad'; REVERT--"}) {
             SQLServerDriver.reset(); mustFail(driver, properties(login));
             check(!SQLServerDriver.events.contains("connect"), "invalid login must not connect");

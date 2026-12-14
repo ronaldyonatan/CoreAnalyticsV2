@@ -27,9 +27,12 @@
 .sql-workbench-table thead th { position:sticky; top:0; z-index:1; background:var(--studio-surface, #071b29); }
 .sql-workbench-table tbody th { font-weight:400; color:var(--studio-muted, #94aabb); }
 .sql-workbench-null { color:var(--studio-muted, #94aabb); font-style:italic; }
+.dataset-saved-query { margin:12px 0; padding:16px; max-height:440px; overflow:auto; border:1px solid var(--studio-border, #28465a); border-radius:8px; background:#071b29; color:#e4f3fa; white-space:pre; font:13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .sql-workbench-overlay { position:fixed; inset:0; z-index:100000; display:flex; align-items:center; justify-content:center; padding:clamp(10px,2vw,28px); background:rgba(0,5,12,.78); }
-.sql-workbench.is-expanded { width:min(1440px,100%); height:min(900px,100%); padding:18px; overflow:auto; border:1px solid var(--studio-border, #28465a); border-radius:14px; background:var(--studio-surface, #071b29); box-shadow:0 20px 70px #0009; }
+.sql-workbench.is-expanded { position:relative; isolation:isolate; width:min(1440px,100%); height:min(900px,100%); padding:18px; overflow:auto; border:1px solid var(--studio-border, #28465a); border-radius:14px; background:radial-gradient(ellipse at 92% 92%, color-mix(in srgb, var(--studio-accent, #00c8ed) 13%, transparent), transparent 48%), var(--studio-surface, #071b29); box-shadow:0 20px 70px #0009; }
+.sql-workbench.is-expanded > :not(.sql-workbench-cosmic) { position:relative; z-index:1; }
+.sql-workbench-cosmic { position:absolute; z-index:0; right:-3%; bottom:-8%; width:min(60%, 700px); height:auto; color:var(--studio-accent, #00c8ed); opacity:.24; pointer-events:none; }
 .sql-workbench.is-expanded .sql-workbench-code { min-height:160px; height:45%; flex-shrink:0; }
 .sql-workbench.is-expanded .sql-workbench-results { flex:1; min-height:120px; }
 .sql-workbench.is-expanded .sql-workbench-table { flex:1; max-height:none; }
-@media (max-width:600px) { .sql-workbench.is-expanded { padding:12px; } .sql-workbench-toolbar small { display:none; } .sql-workbench-run small { width:100%; } }
+@media (max-width:600px) { .sql-workbench.is-expanded { padding:12px; } .sql-workbench-cosmic { width:90%; opacity:.17; } .sql-workbench-toolbar small { display:none; } .sql-workbench-run small { width:100%; } }

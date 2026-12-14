@@ -114,10 +114,17 @@ def read_sources(spark,definitions,root,staging=None):
         elif kind in ('sqlserver','sqlserver_query'):
             query_source = kind == 'sqlserver_query'
             if query_source:
-                fields(item,'id kind address hostname port database username password encrypt trust_server_certificate timeout connection_id execution_login query')
+                identity_field = ' identity_mode' if 'identity_mode' in item else ''
+                fields(item,'id kind address hostname port database username password encrypt trust_server_certificate timeout connection_id execution_login query'+identity_field)
                 if os.getenv('STUDIO_DATASET_QUERY_SQLSERVER_ENABLED','').strip().lower() != 'true':
                     raise BatchError('QUERY_SOURCE_DISABLED')
-                if not QUERY_SECURITY_REVIEW_COMPLETE:
+                # Separate, explicitly local path: the native binder admits
+                # only verified base tables in the selected database, and the
+                # JDBC guard checks the connected read-only identity before
+                # Spark obtains either schema or data connections.
+                native_trial = (os.getenv('C1_NATIVE_SQLSERVER_QUERY_TRIAL') == 'YES_LOCAL_ONLY'
+                                and item.get('identity_mode') == 'connection')
+                if not QUERY_SECURITY_REVIEW_COMPLETE and not native_trial:
                     raise BatchError('QUERY_SOURCE_SECURITY_REVIEW_REQUIRED')
                 try:
                     requested = str(uuid.UUID(str(item['connection_id'])))
@@ -126,6 +133,8 @@ def read_sources(spark,definitions,root,staging=None):
                     raise BatchError('QUERY_SOURCE_CONFIGURATION_INVALID') from None
                 login = os.getenv('STUDIO_DATASET_QUERY_EXECUTION_LOGIN','')
                 if requested != allowed or not login or item['execution_login'] != login:
+                    raise BatchError('QUERY_SOURCE_CONFIGURATION_INVALID')
+                if 'identity_mode' in item and (item['identity_mode'] != 'connection' or not isinstance(item['username'], str) or item['username'].casefold() != login.casefold()):
                     raise BatchError('QUERY_SOURCE_CONFIGURATION_INVALID')
                 query = text(item['query'],32000,True).strip()
                 # Spark wraps dbtable in a derived table. CTE support requires
@@ -176,6 +185,8 @@ def read_sources(spark,definitions,root,staging=None):
             reader=spark.read.format('jdbc').option('url',url).option('user',item['username']).option('password',item['password']).option('fetchsize','10000').option('queryTimeout','300')
             if query_source:
                 reader=reader.option('driver','com.coreanalytics.jdbc.GuardedSqlServerDriver').option('coreanalyticsExecutionLogin',login).option('dbtable','('+query+'\n) AS [ca_source]')
+                if item.get('identity_mode') == 'connection':
+                    reader = reader.option('coreanalyticsIdentityMode', 'connection')
             else:
                 table = quote(item['schema'])+'.'+quote(item['table'])
                 if bounded:

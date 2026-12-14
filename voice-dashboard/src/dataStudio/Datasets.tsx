@@ -15,6 +15,7 @@ import { loadDatasetCatalog, loadArchivedNativeDatasets, datasetSource, datasetK
 import type { DatasetKind } from './datasetCatalog';
 import type { CatalogDataset as Dataset } from './datasetCatalog';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { readNavigation, writeNavigation } from '../navigationSession';
 import SearchPicker from './SearchPicker';
 import Scheduler from './Scheduler';
 import type { ScheduleTarget } from './Scheduler';
@@ -27,6 +28,7 @@ import './datasets-ownership-compact.css';
 import './datasets-inspector-mark.css';
 import './datasets-query-editor.css';
 import SqlQueryWorkbench from './SqlQueryWorkbench';
+import type { SqlRelation } from './sqlCompletionScope';
 import DatasetDetails from './DatasetDetails';
 
 type Connection = { connection_id: string; connection_name: string; database_name: string; is_active: boolean; connector_type?: string; connection_type?: string; provider?: "native"; effective_role?: string };
@@ -40,6 +42,10 @@ function nativeStoredRefreshActive(item: Dataset) {
 const DEV_QUERY_PROBE_CONNECTION = '4a8e1bd8-41fb-47ff-b1e9-310ca46a83b3';
 function csrf() { const item = document.cookie.split('; ').find(value => value.startsWith('core_csrf=')); return item ? decodeURIComponent(item.slice(10)) : ''; }
 function datasetErrorMessage(error: string) {
+  if (error === 'QUERY_EXECUTION_IDENTITY_UNSAFE') return 'Akun SQL pada connection memiliki hak akses terlalu luas. Gunakan akun khusus dengan akses baca-saja.';
+  if (error === 'QUERY_LOCAL_CROSS_DATABASE_UNSUPPORTED') return 'Untuk percobaan ini, gunakan tabel di database connection yang dipilih; database lain dan linked server belum didukung.';
+  if (error === 'QUERY_LOCAL_BASE_TABLE_REQUIRED') return 'Pastikan semua sumber adalah tabel yang dapat dibaca di database connection ini. View dan synonym belum didukung untuk penyimpanan.';
+  if (error.startsWith('QUERY_LOCAL_')) return 'Sintaks ini belum didukung untuk penyimpanan lokal. Gunakan SELECT dan JOIN langsung antar tabel di database connection.';
   const typesenseError = typesenseDatasetError(error);
   if (typesenseError) return typesenseError;
   return error === 'QUERY_SQL_OBJECT_NOT_FOUND' ? 'Tabel atau view tidak ditemukan. Periksa nama, schema, database, dan izin akses.' : error === 'QUERY_SQL_COLUMN_NOT_FOUND' ? 'Nama kolom tidak ditemukan. Periksa nama kolom dan alias dalam query.' : error === 'QUERY_SQL_SYNTAX_ERROR' ? 'Sintaks SQL belum valid. Periksa query dan ingat bahwa pemisah GO belum didukung.' : error === 'QUERY_SQL_PERMISSION_DENIED' ? 'Izin untuk salah satu objek atau operasi dalam query ditolak.' : error === 'QUERY_SCRIPT_PREVIEW_FAILED' ? 'Preview query gagal. Periksa query dan koneksi sumber; perubahan yang dilakukan skrip mungkin sudah diterapkan.' : `Permintaan tidak dapat diselesaikan: ${error}.`;
@@ -134,13 +140,15 @@ function DatasetKindBadge({ dataset }: { dataset: Dataset }) {
   return <span className="datasets-mode-label" title={info.tooltip} style={{ color: kindAppearance[kind].color, fontWeight: 700, whiteSpace: 'nowrap', letterSpacing: '.07em' }}>{info.label}</span>;
 }
 
-export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange }: { onExplore: (datasetId: string, parquet?:boolean) => void; onSchedulerDetails?:(target:ScheduleTarget)=>void; onDirtyChange?:(dirty:boolean)=>void }) {
+export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange, userId }: { onExplore: (datasetId: string, parquet?:boolean) => void; onSchedulerDetails?:(target:ScheduleTarget)=>void; onDirtyChange?:(dirty:boolean)=>void; userId?: string }) {
+  const [restored] = useState(() => readNavigation<{ datasetId?: string; detailTab?: 'overview' | 'pdp' | null; creating?: boolean }>('studio-datasets', userId));
+  const restorePending = useRef(!!restored?.datasetId);
   const [connections, setConnections] = useState<Connection[]>([]);
   const [datasets, setDatasets] = useState<Dataset[]>([]);
   const ingestLive=useStudioRuns('ingest');
   const pipelineLive=useStudioRuns('pipeline');
   const ingestJobs=ingestLive.jobs.filter(job=>job.dataset_id) as IngestJob[];
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(!!restored?.creating);
   const [query, setQuery] = useState('');
   const [typeFilter,setTypeFilter]=useState('');
   const [connectionFilter,setConnectionFilter]=useState('');
@@ -153,7 +161,7 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
 
   const [selectedDataset, setSelectedDataset] = useState<Dataset | null>(null);
   const [showArchived, setShowArchived] = useState(false);
-  const [detailTab, setDetailTab] = useState<'overview' | 'pdp' | null>(null);
+  const [detailTab, setDetailTab] = useState<'overview' | 'pdp' | null>(restored?.detailTab === 'overview' || restored?.detailTab === 'pdp' ? restored.detailTab : null);
   const [connection, setConnection] = useState('');
   const [queryProbeAvailable, setQueryProbeAvailable] = useState(false);
   const [queryProbeStatus, setQueryProbeStatus] = useState('');
@@ -177,6 +185,10 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
   const [mode, setMode] = useState<Mode>('DIRECT');
   const typesenseSource = (connections.find(item => item.connection_id === connection)?.connector_type || connections.find(item => item.connection_id === connection)?.connection_type || '').toLowerCase() === 'typesense';
   const nativeSource = connections.find(item => item.connection_id === connection)?.provider === 'native';
+  const nativeSqlPreview = nativeSource && import.meta.env.VITE_STUDIO_NATIVE_SQL_QUERY_PREVIEW === 'YES_LOCAL_ONLY'
+    && (connections.find(item => item.connection_id === connection)?.connector_type || connections.find(item => item.connection_id === connection)?.connection_type || '').toLowerCase() === 'sqlserver';
+  const nativeSqlSaveAllowed = nativeSqlPreview && import.meta.env.VITE_STUDIO_NATIVE_SQL_QUERY_SAVE === 'YES_LOCAL_ONLY'
+    && connection.toLowerCase() === String(import.meta.env.VITE_STUDIO_NATIVE_SQL_QUERY_CONNECTION_ID || '').toLowerCase();
   const nativeStoredAllowed = nativeSource && nativeStoredTrial && !typesenseSource;
   useEffect(() => { if (typesenseSource || nativeSource) { setMode('DIRECT'); setSourceKind('table'); } }, [typesenseSource, nativeSource]);
   const [loading, setLoading] = useState(true);
@@ -195,14 +207,33 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
   const [connectionError, setConnectionError] = useState('');
   const [notice, setNotice] = useState('');
   const [scheduleTarget,setScheduleTarget]=useState<ScheduleTarget|null>(null);
-  const searchSqlColumns = useCallback(async (prefix: string, signal: AbortSignal) => {
-    if (!connection || !sqlScriptDevAvailable || !prefix) return [];
+  useEffect(() => {
+    if (!restorePending.current || !catalogLoaded) return;
+    const item = datasets.find(row => row.dataset_id === restored?.datasetId);
+    restorePending.current = false;
+    if (item) setSelectedDataset(item); else setDetailTab(null);
+  }, [catalogLoaded, datasets, restored]);
+  useEffect(() => {
+    if (restorePending.current) return;
+    writeNavigation('studio-datasets', userId, { datasetId:selectedDataset?.dataset_id, detailTab, creating });
+  }, [userId, selectedDataset, detailTab, creating]);
+  useEffect(() => {
+    if (!creating || !(name || description || sourceSql || connection || sourceIndex)) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [creating, name, description, sourceSql, connection, sourceIndex]);
+  const searchSqlColumns = useCallback(async (prefix: string, signal: AbortSignal, relation?: SqlRelation) => {
+    if (!connection || (!sqlScriptDevAvailable && !nativeSqlPreview) || (!prefix && !nativeSqlPreview)) return [];
     const params = new URLSearchParams({q:prefix});
-    const data = await api(`${BASE}/query-script-dev/column-search/${encodeURIComponent(connection)}?${params}`, signal);
+    if (relation && nativeSqlPreview) { params.set('table', relation.table); if (relation.schema) params.set('schema', relation.schema); }
+    const url = nativeSqlPreview ? `${nativeConnectionsBase}/${encodeURIComponent(connection)}/sql-query-column-search?${params}` : `${BASE}/query-script-dev/column-search/${encodeURIComponent(connection)}?${params}`;
+    const data = await api(url, signal);
     if (!Array.isArray(data?.items)) return [];
     return data.items.filter((item: {schema?:unknown;table?:unknown;name?:unknown}) =>
-      typeof item.schema === 'string' && typeof item.table === 'string' && typeof item.name === 'string') as {schema:string;table:string;name:string}[];
-  }, [connection, sqlScriptDevAvailable]);
+      typeof item.schema === 'string' && typeof item.table === 'string' && typeof item.name === 'string'
+      && (!relation || (item.table.toLocaleLowerCase() === relation.table.toLocaleLowerCase() && (!relation.schema || item.schema.toLocaleLowerCase() === relation.schema.toLocaleLowerCase())))) as {schema:string;table:string;name:string}[];
+  }, [connection, sqlScriptDevAvailable, nativeSqlPreview]);
   useEffect(() => {
     setQueryFeatureAvailable(false); setSourceKind('table'); setSqlPreview(null); setSqlKnownColumns([]); setSqlSourceColumns({}); sqlPreviewRevision.current++;
     if (!creating || !connection || nativeSource) return;
@@ -214,7 +245,7 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
   }, [creating, connection, nativeSource]);
 
   useEffect(() => {
-    if (!creating || sourceKind !== 'query' || !sqlScriptDevAvailable || !connection || !sourceSql.trim()) return;
+    if (!creating || sourceKind !== 'query' || (!sqlScriptDevAvailable && !nativeSqlPreview) || !connection || !sourceSql.trim()) return;
     const text = sourceSql.toLocaleLowerCase();
     const targets = sources.filter(source => text.includes(source.name.toLocaleLowerCase())
       && !Object.prototype.hasOwnProperty.call(sqlSourceColumns, `${source.schema.toLocaleLowerCase()}.${source.name.toLocaleLowerCase()}`)).slice(0, 4);
@@ -223,7 +254,8 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
     const timer = window.setTimeout(() => {
       Promise.allSettled(targets.map(async source => {
         const params = new URLSearchParams({schema:source.schema, name:source.name, type:source.type});
-        const data = await api(`${BASE}/query-script-dev/columns/${encodeURIComponent(connection)}?${params}`, controller.signal);
+        const url = nativeSqlPreview ? `${nativeConnectionsBase}/${encodeURIComponent(connection)}/sql-query-columns?${params}` : `${BASE}/query-script-dev/columns/${encodeURIComponent(connection)}?${params}`;
+        const data = await api(url, controller.signal);
         const columns = Array.isArray(data?.columns) ? data.columns.map((column: {name?:unknown}) => column.name).filter((name: unknown): name is string => typeof name === 'string') : [];
         return {key:`${source.schema.toLocaleLowerCase()}.${source.name.toLocaleLowerCase()}`, columns};
       })).then(results => {
@@ -233,7 +265,7 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
       });
     }, 650);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [creating, sourceKind, sqlScriptDevAvailable, connection, sourceSql, sources, sqlSourceColumns]);
+  }, [creating, sourceKind, sqlScriptDevAvailable, nativeSqlPreview, connection, sourceSql, sources, sqlSourceColumns]);
 
   useEffect(() => {
     setSqlScriptDevAvailable(false); setSqlScriptSaveAvailable(false); setSqlScriptDevStatus('');
@@ -254,7 +286,9 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
     const revision = ++sqlPreviewRevision.current;
     try {
       const endpoint = queryFeatureAvailable ? 'query-feature' : 'query-script-dev';
-      const result = await api(`${BASE}/${endpoint}/preview`, undefined, {connection_id:connection, query:sourceSql});
+      const result = nativeSqlPreview
+        ? await api(`${nativeConnectionsBase}/${encodeURIComponent(connection)}/sql-query-preview`, undefined, {query:sourceSql})
+        : await api(`${BASE}/${endpoint}/preview`, undefined, {connection_id:connection, query:sourceSql});
       if (revision === sqlPreviewRevision.current) { setSqlPreview(result); setSqlKnownColumns(Array.isArray(result?.columns) ? result.columns : []); }
     } catch (err) { if (revision === sqlPreviewRevision.current) setError(err instanceof Error ? err.message : 'QUERY_PREVIEW_UNAVAILABLE'); }
     finally { setSqlPreviewBusy(false); }
@@ -377,10 +411,19 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
   async function save(event: React.FormEvent) {
     event.preventDefault();
     const source = sourceIndex === '' ? undefined : sources[Number(sourceIndex)];
-    if (!name.trim() || (sourceKind === 'table' && !source) || (sourceKind === 'query' && (!(queryFeatureAvailable || sqlScriptSaveAvailable) || !sourceSql.trim()))) return;
+    if (!name.trim() || (sourceKind === 'table' && !source) || (sourceKind === 'query' && (!(queryFeatureAvailable || sqlScriptSaveAvailable || nativeSqlSaveAllowed) || !sourceSql.trim()))) return;
     setBusy(true); setError(''); setNotice('');
     try {
       if (nativeSource) {
+        if (sourceKind === 'query' && nativeSqlSaveAllowed) {
+          const created = await api(`${nativeConnectionsBase}/${encodeURIComponent(connection)}/sql-query-datasets`, undefined,
+            {dataset_name:name.trim(), description:description.trim(), query:sourceSql});
+          let message = 'Dataset tersimpan. Ingest masuk antrean.';
+          try { await api(`${nativeStoredUrl(created.dataset_id)}/refresh`, undefined, {request_id:pipelineRequestId()}); }
+          catch { message = 'Dataset tersimpan, tetapi antrean belum dapat dikonfirmasi. Jalankan Refresh data dari katalog.'; }
+          await reload(); setName(''); setDescription(''); setSourceSql(''); setSourceIndex(''); setCreating(false); setNotice(message);
+          return;
+        }
         if (!source || sourceKind !== 'table' || (mode === 'STORED' && !nativeStoredAllowed)) throw new Error('DATASET_STORAGE_NOT_AVAILABLE');
         const kind = mode === 'STORED' ? 'stored-datasets' : 'direct-datasets';
         const created = await api(`${nativeConnectionsBase}/${encodeURIComponent(connection)}/${kind}`, undefined, {
@@ -505,7 +548,7 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
     await reload();
   }
   if (detailTab && currentDataset) return <DatasetDetails
-    key={currentDataset.dataset_id} dataset={currentDataset} initialTab={detailTab} onDirtyChange={onDirtyChange}
+    key={currentDataset.dataset_id} dataset={currentDataset} initialTab={detailTab} userId={userId} onDirtyChange={onDirtyChange}
     onBack={() => { setDetailTab(null); onDirtyChange?.(false); }}
     onRefreshStored={isNativeStoredDataset(currentDataset) ? () => refreshNativeStored(currentDataset) : undefined}
     refreshBusy={busy}
@@ -566,12 +609,13 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
             <SearchPicker label="Connection" placeholder={loading ? 'Memuat koneksi…' : 'Cari koneksi aktif'} value={connection} options={connections.map(item => ({ value: item.connection_id, label: `${item.connection_name} · ${item.database_name}` }))} onSelect={value => { setConnection(value); setSourceLoading(Boolean(value)); setSources([]); setSourceIndex(''); setSourceSearch(''); setSourceHasMore(false); setSourceError(''); setError(''); }} disabled={loading} />
             {sourceKind === 'table' && <SearchPicker key={connection} label={typesenseSource ? 'Collection' : 'Tabel atau view'} placeholder={!connection ? 'Pilih koneksi terlebih dahulu' : typesenseSource ? 'Cari collection Typesense' : 'Cari schema, tabel, atau view'} value={sourceIndex} options={sources.map((item, index) => ({ value: String(index), label: typesenseSource ? item.name : `${item.schema}.${item.name}`, detail: typesenseSource ? 'Collection' : item.type === 'VIEW' ? 'View' : 'Table' }))} onSelect={setSourceIndex} onSearch={value => { if (value !== sourceSearch) { setSourceSearch(value); setSources([]); setSourceHasMore(false); setSourceError(''); setSourceLoading(true); } }} disabled={!connection || !!sourceError} loading={sourceLoading} hasMore={sourceHasMore} onMore={() => void loadMoreSources()} />}
           </div>
-          {!nativeSource && (queryFeatureAvailable || sqlScriptDevAvailable) && <div className="datasets-query-editor">
+          {(nativeSqlPreview || (!nativeSource && (queryFeatureAvailable || sqlScriptDevAvailable))) && <div className="datasets-query-editor">
             <div className="datasets-query-choice" role="group" aria-label="Jenis sumber">
               <button type="button" aria-pressed={sourceKind === 'table'} onClick={() => setSourceKind('table')}>Tabel / View</button>
               <button type="button" aria-pressed={sourceKind === 'query'} onClick={() => {setSourceKind('query');setMode('STORED');}}>SQL Query</button>
             </div>
-            {sourceKind === 'query' && <SqlQueryWorkbench value={sourceSql} onChange={value => {sqlPreviewRevision.current++; setSourceSql(value); setSqlPreview(null); setError('');}} onRun={() => void previewSql()} busy={sqlPreviewBusy} preview={sqlPreview} knownColumns={sqlKnownColumns} sourceColumns={sqlSourceColumns} sources={sources} searchColumns={searchSqlColumns} connectionType={connections.find(item => item.connection_id.toLowerCase() === connection.toLowerCase())?.connector_type || connections.find(item => item.connection_id.toLowerCase() === connection.toLowerCase())?.connection_type || (connection.toLowerCase() === DEV_QUERY_PROBE_CONNECTION ? 'sqlserver' : '')} error={error ? datasetErrorMessage(error) : ''} usesConnectionCredentials={!queryFeatureAvailable && sqlScriptDevAvailable} saveAvailable={sqlScriptSaveAvailable}/>}
+            {sourceKind === 'query' && <SqlQueryWorkbench value={sourceSql} onChange={value => {sqlPreviewRevision.current++; setSourceSql(value); setSqlPreview(null); setError('');}} onRun={() => void previewSql()} busy={sqlPreviewBusy} preview={sqlPreview} knownColumns={sqlKnownColumns} sourceColumns={sqlSourceColumns} sources={sources} searchColumns={searchSqlColumns} connectionType={connections.find(item => item.connection_id.toLowerCase() === connection.toLowerCase())?.connector_type || connections.find(item => item.connection_id.toLowerCase() === connection.toLowerCase())?.connection_type || (connection.toLowerCase() === DEV_QUERY_PROBE_CONNECTION ? 'sqlserver' : '')} error={error ? datasetErrorMessage(error) : ''} usesConnectionCredentials={Boolean(nativeSqlPreview || (!queryFeatureAvailable && sqlScriptDevAvailable))} saveAvailable={Boolean(sqlScriptSaveAvailable || nativeSqlSaveAllowed)} nativeReadonlyTrial={Boolean(nativeSqlPreview)}/>}
+            {sourceKind === 'query' && nativeSqlPreview && <p role="status">{nativeSqlSaveAllowed ? 'Percobaan lokal: SELECT dan JOIN pada tabel dalam database connection ini.' : 'Percobaan lokal: preview tersedia; penyimpanan dataset SQL belum tersedia untuk connection ini.'}</p>}
           </div>}
           {typesenseSource && <p className="datasets-message" role="status">Baca collection melalui Direct access. Maksimal 10.000 dokumen atau respons 4 MiB per pembacaan; field scalar ditampilkan hingga 30 kolom.</p>}
           {!nativeSource && !typesenseSource && sqlScriptDevStatus === 'unavailable' && !queryFeatureAvailable && <p className="datasets-message" role="status">Editor SQL Query DEV belum aktif untuk koneksi ini atau akses edit tidak tersedia.</p>}
@@ -616,10 +660,10 @@ export default function Datasets({ onExplore, onSchedulerDetails, onDirtyChange 
           <div><dt>Access Mode</dt><dd className="datasets-create-mode-value">{mode === 'DIRECT' ? 'DIRECT' : 'STORED'}</dd></div>
         </dl>
         <p className="datasets-create-mode-note">{mode === 'DIRECT' ? 'Data tetap berada di sumber dan dibaca melalui Data Explorer.' : 'Dataset akan diingest ke Parquet melalui worker. Status awal dapat dipantau dari katalog.'}</p>
-        <div className="datasets-create-save-dock"><button type="submit" disabled={busy || !connection || (sourceKind === 'table' ? sourceIndex === '' : !(queryFeatureAvailable || sqlScriptSaveAvailable) || !sourceSql.trim()) || !name.trim()}>{busy ? 'Menyimpan…' : sourceKind === 'query' ? 'Simpan & antrekan dataset' : 'Save dataset'}<span aria-hidden="true">↗</span></button><small>{sourceKind === 'query' && !(queryFeatureAvailable || sqlScriptSaveAvailable) ? 'Preview DEV tersedia; metadata atau gateway query belum siap.' : sourceKind === 'query' ? 'Simpan definisi dan antrekan ingest; worker menjalankan skrip.' : 'Konfigurasi dapat diperiksa kembali dari Dataset Details.'}</small></div>
+        <div className="datasets-create-save-dock"><button type="submit" disabled={busy || !connection || (sourceKind === 'table' ? sourceIndex === '' : !(queryFeatureAvailable || sqlScriptSaveAvailable || nativeSqlSaveAllowed) || !sourceSql.trim()) || !name.trim()}>{busy ? 'Menyimpan…' : sourceKind === 'query' ? 'Simpan & antrekan dataset' : 'Save dataset'}<span aria-hidden="true">↗</span></button><small>{sourceKind === 'query' && !(queryFeatureAvailable || sqlScriptSaveAvailable || nativeSqlSaveAllowed) ? 'Preview tersedia; penyimpanan query belum aktif untuk connection ini.' : sourceKind === 'query' ? 'Simpan definisi dan antrekan ingest; worker memproses query.' : 'Konfigurasi dapat diperiksa kembali dari Dataset Details.'}</small></div>
       </aside>
     </form>}
-    {scheduleTarget && <div className="datasets-schedule-overlay" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setScheduleTarget(null);}} onKeyDown={event=>{event.stopPropagation();if(event.key==='Escape'){event.preventDefault();setScheduleTarget(null);}}}>
+    {scheduleTarget && <div className="datasets-schedule-overlay" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setScheduleTarget(null);}} onKeyDown={event=>{event.stopPropagation();}}>
       <div className="datasets-schedule-dialog" role="dialog" aria-modal="true" aria-label={`Pengaturan jadwal ${scheduleTarget.name}`}>
         <Scheduler key={`${scheduleTarget.type}:${scheduleTarget.id}`} target={scheduleTarget} onClose={()=>setScheduleTarget(null)} onSaved={()=>{setNotice(`Jadwal ${scheduleTarget?.name||'target'} tersimpan.`);setScheduleRevision(v=>v+1);}}/>
       </div>

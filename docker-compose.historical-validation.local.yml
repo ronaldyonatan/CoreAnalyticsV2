@@ -1,0 +1,55 @@
+# Explicit local-development overlay. This is intentionally not part of the
+# production Compose configuration and does not enable dataset policies.
+services:
+  voice-auth:
+    environment:
+      STUDIO_HISTORICAL_VALIDATION_LOCAL: YES_LOCAL_ONLY
+  historical-validation-worker:
+    image: ${CORE_PARQUET_READER_IMAGE:-coreanalytics-parquet-reader:native}
+    platform: ${CORE_PLATFORM:-linux/amd64}
+    entrypoint: ["python3", "historical_validation_main.py"]
+    user: "${CORE_STUDIO_UID:-185}:${CORE_STUDIO_GID:-185}"
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1200m
+    cpus: 1
+    pids_limit: 64
+    env_file: ${CORE_STUDIO_WORKER_ENV_FILE:?Set the local restricted worker env file}
+    environment:
+      STUDIO_HISTORICAL_VALIDATION_LOCAL: YES_LOCAL_ONLY
+      C1_PIPELINE_WORKER_HOST: postgres-db
+      C1_PIPELINE_WORKER_PORT: 5432
+      STUDIO_PARQUET_STORAGE: local
+      STUDIO_BATCH_STORAGE_ROOT: /var/lib/coreanalytics/parquet
+      STUDIO_HISTORICAL_AUDIT_ROOT: /var/lib/coreanalytics/audit
+    volumes:
+      - type: bind
+        source: ${STUDIO_PARQUET_HOST_PATH:?Set the existing local Parquet directory}
+        target: /var/lib/coreanalytics/parquet
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STUDIO_HISTORICAL_AUDIT_HOST_PATH:?Set a private local audit directory owned by the worker}
+        target: /var/lib/coreanalytics/audit
+        bind:
+          create_host_path: false
+      # DuckDB may spill several GB; use disk instead of a memory-backed tmpfs.
+      - type: bind
+        source: ${STUDIO_HISTORICAL_SCRATCH_HOST_PATH:?Set a private local scratch directory owned by the worker}
+        target: /tmp
+        bind:
+          create_host_path: false
+  parquet-reader:
+    environment:
+      STUDIO_HISTORICAL_VALIDATION_LOCAL: YES_LOCAL_ONLY
+      STUDIO_HISTORICAL_AUDIT_ROOT: /var/lib/coreanalytics/audit
+    volumes:
+      - type: bind
+        source: ${STUDIO_HISTORICAL_AUDIT_HOST_PATH:?Set a private local audit directory owned by the worker}
+        target: /var/lib/coreanalytics/audit
+        read_only: true
+        bind:
+          create_host_path: false

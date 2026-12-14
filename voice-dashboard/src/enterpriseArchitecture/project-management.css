@@ -299,17 +299,38 @@
 .ea-task-side-content h4 { margin-top: .8rem; }
 .ea-task-side-hint, .ea-task-side-empty, .ea-task-side-content small { color: var(--ea-muted); }
 .ea-task-side-empty { padding: 1rem 0; }
-.ea-task-side-list { display: grid; gap: .7rem; }
-.ea-task-comment { padding: .7rem; background: color-mix(in srgb, var(--ea-accent) 7%, transparent); border-radius: .5rem; }
 .ea-task-comment time, .ea-task-activity-list time { display: block; color: var(--ea-muted); font-size: .68rem; margin: .2rem 0 .4rem; }
 .ea-task-comment p { white-space: pre-wrap; overflow-wrap: anywhere; }
-.ea-task-comment-box textarea { width: 100%; resize: vertical; }
-.ea-task-side-content > button { justify-self: end; }
 .ea-task-link-add { display: flex; gap: .4rem; }
 .ea-task-link-add select { min-width: 0; flex: 1; }
 .ea-task-linked { display: flex; justify-content: space-between; align-items: center; gap: .5rem; border-bottom: 1px solid var(--pm-line); padding: .3rem 0; }
 .ea-task-linked span { overflow-wrap: anywhere; min-width: 0; }
 .ea-task-linked small { display: block; }
+.ea-related-heading { display:flex; align-items:center; justify-content:space-between; gap:.5rem; }
+.ea-pm .ea-related-add { display:grid; place-items:center; width:2rem; height:2rem; padding:0; border:0; border-radius:.4rem; background:transparent; color:var(--ea-muted); font-size:1.3rem; }
+.ea-pm .ea-related-add:hover { color:var(--ea-ink); background:color-mix(in srgb,var(--ea-accent) 12%,transparent); }
+.ea-related-empty { min-height:12rem; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.6rem; text-align:center; color:var(--ea-muted); }
+.ea-related-empty > span { display:grid; place-items:center; width:2.4rem; height:2.4rem; border:1px solid var(--pm-line); border-radius:.7rem; font-size:1.2rem; }
+.ea-related-empty strong { color:var(--ea-ink); font-size:.8rem; }
+.ea-pm .ea-related-empty button { color:var(--ea-muted); font-size:.74rem; padding:.4rem .65rem; }
+.ea-related-group { display:grid; gap:.15rem; }
+.ea-related-group h4 { display:flex; gap:.45rem; align-items:center; color:var(--ea-muted); font-size:.72rem; font-weight:600; margin:.65rem 0 .15rem; }
+.ea-related-row { display:flex; gap:.55rem; align-items:center; min-width:0; padding:.25rem .3rem; border-radius:.45rem; }
+.ea-related-row:hover { background:color-mix(in srgb,var(--ea-accent) 8%,transparent); }
+.ea-related-icon { flex:none; color:var(--ea-accent); font-size:.85rem; }
+.ea-pm .ea-related-open { display:grid; gap:.2rem; flex:1; min-width:0; text-align:left; border:0; padding:.3rem 0; color:var(--ea-ink); background:transparent; }
+.ea-related-open > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ea-related-open small { font-size:.68rem; }
+.ea-pm .ea-related-remove { flex:none; border:0; padding:.3rem .45rem; background:transparent; color:var(--ea-muted); opacity:.55; }
+.ea-related-row:hover .ea-related-remove, .ea-related-remove:focus-visible { opacity:1; }
+.ea-related-picker { display:grid; gap:.4rem; padding:.55rem; border:1px solid var(--pm-line); border-radius:.6rem; background:color-mix(in srgb,var(--ea-bg) 94%,var(--ea-accent)); }
+.ea-related-picker input { width:100%; min-width:0; }
+.ea-related-options { display:grid; max-height:15rem; overflow:auto; }
+.ea-pm .ea-related-options button { display:flex; align-items:center; gap:.6rem; padding:.5rem; min-width:0; border:0; background:transparent; text-align:left; }
+.ea-pm .ea-related-options button:hover { background:color-mix(in srgb,var(--ea-accent) 10%,transparent); }
+.ea-related-options button > span:nth-child(2) { flex:1; min-width:0; overflow-wrap:anywhere; }
+.ea-related-options small { display:block; font-size:.68rem; }
+.ea-related-options p { padding:.6rem; color:var(--ea-muted); }
 .ea-task-activity-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
 .ea-task-activity-list li { display: grid; gap: .15rem; border-inline-start: 2px solid var(--ea-accent); padding-inline-start: .6rem; }
 .ea-task-activity-list time { margin: 0; }

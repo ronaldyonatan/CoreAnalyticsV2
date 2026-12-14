@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
  */
 public final class GuardedSqlServerDriver implements Driver {
     private static final String LOGIN_PROPERTY = "coreanalyticsExecutionLogin";
+    private static final String MODE_PROPERTY = "coreanalyticsIdentityMode";
     private static final Pattern LOGIN = Pattern.compile("[A-Za-z_][A-Za-z0-9_.@\\\\-]{0,127}");
     private static final String IDENTITY_CHECK =
         "SELECT SUSER_SNAME(), IS_SRVROLEMEMBER('sysadmin'), IS_ROLEMEMBER('db_owner'), " +
@@ -33,11 +34,15 @@ public final class GuardedSqlServerDriver implements Driver {
             if (properties == null) throw new IllegalArgumentException();
             Properties forwarded = new Properties();
             String login = null;
+            String mode = null;
             for (String key : properties.stringPropertyNames()) {
                 String value = properties.getProperty(key);
                 if (LOGIN_PROPERTY.equalsIgnoreCase(key)) {
                     if (login != null) throw new IllegalArgumentException();
                     login = value;
+                } else if (MODE_PROPERTY.equalsIgnoreCase(key)) {
+                    if (mode != null) throw new IllegalArgumentException();
+                    mode = value;
                 } else {
                     forwarded.setProperty(key, value);
                 }
@@ -46,14 +51,22 @@ public final class GuardedSqlServerDriver implements Driver {
                 || login.equalsIgnoreCase("sa") || login.equalsIgnoreCase("dbo")) {
                 throw new IllegalArgumentException();
             }
+            if (mode != null && !mode.equals("connection") && !mode.equals("impersonate")) {
+                throw new IllegalArgumentException();
+            }
             Driver delegate = (Driver) Class.forName("com.microsoft.sqlserver.jdbc.SQLServerDriver")
                 .getDeclaredConstructor().newInstance();
             connection = delegate.connect(url, forwarded);
             if (connection == null) throw new SQLException();
             try (Statement statement = connection.createStatement()) {
                 statement.setQueryTimeout(30);
-                // Strict login validation above excludes quotes and delimiters.
-                statement.execute("EXECUTE AS LOGIN = N'" + login + "' WITH NO REVERT;");
+                // In direct mode the configured source credential is already
+                // the audited read-only principal. Check it before exposing
+                // the connection to Spark, including schema discovery.
+                if (!"connection".equals(mode)) {
+                    // Strict validation excludes quotes and delimiters.
+                    statement.execute("EXECUTE AS LOGIN = N'" + login + "' WITH NO REVERT;");
+                }
                 try (ResultSet row = statement.executeQuery(IDENTITY_CHECK)) {
                     if (!row.next() || !login.equalsIgnoreCase(row.getString(1))) throw new SQLException();
                     for (int column = 2; column <= 9; column++) {

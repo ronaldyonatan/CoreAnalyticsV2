@@ -46,6 +46,12 @@ class DashboardTests(unittest.TestCase):
         broken=copy.deepcopy(DOCUMENT_V2); broken['blocks'][0]['kind']='image'; broken['blocks'][0]['image']='data:image/png;base64,PHN2Zz4='
         with self.assertRaises(service.DashboardError): service.validate_document(broken)
 
+    def test_v2_cosmic_style_is_optional_and_validated(self):
+        cosmic=copy.deepcopy(DOCUMENT_V2); cosmic['style']['appearance']='cosmic'
+        self.assertEqual(service.validate_document(cosmic)['style']['appearance'], 'cosmic')
+        cosmic['style']['appearance']='unexpected'
+        with self.assertRaises(service.DashboardError): service.validate_document(cosmic)
+
     def test_v2_save_checks_chart_and_source_access(self):
         from app.routes import studio_charts_api
         chart={'config':{'dataset_id':CARD,'dataset_kind':'DIRECT'}}

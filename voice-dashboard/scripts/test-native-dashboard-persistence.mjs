@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import ts from 'typescript';
 const source=await readFile(new URL('../src/dataStudio/dashboardPersistence.ts',import.meta.url),'utf8');
-const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
-const {hydrateDashboard,dashboardApi,DashboardApiError,loadLobbyDashboards,dashboardDesignerPath}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+const chartSource=await readFile(new URL('../src/dataStudio/visualization/chartTypes.ts',import.meta.url),'utf8');
+const chartJs=ts.transpileModule(chartSource,{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
+const chartUrl='data:text/javascript;base64,'+Buffer.from(chartJs).toString('base64');
+const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText
+  .replace("'./visualization/chartTypes'",JSON.stringify(chartUrl));
+const loadWithProvider=async enabled=>import('data:text/javascript;base64,'+Buffer.from(js.replace("import { nativeProviderTrial } from './datasetCatalog';",`const nativeProviderTrial = ${enabled};`)).toString('base64'));
+const {hydrateDashboard,dashboardApi,DashboardApiError,loadLobbyDashboards,dashboardDesignerPath}=await loadWithProvider(false);
 const doc={version:2,pages:[],frames:[],blocks:[],cards:[{chart_id:'chart-1'}],style:{}};
 test('opening and editing a dashboard keeps its original storage provider',()=>{
   assert.equal(dashboardDesignerPath(true,'native/id'),'/native-designer/dashboards/native%2Fid');
@@ -54,5 +59,13 @@ test('legacy-only folder does not call the native gateway',async()=>{
   const previous=globalThis.fetch;const calls=[];
   globalThis.fetch=async url=>{calls.push(url);return {ok:true,status:200,json:async()=>({success:true,data:[]})};};
   try {await loadLobbyDashboards(false);assert.equal(calls.length,1);assert.ok(calls[0].endsWith('/designer/dashboards'));}
+  finally {globalThis.fetch=previous;}
+});
+
+test('PostgreSQL mode loads only native dashboards and never queries BEAM',async()=>{
+  const {loadLobbyDashboards: load}=await loadWithProvider(true);
+  const previous=globalThis.fetch;const calls=[];
+  globalThis.fetch=async url=>{calls.push(String(url));return {ok:true,status:200,json:async()=>({success:true,data:[{dashboard_id:'native',name:'Draft',version:1}]})};};
+  try {const {entries}=await load(true);assert.equal(entries.length,1);assert.equal(entries[0].provider,'native');assert.equal(calls.length,1);assert.ok(calls[0].endsWith('/native-designer/dashboards/folder'));}
   finally {globalThis.fetch=previous;}
 });

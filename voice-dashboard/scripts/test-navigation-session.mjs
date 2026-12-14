@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import ts from 'typescript';
+
+const source = await readFile(new URL('../src/navigationSession.ts', import.meta.url), 'utf8');
+const compiled = ts.transpileModule(source, { compilerOptions: { module:ts.ModuleKind.ESNext, target:ts.ScriptTarget.ES2022 } }).outputText;
+const { readNavigation, writeNavigation } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const data = new Map();
+globalThis.sessionStorage = { getItem:key => data.get(key) ?? null, setItem:(key,value) => data.set(key,value) };
+writeNavigation('test', 'user-a', { page:'calendar', drawer:'meeting-1' });
+assert.deepEqual(readNavigation('test', 'user-a'), { page:'calendar', drawer:'meeting-1' });
+assert.equal(readNavigation('test', 'user-b'), null);
+assert.equal(readNavigation('test', undefined), null);
+writeNavigation('other', undefined, { page:'private' });
+assert.equal(data.has('coreanalytics:navigation:other'), false);
+data.set('coreanalytics:navigation:test', '{invalid');
+assert.equal(readNavigation('test', 'user-a'), null);
+globalThis.sessionStorage = { getItem:() => { throw new Error('blocked'); }, setItem:() => { throw new Error('blocked'); } };
+assert.equal(readNavigation('test', 'user-a'), null);
+assert.doesNotThrow(() => writeNavigation('test', 'user-a', {}));
+console.log('Navigation session: account isolation and storage fallback passed.');

@@ -22,3 +22,16 @@ assert.throws(() => dashboardQuery(config, 'revenue', columns, dates, [{sourceCa
 assert.throws(() => dashboardQuery(config, 'revenue', columns, dates, [{sourceCardId:'date',to:'2024-02-30'}], [], []), /INVALID_DATE_RANGE/);
 assert.throws(() => dashboardQuery(config, 'revenue', columns, dates, [{sourceCardId:'date',to:'9999-12-31'}], [], []), /INVALID_DATE_RANGE/);
 console.log('Dashboard interaction query tests passed.');
+
+const { monthRange, currentMonth } = await import('../src/dataStudio/monthFilter.ts');
+assert.deepEqual(monthRange('2024-02'), {from:'2024-02-01',to:'2024-02-29'});
+assert.deepEqual(monthRange('2025-02'), {from:'2025-02-01',to:'2025-02-28'});
+assert.deepEqual(monthRange('2026-12'), {from:'2026-12-01',to:'2026-12-31'});
+assert.equal(monthRange('2026-13'), null);
+assert.equal(monthRange('9999-12'), null);
+assert.equal(currentMonth(new Date(2026, 11, 9)), '2026-12');
+const month = monthRange('2026-12');
+assert.deepEqual(dashboardQuery(config, 'revenue', columns, dates, [{sourceCardId:'date',...month}], [], []).filters.slice(1), [
+  {column:'year',operator:'gte',value:'2026-12-01'}, {column:'year',operator:'lt',value:'2027-01-01'},
+]);
+console.log('Month filter tests passed.');

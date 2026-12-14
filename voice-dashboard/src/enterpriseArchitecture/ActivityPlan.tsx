@@ -1,6 +1,7 @@
 import { useEaDialogMotion } from './useEaDialogMotion';
 import useSpotlightLanguage from '../onboarding/spotlightLanguage';
 import { useEffect, useRef, useState } from 'react';
+import { readNavigation, writeNavigation } from '../navigationSession';
 import { categories, departments, months, newActivity, newBudget, organizationUnits } from './model';
 import type { Activity, Budget, Improvement, KPI, Role } from './model';
 import VoiceCommandToggle from '../components/VoiceCommandToggle';
@@ -8,7 +9,7 @@ import { ActivityNarrativeEditor } from './ActivityNarrativeEditor';
 import { ActivitySlideshow } from './ActivitySlideshow';
 
 type DirectoryUser = { user_id: string; username: string; display_name: string; is_active: boolean };
-type Props = { year: number; entity: string; activities: Activity[]; kpis: KPI[]; legacyCount: number; onSave: (activity: Activity) => void; onDelete: (id: string) => void; onDirty: (dirty: boolean) => void; standalone?: boolean; initialProject?: Activity; origin?: DOMRect | null; onFinish?: () => void };
+type Props = { year: number; entity: string; activities: Activity[]; kpis: KPI[]; legacyCount: number; onSave: (activity: Activity) => void; onDelete: (id: string) => void; onDirty: (dirty: boolean) => void; standalone?: boolean; initialProject?: Activity; origin?: DOMRect | null; onFinish?: () => void; userId?:string };
 const steps = ['Rencana', 'Penanggung jawab & KPI', 'Hasil & target', 'Kesiapan tim', 'Dampak layanan', 'Cara kerja', 'Kolaborasi', 'Investasi & anggaran', 'Waktu & data'];
 const stepsEn = ['Plan', 'Owner & KPI', 'Outcomes & targets', 'Team readiness', 'Service impact', 'Ways of working', 'Collaboration', 'Investment & budget', 'Timeline & data'];
 const units = ['pasien', 'orang', 'pcs', 'unit', 'transaksi', 'layanan', 'jam', 'hari', '%'];
@@ -31,18 +32,27 @@ const emptyRole = (): Role => ({ department: '', pic: '', description: '', dueDa
 const emptyInvestment = () => ({ name: '', category: categories[0], amount: '', dueDate: '', description: '', kind: '' as Budget['kind'], service: '', life: '12' });
 const optionalNumber = (value: string) => value === '' ? null : Number(value);
 
-export function ActivityPlan({ year, entity, activities, kpis, legacyCount, onSave, onDelete, onDirty, standalone = false, initialProject, origin, onFinish }: Props) {
+export function ActivityPlan({ year, entity, activities, kpis, legacyCount, onSave, onDelete, onDirty, standalone = false, initialProject, origin, onFinish, userId }: Props) {
   const { language } = useSpotlightLanguage();
   const en = language === 'en';
-  const [draft, setDraft] = useState<Activity | null>(() => standalone ? structuredClone(initialProject ?? { ...newActivity(year, entity), perspective: '', source: 'independent' as const }) : null);
+  const navKey = `ea-activity:${year}:${entity}:${standalone ? 'project' : 'annual'}`;
+  const [restored] = useState(() => readNavigation<{open?:boolean;id?:string;step?:number}>(navKey,userId));
+  const [draft, setDraft] = useState<Activity | null>(() => {
+    if (standalone) return structuredClone(initialProject ?? { ...newActivity(year, entity), perspective: '', source: 'independent' as const });
+    if (!restored?.open) return null;
+    if (restored.id) { const existing = activities.find(item => item.id === restored.id && item.year === year && item.entity === entity); return existing ? structuredClone(existing) : null; }
+    return { ...newActivity(year, entity), perspective: '' };
+  });
   const [presentation, setPresentation] = useState<Activity[] | null>(null);
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(() => Number.isInteger(restored?.step) && restored!.step! >= 0 && restored!.step! <= 8 ? restored!.step! : 0);
+  useEffect(() => { writeNavigation(navKey,userId,{open:!!draft,id:draft && activities.some(item => item.id === draft.id) ? draft.id : undefined,step}); },[navKey,userId,draft?.id,step,activities]);
   const [stepDirection, setStepDirection] = useState<'forward' | 'back'>('forward');
   const [improvementTab, setImprovementTab] = useState<'revenue' | 'cost' | 'other'>('revenue');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [dirtyDraft, setDirtyDraft] = useState(false);
+  useEffect(() => { if (!dirtyDraft) return; const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; }; window.addEventListener('beforeunload',warn); return () => window.removeEventListener('beforeunload',warn); },[dirtyDraft]);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [role, setRole] = useState<Role>(emptyRole);
   const [roleEditIndex, setRoleEditIndex] = useState<number | null>(null);
@@ -124,7 +134,7 @@ export function ActivityPlan({ year, entity, activities, kpis, legacyCount, onSa
     {presentation && <ActivitySlideshow year={year} division={organizationUnits.find(unit => unit.id === entity)?.name.replace('Corporate / ', '') ?? entity} activities={presentation} origin={presentationOrigin} onClose={() => { setPresentation(null); if (presentationFullscreen.current && document.fullscreenElement) void document.exitFullscreen(); presentationFullscreen.current = false; }} />}
     {notice && <p role="status" className="ea-qa-status">{notice}</p>}
     {legacyCount > 0 && <p className="ea-qa-status">Ada {legacyCount} baris Activity Plan lama yang tetap tersimpan di draft browser. Baris lama belum otomatis menjadi proyek karena belum memiliki rincian PIC dan target.</p>}
-    {draft && <dialog className="studio-window ea-qa-dialog" data-aurora-deck="v5" ref={dialog} aria-labelledby="ea-qa-dialog-title" onCancel={event => { event.preventDefault(); event.stopPropagation(); if (dirtyDraft) setConfirmCancel(true); else close(); }}>
+    {draft && <dialog className="studio-window ea-qa-dialog" data-aurora-deck="v5" ref={dialog} aria-labelledby="ea-qa-dialog-title" onCancel={event => { event.preventDefault(); event.stopPropagation(); }}>
       <header className="studio-window-header ea-qa-folder-header"><div className="studio-window-heading"><span className="studio-window-glyph lobby-folder-glyph" aria-hidden="true">◇</span><h2 id="ea-qa-dialog-title">{standalone ? (initialProject ? 'Edit proyek di luar RKAT' : 'Proyek baru di luar RKAT') : entries.some(item => item.id === draft.id) ? 'Edit Activity Plan' : 'Activity Plan'}</h2></div><span className="ea-qa-voice"><VoiceCommandToggle /></span><button type="button" className="studio-window-close" aria-label="Tutup dialog aktivitas" onClick={() => dirtyDraft ? setConfirmCancel(true) : close()}>×</button></header>
       <div className="ea-qa-editor">
       <nav className="ea-qa-steps" aria-label="Tahapan aktivitas">{(en ? stepsEn : steps).map((label, index) => <span key={label} aria-current={index === step ? 'step' : undefined}><b>{String(index + 1).padStart(2, '0')}</b>{label}</span>)}</nav>

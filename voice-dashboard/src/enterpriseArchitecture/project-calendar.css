@@ -81,6 +81,7 @@
 .ea-calendar-floating .ea-meeting-invitees-toggle span { color:var(--ea-accent); font-size:1.1rem; }
 .ea-calendar-floating .ea-meeting-invitees-content p { line-height:1.4; }
 .ea-calendar-floating .ea-project-record-actions { padding-top:.2rem; }
+.ea-shell .ea-calendar-floating .ea-project-record-actions button.ea-primary { color:var(--ea-bg); background:var(--ea-accent); border-color:transparent; font-weight:700; }
 @media (max-width:400px) { .ea-calendar-floating .ea-pm-fields { grid-template-columns:1fr; } }
 .ea-calendar-preview-dismiss { position:fixed; inset:0; pointer-events:auto; }
 .ea-calendar-preview { position:fixed; width:min(356px,calc(100vw - 16px)); max-height:min(80vh,490px,calc(100dvh - 16px)); overflow:auto; box-sizing:border-box; padding:1rem; border:1px solid color-mix(in srgb,var(--ea-accent) 42%,var(--ea-line)); border-radius:1rem; color:var(--ea-ink); background:color-mix(in srgb,var(--ea-panel) 94%,transparent); box-shadow:0 16px 45px #0008, inset 0 1px #ffffff18; backdrop-filter:blur(24px); pointer-events:auto; }
@@ -106,3 +107,4 @@
 .ea-shell :is(.ea-week-event,.ea-calendar-event,.ea-week-all button)[data-response=accepted] { border-left:3px solid #60d4a3; background:linear-gradient(140deg,color-mix(in srgb,#60d4a3 28%,var(--ea-panel)),color-mix(in srgb,#60d4a3 10%,var(--ea-panel))); }
 .ea-shell :is(.ea-week-event,.ea-calendar-event,.ea-week-all button)[data-response=tentative] { border-left:3px solid #edbd62; background:linear-gradient(140deg,color-mix(in srgb,#edbd62 28%,var(--ea-panel)),color-mix(in srgb,#edbd62 10%,var(--ea-panel))); }
 .ea-shell :is(.ea-week-event,.ea-calendar-event,.ea-week-all button)[data-response=declined] { border-left:3px solid #ed8092; background:linear-gradient(140deg,color-mix(in srgb,#ed8092 23%,var(--ea-panel)),color-mix(in srgb,#ed8092 8%,var(--ea-panel))); }
+.ea-calendar-portal .ea-meeting-full-dialog { pointer-events: auto; }

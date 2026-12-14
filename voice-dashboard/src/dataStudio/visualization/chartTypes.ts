@@ -4,6 +4,7 @@ export type ChartAggregation = 'count' | 'sum' | 'avg' | 'min' | 'max';
 export type ChartFilterOperator = 'eq' | 'neq' | 'contains' | 'gt' | 'gte' | 'lt' | 'lte';
 export type ChartFilter = { column: string; operator: ChartFilterOperator; value: string };
 export type ChartProperties = {
+  dateMode?: 'range' | 'month';
   showXAxis: boolean; showYAxis: boolean; showGrid: boolean; showLegend: boolean;
   showTooltip: boolean; showDataLabels: boolean; showTitle: boolean;
   xAxisLabel: string; yAxisLabel: string; legendPosition: 'top' | 'bottom' | 'left' | 'right';

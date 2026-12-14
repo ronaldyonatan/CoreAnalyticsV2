@@ -2,6 +2,15 @@
 !parquet_reader.py
 !chart_aggregate_duckdb.py
 !chart_calculated_columns.py
+!historical_diff.py
+!historical_source_union.py
+!historical_review_artifact.py
+!historical_artifact_lock.py
+!historical_retention.py
+!historical_validation_worker.py
+!historical_audit_storage.py
+!historical_validation_store.py
+!historical_validation_main.py
 !oss_parquet_storage.py
 !server.py
 !Dockerfile

@@ -1,0 +1,23 @@
+.ea-shell .ea-pm dialog.task-drive-dialog {
+  width: min(94vw, 29rem); max-width: none; max-height: 94dvh; padding: 0; margin: auto;
+  color: var(--ea-ink); background: var(--ea-bg); border: 1px solid var(--ea-line);
+}
+.task-drive-dialog::backdrop { background: #050d1ba8; backdrop-filter: blur(4px); }
+.task-drive-body { display: grid; gap: .85rem; padding: 1.15rem; overflow: auto; overscroll-behavior: contain; }
+.ea-shell .ea-pm .task-drive-body label { display: grid; gap: .35rem; min-width: 0; font-size: .82rem; }
+.ea-shell .ea-pm .task-drive-body input { width: 100%; min-width: 0; box-sizing: border-box; }
+.ea-shell .ea-pm .task-drive-body small { color: var(--ea-muted); font-size: .75rem; }
+.ea-shell .ea-pm .task-drive-body [role=alert] { color: var(--ea-danger, #ff96a9); }
+.task-drive-actions { display: flex; justify-content: flex-end; gap: .55rem; }
+.ea-shell .ea-pm a.task-drive-link {
+  display: inline; padding: .08em .34em; border-radius: .35em; overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--ea-accent) 12%, transparent); color: var(--ea-accent);
+  text-decoration: none; cursor: pointer; font-weight: 600;
+}
+.ea-shell .ea-pm a.task-drive-link:hover { text-decoration: underline; }
+.task-drive-link::before {
+  content: ''; display: inline-block; vertical-align: -.06em; margin-right: .32em; width: 1em; height: .92em;
+  background: conic-gradient(from 0deg, #ffce46 33%, #60a5fa 33% 66%, #44d398 66%);
+  clip-path: polygon(33% 0,67% 0,100% 67%,83% 100%,17% 100%,0 67%,33% 0,50% 33%,33% 67%,67% 67%,50% 33%);
+}
+.task-drive-link::after { content: ' ↗'; font-size: .85em; }

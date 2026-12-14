@@ -16,6 +16,7 @@ import ThemeSwitcher from '../components/ThemeSwitcher';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import VoiceCommandToggle from '../components/VoiceCommandToggle';
 import useSpotlightLanguage from '../onboarding/spotlightLanguage';
+import DataForensics from './DataForensics';
 import DataStudioOverview, { INDONESIAN_MODULES } from './DataStudioOverview';
 import PostLoginSpotlightTour from '../onboarding/PostLoginSpotlightTour';
 import { STUDIO_MODULES } from './modules';
@@ -26,6 +27,7 @@ import './data-universe-unified-v6.css';
 import './data-universe-guide-link.css';
 import '../design-system/components/universe/universe.css';
 import './studio-catalog-header-standard.css';
+import { readNavigation, writeNavigation } from '../navigationSession';
 
 function ComingSoon({ module }: { module: StudioModule }) {
   return <div className="studio-placeholder"><span className="studio-placeholder-icon"><StudioIcon module={module} /></span><span className="studio-placeholder-badge">COMING SOON</span><h1>{module.label}</h1><p>{module.description}. This module is planned for a future Data Studio release.</p></div>;
@@ -34,31 +36,37 @@ function ComingSoon({ module }: { module: StudioModule }) {
 export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUsers, initialDashboardId, initialDashboardNative = false, tourUserId, authorizedRoutes = [], transition, inUniverse = false }: { onExit?: () => void; onManageGroups?: () => void; onManageUsers?: () => void; initialDashboardId?: string; initialDashboardNative?: boolean; tourUserId?: string; authorizedRoutes?: string[]; transition?: 'prepare' | 'intro' | 'travel' | 'handoff' | null; inUniverse?: boolean } = {}) {
   const { language } = useSpotlightLanguage();
   const en = language === 'en';
+  const [restoredNavigation] = useState(() => readNavigation<{ page?: StudioModuleId; explorerDataset?: string; explorerParquet?: boolean }>('studio-context', tourUserId));
   const [selected, setSelected] = useState<StudioModuleId>(() => {
     if (initialDashboardId) return 'designer';
+    if (restoredNavigation?.page === 'explorer' && restoredNavigation.explorerDataset) return 'explorer';
     try {
       const stored = JSON.parse(sessionStorage.getItem('coreanalytics:studio-page') || 'null');
       const allowed: StudioModuleId[] = ['overview', 'connections', 'datasets', 'pipelines', 'jobs', 'charts', 'designer', 'scheduler'];
+      if (STUDIO_MODULES.some(module => module.id === 'forensics')) allowed.push('forensics');
       return stored?.userId === tourUserId && allowed.includes(stored.page) ? stored.page : 'overview';
     } catch { return 'overview'; }
   });
   const [openingDashboard, setOpeningDashboard] = useState(initialDashboardId);
   const [connectionsOpened, setConnectionsOpened] = useState(selected === 'connections');
+  const [designerDirty, setDesignerDirty] = useState(false);
+  const [datasetDirty, setDatasetDirty] = useState(false);
+  const [explorerDataset, setExplorerDataset] = useState(restoredNavigation?.explorerDataset ?? '');
+  const [explorerParquet,setExplorerParquet]=useState(!!restoredNavigation?.explorerParquet);
+  const [schedulerFocus,setSchedulerFocus]=useState<ScheduleTarget|null>(null);
+  const [fullPage, setFullPage] = useState(true);
   useEffect(() => {
     if (!tourUserId || transition === 'prepare') return;
     const page = selected === 'explorer' ? 'datasets' : selected;
     try { sessionStorage.setItem('coreanalytics:studio-page', JSON.stringify({ userId: tourUserId, page })); } catch { /* Storage is optional. */ }
-  }, [selected, tourUserId, transition]);
-  const [designerDirty, setDesignerDirty] = useState(false);
-  const [datasetDirty, setDatasetDirty] = useState(false);
-  const [explorerDataset, setExplorerDataset] = useState('');
-  const [explorerParquet,setExplorerParquet]=useState(false);
-  const [schedulerFocus,setSchedulerFocus]=useState<ScheduleTarget|null>(null);
-  const [fullPage, setFullPage] = useState(true);
+    writeNavigation('studio-context', tourUserId, { page:selected, explorerDataset:selected === 'explorer' ? explorerDataset : '', explorerParquet:selected === 'explorer' && explorerParquet });
+  }, [selected, tourUserId, transition, explorerDataset, explorerParquet]);
   const [tourReplaySignal, setTourReplaySignal] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const dimAnimationRef = useRef<Animation | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const originRectRef = useRef<DOMRect | null>(null);
   const animationRef = useRef<Animation | null>(null);
@@ -86,7 +94,7 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
     animationRef.current?.cancel();
     animationRef.current = null;
     closeRef.current?.focus();
-    if (!dialog || !originRectRef.current || document.documentElement.dataset.performance === 'static') return;
+    if (!dialog || !originRectRef.current || document.documentElement.dataset.performance === 'static' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const origin = originRectRef.current;
     const destination = dialog.getBoundingClientRect();
     if (!destination.width || !destination.height) return;
@@ -97,9 +105,12 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
     const animation = dialog.animate([
       { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: 0.8 },
       { transform: 'translate(0, 0) scale(1, 1)', opacity: 1 },
-    ], { duration: 240, easing: 'cubic-bezier(.22, .68, .16, 1)' });
+    ], { duration: 467, easing: 'cubic-bezier(.22, .72, .2, 1)' });
+    const overlay = overlayRef.current;
+    dimAnimationRef.current?.cancel();
+    if (overlay) dimAnimationRef.current = overlay.animate([{backgroundColor:'transparent'}, {backgroundColor:getComputedStyle(overlay).backgroundColor}], {duration:467,easing:'cubic-bezier(.22, .72, .2, 1)'});
     animationRef.current = animation;
-    return () => { animation.cancel(); if (animationRef.current === animation) animationRef.current = null; };
+    return () => { animation.cancel(); dimAnimationRef.current?.cancel(); dimAnimationRef.current = null; if (animationRef.current === animation) animationRef.current = null; };
   }, [selected]);
   const current = STUDIO_MODULES.find(module => module.id === selected)!;
   const selectModule = (id: StudioModuleId, origin?: HTMLElement) => {
@@ -111,7 +122,7 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
       const dialog = dialogRef.current;
       animationRef.current?.cancel();
       const originRect = openerRef.current?.getBoundingClientRect() ?? originRectRef.current;
-      if (dialog && originRect && document.documentElement.dataset.performance !== 'static') {
+      if (dialog && originRect && document.documentElement.dataset.performance !== 'static' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
         const destination = dialog.getBoundingClientRect();
         if (destination.width && destination.height) {
           const dx = originRect.left + originRect.width / 2 - (destination.left + destination.width / 2);
@@ -122,7 +133,10 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
           const animation = dialog.animate([
             { transform: 'translate(0, 0) scale(1, 1)', opacity: 1 },
             { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: 0.35 },
-          ], { duration: 180, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'forwards' });
+          ], { duration: 320, easing: 'cubic-bezier(.4, 0, .78, .28)', fill: 'forwards' });
+          const overlay = overlayRef.current;
+          dimAnimationRef.current?.cancel();
+          if (overlay) dimAnimationRef.current = overlay.animate([{backgroundColor:getComputedStyle(overlay).backgroundColor},{backgroundColor:'transparent'}], {duration:320,easing:'cubic-bezier(.4, 0, .78, .28)',fill:'forwards'});
           animationRef.current = animation;
           const finishClose = () => {
             if (!closingRef.current || animationRef.current !== animation) return;
@@ -131,7 +145,7 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
           };
           animation.onfinish = finishClose;
           // Some browsers can suspend animation callbacks during tab transitions.
-          window.setTimeout(finishClose, 280);
+          window.setTimeout(finishClose, 420);
           return;
         }
       }
@@ -148,7 +162,7 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
   };
   const handleDialogKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target instanceof Element && event.target.closest('.explorer-filter-panel')) return;
-    if (event.key === 'Escape') { event.preventDefault(); selectModule('overview'); return; }
+    if (event.key === 'Escape') { event.stopPropagation(); return; }
     if (event.key !== 'Tab') return;
     const controls = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])') ?? []).filter(el => el.getClientRects().length > 0);
     if (!controls.length) { event.preventDefault(); return; }
@@ -170,18 +184,19 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
       {!inUniverse && <><ComponentStyles name="login-gateway" /><LoginAtmosphere paused={selected !== 'overview'} motionRate={0.75} auroraLightweight /></>}
       <DataStudioOverview onSelect={selectModule} paused={selected !== 'overview'} />
     </main>
-    <div className="studio-window-overlay" hidden={selected === 'overview'}>
+    <div ref={overlayRef} className="studio-window-overlay" hidden={selected === 'overview'}>
       <div className="studio-window" data-aurora-deck="v5" role="dialog" aria-modal="true" aria-labelledby="studio-window-title" ref={dialogRef} onKeyDown={handleDialogKeyDown}>
         <header className="studio-window-header"><div className="studio-window-heading"><span className="studio-window-glyph" aria-hidden="true"><StudioIcon module={current} /></span><h2 id="studio-window-title">{en ? current.label : INDONESIAN_MODULES[current.id]?.label ?? current.label}</h2></div><button ref={closeRef} type="button" className="studio-window-close" aria-label={en?'Close and return to Command Center':'Tutup dan kembali ke Pusat Kendali'} onClick={() => selectModule('overview')}><span aria-hidden="true">×</span></button></header>
         <div className="studio-window-content">
-          {connectionsOpened && <div className="studio-connections" hidden={selected !== 'connections'}><Connections active={selected === 'connections'} /></div>}
-          {selected === 'charts' && <ChartLibrary />}
-          {selected === 'designer' && <DashboardCatalog onDirtyChange={setDesignerDirty} initialDashboardId={openingDashboard} initialDashboardNative={initialDashboardNative} />}
-          {selected === 'datasets' && <Datasets onDirtyChange={setDatasetDirty} onExplore={(datasetId,parquet=false) => { setExplorerDataset(datasetId);setExplorerParquet(parquet); originRectRef.current = null; setSelected('explorer'); }} onSchedulerDetails={target=>{setSchedulerFocus(target);originRectRef.current=null;setSelected('scheduler');}} />}
+          {connectionsOpened && <div className="studio-connections" hidden={selected !== 'connections'}><Connections userId={tourUserId} active={selected === 'connections'} /></div>}
+          {selected === 'charts' && <ChartLibrary userId={tourUserId} />}
+          {selected === 'designer' && <DashboardCatalog userId={tourUserId} onDirtyChange={setDesignerDirty} initialDashboardId={openingDashboard} initialDashboardNative={initialDashboardNative} />}
+          {selected === 'datasets' && <Datasets userId={tourUserId} onDirtyChange={setDatasetDirty} onExplore={(datasetId,parquet=false) => { setExplorerDataset(datasetId);setExplorerParquet(parquet); originRectRef.current = null; setSelected('explorer'); }} onSchedulerDetails={target=>{setSchedulerFocus(target);originRectRef.current=null;setSelected('scheduler');}} />}
           {selected === 'explorer' && <DataExplorer initialDatasetId={explorerDataset} initialParquet={explorerParquet} onBackToDatasets={() => { originRectRef.current = null; setExplorerDataset(''); setExplorerParquet(false); setSelected('datasets'); }} />}
-          {selected === 'pipelines' && <ETLWorkspace onSchedulerDetails={target=>{setSchedulerFocus(target);originRectRef.current=null;setSelected('scheduler');}} onExplore={id=>{setExplorerDataset(id);setExplorerParquet(true);originRectRef.current=null;setSelected('explorer');}} onExploreSource={(id,isParquet)=>{setExplorerDataset(id);setExplorerParquet(isParquet);originRectRef.current=null;setSelected('explorer');}} />}
-          {selected === 'scheduler' && <Scheduler focusTarget={schedulerFocus} onPreviewDataset={(id,parquet)=>{setExplorerDataset(id);setExplorerParquet(parquet);originRectRef.current=null;setSelected('explorer');}} />}
-          {selected === 'jobs' && <ETLWorkspace onSchedulerDetails={target=>{setSchedulerFocus(target);originRectRef.current=null;setSelected('scheduler');}} initialSection="history" onExplore={id=>{setExplorerDataset(id);setExplorerParquet(true);originRectRef.current=null;setSelected('explorer');}} onExploreSource={(id,isParquet)=>{setExplorerDataset(id);setExplorerParquet(isParquet);originRectRef.current=null;setSelected('explorer');}} />}
+          {selected === 'forensics' && <DataForensics en={en} onExplore={id=>{setExplorerDataset(id);setExplorerParquet(true);originRectRef.current=null;setSelected('explorer');}} />}
+          {selected === 'pipelines' && <ETLWorkspace userId={tourUserId} onSchedulerDetails={target=>{setSchedulerFocus(target);originRectRef.current=null;setSelected('scheduler');}} onExplore={id=>{setExplorerDataset(id);setExplorerParquet(true);originRectRef.current=null;setSelected('explorer');}} onExploreSource={(id,isParquet)=>{setExplorerDataset(id);setExplorerParquet(isParquet);originRectRef.current=null;setSelected('explorer');}} />}
+          {selected === 'scheduler' && <Scheduler userId={tourUserId} focusTarget={schedulerFocus} onPreviewDataset={(id,parquet)=>{setExplorerDataset(id);setExplorerParquet(parquet);originRectRef.current=null;setSelected('explorer');}} />}
+          {selected === 'jobs' && <ETLWorkspace userId={tourUserId} onSchedulerDetails={target=>{setSchedulerFocus(target);originRectRef.current=null;setSelected('scheduler');}} initialSection="history" onExplore={id=>{setExplorerDataset(id);setExplorerParquet(true);originRectRef.current=null;setSelected('explorer');}} onExploreSource={(id,isParquet)=>{setExplorerDataset(id);setExplorerParquet(isParquet);originRectRef.current=null;setSelected('explorer');}} />}
           {current.status === 'planned' && selected !== 'datasets' && selected !== 'explorer' && selected !== 'pipelines' && selected !== 'scheduler' && selected !== 'jobs' && <ComingSoon module={current} />}
         </div>
       </div>

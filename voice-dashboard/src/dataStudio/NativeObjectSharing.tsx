@@ -18,7 +18,7 @@ async function readSharing<T>(path: string, signal?: AbortSignal): Promise<T> {
   return result.data;
 }
 
-export default function NativeObjectSharing({ kind, id, compact = false, fallbackOwner, metadataOnly = false }: { kind: 'CONNECTION' | 'DATASET' | 'PIPELINE'; id: string; compact?: boolean; fallbackOwner?: string; metadataOnly?: boolean }) {
+export default function NativeObjectSharing({ kind, id, compact = false, fallbackOwner, metadataOnly = false }: { kind: 'CONNECTION' | 'DATASET' | 'PIPELINE' | 'DASHBOARD'; id: string; compact?: boolean; fallbackOwner?: string; metadataOnly?: boolean }) {
   const endpoint = `${nativeConnectionsBase}/sharing/${kind}/${encodeURIComponent(id)}`;
   const [open, setOpen] = useState(false);
   const instance = useRef(Symbol('native-ownership-picker'));
@@ -118,6 +118,7 @@ export default function NativeObjectSharing({ kind, id, compact = false, fallbac
     {sharing ? <>
       <div className="ownership-entry"><Avatar id={sharing.owner_name || 'owner'} name={sharing.owner_name || 'Owner'}/><span className="ownership-person"><strong>{sharing.owner_name || '—'}</strong><small>Primary owner</small></span><span className="ownership-role">OWNER</span></div>
       <div className="ownership-label">YOUR ACCESS · {sharing.effective_role}</div>
+      {kind === 'DASHBOARD' && <p className="ownership-note">Editor dapat mengubah draft jika memiliki akses ke chart dan dataset terkait. Viewer dapat melihat dashboard setelah diterbitkan.</p>}
       {metadataOnly && <p className="ownership-note">Stored sharing records only. Recipient snapshot access still requires the existing backend policy; sharing alone does not unlock data.</p>}
       {canManage ? <>
         <div className="ownership-label">SHARED ACCESS · {sharing.shares.length}</div>

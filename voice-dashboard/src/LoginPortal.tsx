@@ -31,6 +31,8 @@ import { orbState, orbLoginPhase } from './theme/orbState';
 import type { OrbState } from './theme/orbState';
 import { useTheme } from './theme/ThemeContext';
 import VenusAtmosphere from './theme/VenusAtmosphere';
+import VenusCoreFlares from './theme/VenusCoreFlares';
+import VenusStarBursts from './theme/VenusStarBursts';
 import SolarEmberAtmosphere from './theme/SolarEmberAtmosphere';
 import SolarEmberCore from './theme/SolarEmberCore';
 import SupernovaAtmosphere from './theme/SupernovaAtmosphere';
@@ -479,9 +481,11 @@ function OrbitalSatellite({
     useRef<THREE.Group>(
       null!
     );
+  const angle = useRef(offset);
+  const currentMultiplier = useRef(1);
 
   useFrame(
-    (state) => {
+    (_, rawDelta) => {
       if (!ref.current)
         return;
 
@@ -497,13 +501,10 @@ function OrbitalSatellite({
           ? 2
           : 1;
 
-      const t =
-        state.clock
-          .elapsedTime *
-          motionRate *
-          speed *
-          multiplier +
-        offset;
+      const delta = Math.min(rawDelta, .1);
+      currentMultiplier.current = THREE.MathUtils.damp(currentMultiplier.current, multiplier, 4, delta);
+      angle.current += delta * motionRate * speed * currentMultiplier.current;
+      const t = angle.current;
 
       ref.current.position.x =
         Math.cos(t) *
@@ -563,7 +564,7 @@ function ScannerRing({
     );
 
   useFrame(
-    (state) => {
+    (state, delta) => {
       if (!ref.current)
         return;
 
@@ -571,25 +572,15 @@ function ScannerRing({
         state.clock
           .elapsedTime;
 
-      ref.current.position.y =
-        active
-          ? Math.sin(
-              t * 3
-            ) * 1.05
-          : -1.2;
+      const targetY = active ? Math.sin(t * 3) * 1.05 : -1.2;
+      ref.current.position.y = THREE.MathUtils.damp(ref.current.position.y, targetY, 7, Math.min(delta, .1));
 
       const material =
         ref.current
           .material as THREE.MeshBasicMaterial;
 
-      material.opacity =
-        active
-          ? 0.35 +
-            Math.sin(
-              t * 6
-            ) *
-              0.18
-          : 0.05;
+      const targetOpacity = active ? 0.35 + Math.sin(t * 6) * 0.18 : 0.05;
+      material.opacity = THREE.MathUtils.damp(material.opacity, targetOpacity, 7, Math.min(delta, .1));
     }
   );
 
@@ -1371,10 +1362,8 @@ function CoreMotionGroup({
         ? Math.min(2.35, viewport.width * 0.235)
         : 0;
 
-    if (phase === 'idle' || phase === 'listening' || phase === 'authenticating' || phase === 'verified') {
-      groupRef.current.position.x = initialRightX;
-    }
-  }, [phase, viewport.width]);
+    groupRef.current.position.x = initialRightX;
+  }, [viewport.width]);
 
   useFrame((_, delta) => {
     if (!groupRef.current) return;
@@ -3308,11 +3297,11 @@ export function LoginIdleCore({ paused = false, motionRate = 1, state = 'idle' }
   const { themeId, theme } = useTheme();
   const login = theme.login;
   const motionRef = useStudioAnimationRate(paused, motionRate);
-  return <div ref={motionRef} className="studio-login-core" data-orb-state={state} aria-hidden="true">
+  return <div ref={motionRef} className="studio-login-core" data-orb-state={state} data-paused={paused || undefined} aria-hidden="true">
     {themeId === 'lunar-dawn' && <SolarEmberCore paused={paused} />}
     {themeId === 'jec-skywave' && <SupernovaCore paused={paused} />}
     {themeId === 'saturn-veil' && <SaturnCore paused={paused} />}
-    {login.stellarCore && themeId !== 'lunar-dawn' && themeId !== 'jec-skywave' && themeId !== 'saturn-veil' && <div className="login-solaris-core"><div className="login-solaris-core-rayfield" /><div className="login-solaris-core-aura" /><div className="login-solaris-core-orbit login-solaris-core-orbit--a" /><div className="login-solaris-core-orbit login-solaris-core-orbit--b" /><div className="login-solaris-core-orbit login-solaris-core-orbit--c" /><div className="login-solaris-core-shell"><div className="login-solaris-core-limb" /><div className="login-solaris-core-surface"><div className="login-solaris-core-granulation" /><div className="login-solaris-core-stream login-solaris-core-stream--a" /><div className="login-solaris-core-stream login-solaris-core-stream--b" /><div className="login-solaris-core-stream login-solaris-core-stream--c" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--a" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--b" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--c" /><div className="login-solaris-core-inner" /></div></div><div className="login-solaris-core-spaceAmbientIntensity">{login.coreLabel}</div></div>}
+    {login.stellarCore && themeId !== 'lunar-dawn' && themeId !== 'jec-skywave' && themeId !== 'saturn-veil' && <div className="login-solaris-core"><div className="login-solaris-core-rayfield" /><div className="login-solaris-core-aura" /><div className="login-solaris-core-orbit login-solaris-core-orbit--a" /><div className="login-solaris-core-orbit login-solaris-core-orbit--b" /><div className="login-solaris-core-orbit login-solaris-core-orbit--c" /><div className="login-solaris-core-shell"><div className="login-solaris-core-limb" /><div className="login-solaris-core-surface"><div className="login-solaris-core-granulation" />{themeId === 'solaris' && <VenusCoreFlares />}<div className="login-solaris-core-stream login-solaris-core-stream--a" /><div className="login-solaris-core-stream login-solaris-core-stream--b" /><div className="login-solaris-core-stream login-solaris-core-stream--c" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--a" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--b" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--c" /><div className="login-solaris-core-inner" /></div></div>{themeId === 'solaris' && <VenusStarBursts />}<div className="login-solaris-core-spaceAmbientIntensity">{login.coreLabel}</div></div>}
     {login.nexusOrb && <AuroraOrbVisual phase={phase} isListening={listening} isSpeaking={false} paused={paused} motionRate={motionRate} />}
     {login.brandOrb && <JecBrandOrb phase={phase} isListening={listening} isSpeaking={false} />}
     {login.staticCore && <div className="login-static-core"><div className="login-static-core__diamond"><span className="login-static-core__surface"><i /><i /></span></div><div className="login-static-core__caption">{login.staticCoreLabel}</div></div>}
@@ -5962,6 +5951,7 @@ export default function LoginPortal({
                   <div className="login-solaris-core-limb" />
                   <div className="login-solaris-core-surface">
                     <div className="login-solaris-core-granulation" />
+                    {themeId === 'solaris' && <VenusCoreFlares />}
                     <div className="login-solaris-core-stream login-solaris-core-stream--a" />
                     <div className="login-solaris-core-stream login-solaris-core-stream--b" />
                     <div className="login-solaris-core-stream login-solaris-core-stream--c" />
@@ -5971,6 +5961,7 @@ export default function LoginPortal({
                     <div className="login-solaris-core-inner" />
                   </div>
                 </div>
+                {themeId === 'solaris' && <VenusStarBursts />}
                 <div className="login-solaris-core-spaceAmbientIntensity">{login.coreLabel}</div>
               </div>}
             </div>

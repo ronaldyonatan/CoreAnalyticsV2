@@ -91,11 +91,11 @@ def parse_chart_spec(value, *, allow_stored=False):
         clean.append(f)
     properties=value.get('properties')
     if properties is not None:
-        allowed={'showXAxis','showYAxis','showGrid','showLegend','showTooltip','showDataLabels','showTitle','xAxisLabel','yAxisLabel','legendPosition','numberFormat','tableTextAlign','currencySymbol','decimals','divideBy','negativeParentheses','fontSize','chartHeight','noDataMessage','colorDirection','gaugeTarget','fullscreen3d','orientation','trendStyle','trendMarkers','varianceMode','comboLineSeries','slopeStart','slopeEnd'}
+        allowed={'showXAxis','showYAxis','showGrid','showLegend','showTooltip','showDataLabels','showTitle','xAxisLabel','yAxisLabel','legendPosition','numberFormat','tableTextAlign','currencySymbol','decimals','divideBy','negativeParentheses','fontSize','chartHeight','noDataMessage','colorDirection','gaugeTarget','fullscreen3d','orientation','trendStyle','trendMarkers','varianceMode','comboLineSeries','slopeStart','slopeEnd','dateMode'}
         if not isinstance(properties,dict) or len(properties)>len(allowed) or set(properties)-allowed:
             raise ChartQueryError('CHART_PROPERTIES_INVALID')
         enums={'orientation':{'vertical','horizontal'},'trendStyle':{'linear','smooth','step'},
-               'varianceMode':{'absolute','percent'},'tableTextAlign':{'left','center','right'}}
+               'varianceMode':{'absolute','percent'},'tableTextAlign':{'left','center','right'},'dateMode':{'range','month'}}
         for key,val in properties.items():
             if key.startswith('show') or key in ('negativeParentheses','fullscreen3d','trendMarkers'):
                 valid=type(val) is bool

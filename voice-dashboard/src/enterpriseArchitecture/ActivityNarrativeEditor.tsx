@@ -100,7 +100,7 @@ async function encodeClipboardImage(file: File) {
   }
 }
 
-export function ActivityNarrativeEditor({ text, html, onChange }: { text: string; html?: string; onChange: (text: string, html: string) => void }) {
+export function ActivityNarrativeEditor({ text, html, onChange, title = 'Dokumen aktivitas', editorLabel = 'Detailkan rencana Anda' }: { text: string; html?: string; onChange: (text: string, html: string) => void; title?: string; editorLabel?: string }) {
   const editor = useRef<HTMLDivElement>(null);
   const initial = useRef({ text, html });
   const selection = useRef<Range | null>(null);
@@ -430,7 +430,7 @@ export function ActivityNarrativeEditor({ text, html, onChange }: { text: string
     }
   }}>
     <div className="ea-narrative-bar">
-      <strong>Dokumen aktivitas</strong>
+      <strong>{title}</strong>
       <div className="ea-narrative-mode">
         <button type="button" aria-pressed={mode === 'visual'} onClick={() => changeMode('visual')}>Visual</button>
         <button type="button" aria-pressed={mode === 'source'} onClick={() => changeMode('source')}>Kode HTML</button>
@@ -466,7 +466,7 @@ export function ActivityNarrativeEditor({ text, html, onChange }: { text: string
     <div ref={canvasArea} className="ea-narrative-canvas" data-drop-ready={draggingComponent || undefined} hidden={mode !== 'visual'}
       onPointerDown={startBlockAction} onPointerMove={moveBlock} onPointerUp={finishBlockAction} onLostPointerCapture={finishBlockAction}>
       <div id="qa-detail" ref={editor} className="ea-narrative-editor" contentEditable role="textbox"
-        aria-label="Detailkan rencana Anda" aria-multiline="true" data-empty={!text.trim()} hidden={mode !== 'visual'}
+        aria-label={editorLabel} aria-multiline="true" data-empty={!text.trim()} hidden={mode !== 'visual'}
         suppressContentEditableWarning onInput={() => { update(); refreshFrame(); }} onPaste={paste}
         onDrop={event => event.preventDefault()} />
       {guides && <>
