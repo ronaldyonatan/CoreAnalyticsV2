@@ -78,7 +78,13 @@ for repo in studio-worker voice-dashboard parquet-reader; do
   phase="push dan pull registry Aliyun ($repo)"
   image=${images[$repo]}
   [[ $(docker image inspect --format '{{.Id}}' "$image") == "${verified[$repo]}" ]]
-  docker push "$image"
+  # A resumed deployment may already have published this exact manifest.
+  digests=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image")
+  if grep -Fxq "$registry/$repo@${verified[$repo]}" <<< "$digests"; then
+    echo "Manifest $repo sudah tercatat di Aliyun. Memverifikasi ulang melalui pull."
+  else
+    docker push "$image"
+  fi
   docker pull --platform linux/amd64 "$image"
   verify_image "$repo"
 done
@@ -100,11 +106,17 @@ if [[ -f $overlay ]]; then cp -p "$overlay" "$backup/"; fi
 services=(parquet-reader voice-auth voice-dashboard)
 if [[ -n $(compose ps -q ea-invitation-worker 2>/dev/null || true) ]]; then services+=(ea-invitation-worker); fi
 started=false
+migration_started=false
 rollback() {
   local rc=$?
   trap - EXIT ERR
   set +e
-  echo "Rilis gagal. Memulihkan konfigurasi dari $backup. Migrasi yang telah commit tetap tersimpan." >&2
+  echo "Rilis dihentikan. Memulihkan konfigurasi dari $backup." >&2
+  if [[ $migration_started == true ]]; then
+    echo 'Migrasi yang telah commit tetap tersimpan.' >&2
+  else
+    echo 'Belum ada migrasi atau pergantian layanan pada percobaan ini.' >&2
+  fi
   if [[ $started == true && ! -f $backup/$overlay ]]; then
     compose stop historical-validation-worker
     compose rm -f historical-validation-worker
@@ -139,9 +151,23 @@ profile.write_text('\n'.join(lines+[k+'='+v for k,v in settings.items()])+'\n')
 PY
 compose config --quiet
 phase='uji akses PostgreSQL dan OSS'
-compose run --rm --no-deps -T --entrypoint python historical-validation-worker - < "$stage/probe-oss-131.py"
+if ! result=$(compose run --rm --no-deps -T --entrypoint python historical-validation-worker - < "$stage/probe-oss-131.py"); then
+  echo 'Uji worker gagal. Migrasi belum dijalankan.' >&2
+  exit 1
+fi
+case "$result" in
+  CA131_OSS=ok)
+    echo 'OSS kandidat baca, tulis, dan hapus OK.' ;;
+  CA131_OSS=delete-denied)
+    echo 'OSS dapat dibaca dan ditulis, tetapi penghapusan bagian Parquet kandidat ditolak.' >&2
+    echo 'Kandidat lama dapat menumpuk di OSS. Worker akan mencoba kembali. Izin tidak diubah.' >&2
+    read -r -p 'Ketik LANJUT untuk rilis dengan kendala ini, atau Enter untuk berhenti sebelum migrasi. ' answer
+    [[ $answer == LANJUT ]] || exit 1 ;;
+  *) echo 'Hasil uji OSS tidak dikenali. Migrasi dibatalkan.' >&2; exit 1 ;;
+esac
 phase='migrasi PostgreSQL'
 echo "Masukkan password PostgreSQL untuk $migrator saat diminta."
+migration_started=true
 docker run --rm -it --network bridge \
   --mount "type=bind,src=$db_ca,dst=/tmp/postgres-ca.crt,readonly" \
   --mount "type=bind,src=$stage/migration.sql,dst=/tmp/migration.sql,readonly" \
@@ -211,4 +237,7 @@ done
 healthy
 compose ps
 trap - EXIT
+if [[ $result == CA131_OSS=delete-denied ]]; then
+  echo 'PERHATIAN — Pembersihan kandidat OSS tertunda. Periksa izin DeleteObject khusus bagian Parquet kandidat.' >&2
+fi
 echo "LIVE CoreAnalytics 1.3.1. Konfigurasi sebelumnya di $backup"
