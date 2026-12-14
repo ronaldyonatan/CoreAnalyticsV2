@@ -3,6 +3,14 @@ import type { ReleaseNote } from './release-notes';
 type Translation = Omit<ReleaseNote, 'version' | 'date'>;
 
 export const ENGLISH_RELEASES: Record<string, Translation> = {
+  '1.3.2': {
+    title: 'Division filter in Task & Timeline',
+    summary: 'Select a division to focus on its work and schedule within a project.',
+    sections: [
+      { title: 'Project Management', items: ['Filter tasks and subtasks by their own division, even when the parent belongs to a different division.', 'Counts and dependency arrows follow the filter. Your choice is saved per project in this browser tab.'] },
+    ],
+    evidence: { label: 'Release notes', references: ['CoreAnalytics 1.3.2'], description: 'Task & Timeline update in Project Management.' },
+  },
   '1.3.1': {
     title: 'Data Studio and Project Management improvements',
     summary: 'Updates to analytics, project management, and the application experience.',

@@ -4,6 +4,7 @@ import type { CSSProperties } from 'react';
 import { months } from './model';
 import type { Activity } from './model';
 import { ProjectRecords } from './ProjectRecordList';
+import { taskDivisionFilter } from './taskDivisionFilter';
 import { TimelineBar } from './ProjectTimelineBar';
 import { projectDates, projectDivision, taskDateLabel, taskStatuses, timelinePosition } from './projectTimeline';
 import type { ProjectTask, TaskActor } from './projectTimeline';
@@ -48,8 +49,10 @@ export function ProjectWorkspace({ project, tasks, data, onUpdate, onBack, onAtl
     const saved = readNavigation<{ tab?: Tab }>(`ea-project:${project.id}`, actor.id);
     return tabs.some(item => item.id === saved?.tab) ? saved!.tab! : 'summary';
   });
+  const [division, setDivision] = useState<string | null>(() =>
+    readNavigation<{ division?: string | null }>(`ea-project:${project.id}`, actor.id)?.division ?? null);
   const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { writeNavigation(`ea-project:${project.id}`, actor.id, { tab }); }, [actor.id, project.id, tab]);
+  useEffect(() => { writeNavigation(`ea-project:${project.id}`, actor.id, { tab, division }); }, [actor.id, project.id, tab, division]);
   const changeTab = (next: Tab) => { if (next === tab) return; onDock(() => { setTab(next); onTabChange?.(); }, tabs.findIndex(item => item.id === next) < tabs.findIndex(item => item.id === tab) ? 'back' : 'forward', 'project-tab'); };
 
   useEffect(() => {
@@ -73,7 +76,7 @@ export function ProjectWorkspace({ project, tasks, data, onUpdate, onBack, onAtl
     </nav>
     <div className="ea-project-tab-content">{tab === 'summary' ? <ProjectSummary project={project} tasks={tasks} data={data}
       onUpdate={summary => onUpdate(previous => ({ ...previous, summary }))} onNavigate={changeTab} /> :
-      tab === 'tasks' ? <ProjectTaskTimeline tasks={tasks} year={project.year} onAdd={onAddTask} onEdit={onEditTask} selectedTaskId={selectedTaskId} /> :
+      tab === 'tasks' ? <ProjectTaskTimeline division={division} onDivision={setDivision} tasks={tasks} year={project.year} onAdd={onAddTask} onEdit={onEditTask} selectedTaskId={selectedTaskId} /> :
       tab === 'team' ? <ProjectTeam members={data.team ?? []} onChange={team => onUpdate(previous => ({ ...previous, team }))} /> :
         <ProjectRecords key={tab} kind={tab} records={data.records} owner={project.pic} projectName={project.name}
           projectId={project.id}
@@ -148,16 +151,30 @@ function ProjectSummary({ project, tasks, data, onUpdate, onNavigate }: {
   </>;
 }
 
-function ProjectTaskTimeline({ tasks, year, onAdd, onEdit, selectedTaskId }: {
+function ProjectTaskTimeline({ tasks, year, onAdd, onEdit, selectedTaskId, division, onDivision }: {
+  division: string | null; onDivision: (key: string | null) => void;
   tasks: ProjectTask[]; year: number; onAdd: () => void; onEdit: (task: ProjectTask) => void; selectedTaskId?: string;
 }) {
-  const ordered = tasks.filter(task => !task.parentId).flatMap(task => [task, ...tasks.filter(subtask => subtask.parentId === task.id)]);
+  const { ordered, options, active, byId } = taskDivisionFilter(tasks, division);
+  useEffect(() => {
+    if (active !== division) onDivision(active);
+  }, [active, division, onDivision]);
   const positions = new Map(ordered.map((task, index) => [task.id, { task, index }]));
 
   return <section className="ea-pm-board ea-project-tasks">
     <header className="ea-pm-board-header">
       <div><h3>Jadwal pekerjaan · {year}</h3><p>Garis panah menandai pekerjaan berurutan. Edit task untuk mengatur pendahulunya.</p></div>
-      <button type="button" className="ea-primary" onClick={onAdd}>＋ Tambah task</button>
+      <div className="ea-project-task-controls">
+        <span role="status">{ordered.length} dari {tasks.length} pekerjaan</span>
+        <label>Divisi
+          <select value={active ?? ''}
+            onChange={event => onDivision(event.target.value || null)}>
+            <option value="">Semua divisi</option>
+            {options.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <button type="button" className="ea-primary" onClick={onAdd}>＋ Tambah task</button>
+      </div>
     </header>
     {ordered.length ? <div className="ea-pm-scroll" tabIndex={0} aria-label="Timeline pekerjaan proyek">
       <div className="ea-pm-timeline" style={{ '--pm-periods': 12 } as CSSProperties}>
@@ -165,17 +182,22 @@ function ProjectTaskTimeline({ tasks, year, onAdd, onEdit, selectedTaskId }: {
           <div className="ea-pm-periods">{months.map(month => <span key={month}>{month}</span>)}</div>
         </div>
         <div className="ea-project-task-rows">
-          {ordered.map(task => <div key={task.id} className="ea-pm-row ea-pm-task-row" data-child={!!task.parentId} data-selected={selectedTaskId === task.id || undefined}>
-            <div className="ea-pm-sticky">
-              <span className="ea-pm-branch" aria-hidden="true">{task.parentId ? '↳' : '·'}</span>
-              <button type="button" className="ea-pm-item-name" onClick={() => onEdit(task)} title={task.name}>
-                <strong>{task.name}</strong><small>{task.division} · {task.pic || 'PIC belum ditetapkan'}</small>
-                {!!task.predecessorIds?.length && <small className="ea-project-task-relation">↳ Setelah {task.predecessorIds.map(id => positions.get(id)?.task.name).filter(Boolean).join(', ')}</small>}
-              </button>
-              <span className="ea-pm-status" data-status={task.status} title={taskStatuses[task.status]} aria-label={taskStatuses[task.status]} />
-            </div>
-            <TimelineBar name={task.name} dates={task} status={task.status} progress={task.progress} onClick={() => onEdit(task)} />
-          </div>)}
+          {ordered.map(task => {
+            const parent = task.parentId && !positions.has(task.parentId) ? byId.get(task.parentId) : undefined;
+            const predecessors = task.predecessorIds?.map(id => byId.get(id)?.name).filter(Boolean).join(', ');
+            const relation = [parent && `Subtask dari ${parent.name}`, predecessors && `↳ Setelah ${predecessors}`].filter(Boolean).join(' · ');
+            return <div key={task.id} className="ea-pm-row ea-pm-task-row" data-child={!!task.parentId && positions.has(task.parentId)} data-selected={selectedTaskId === task.id || undefined}>
+              <div className="ea-pm-sticky">
+                <span className="ea-pm-branch" aria-hidden="true">{task.parentId ? '↳' : '·'}</span>
+                <button type="button" className="ea-pm-item-name" onClick={() => onEdit(task)} title={task.name}>
+                  <strong>{task.name}</strong><small>{task.division?.trim() || 'Tanpa divisi'} · {task.pic || 'PIC belum ditetapkan'}</small>
+                  {relation && <small className="ea-project-task-relation" title={relation}>{relation}</small>}
+                </button>
+                <span className="ea-pm-status" data-status={task.status} title={taskStatuses[task.status]} aria-label={taskStatuses[task.status]} />
+              </div>
+              <TimelineBar name={task.name} dates={task} status={task.status} progress={task.progress} onClick={() => onEdit(task)} />
+            </div>;
+          })}
           <div className="ea-project-dependency-lines" aria-hidden="true">{ordered.flatMap((task, index) =>
             (task.predecessorIds ?? []).flatMap(id => {
               const predecessor = positions.get(id);
