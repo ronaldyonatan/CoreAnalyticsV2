@@ -18,8 +18,9 @@ base=container-registry-1-registry.ap-southeast-5.cr.aliyuncs.com/poc-acs/corean
 image=$base:$tag
 stable=$base:v1.3.1-02595967c2cc
 filter_only=$base:v1.3.2-9fde8a4eda87
+subtask_fix=$base:v1.3.2-3fff77512ad0
 current=$(docker inspect --format '{{.Config.Image}}' "$(compose ps -q voice-dashboard)")
-[[ $current == "$(value CORE_VOICE_DASHBOARD_IMAGE)" && ( $current == "$stable" || $current == "$filter_only" || $current == "$image" ) ]] || {
+[[ $current == "$(value CORE_VOICE_DASHBOARD_IMAGE)" && ( $current == "$stable" || $current == "$filter_only" || $current == "$subtask_fix" || $current == "$image" ) ]] || {
   echo 'Versi dashboard production berbeda. Deployment dihentikan.' >&2; exit 1;
 }
 port=$(value CORE_DASHBOARD_PORT)
@@ -82,13 +83,18 @@ container=$(compose ps -q voice-dashboard)
 running_id=$(docker inspect --format '{{.Image}}' "$container")
 [[ $(docker inspect --format '{{.Config.Image}}' "$container") == "$image" ]]
 [[ $running_id == "$expected" || $running_id == "$(docker image inspect --format '{{.Id}}' "$image")" ]]
-docker exec "$container" sh -ec 'cd /usr/share/nginx/html && grep -q "ea-project-task-controls" assets/App-*.js'
+docker exec "$container" sh -ec '
+  cd /usr/share/nginx/html
+  grep -q "ea-project-task-controls" assets/App-*.js
+  grep -q "ea-meeting-detail" assets/App-*.js
+  grep -q "ea-meeting-row" assets/*.css
+'
 for attempt in {1..30}; do
   if [[ $(curl -fsS --max-time 4 "$url/coreanalytics-version.txt" 2>/dev/null) == 1.3.2 &&
         $(curl -fsS --max-time 4 "$url/" 2>/dev/null) == *assets/index-*.js* &&
         $(curl -s --max-time 4 -o /dev/null -w '%{http_code}' "$url/voice-api/api/enterprise-architecture/access") == 401 ]]; then
     trap - EXIT
-    echo "LIVE CoreAnalytics 1.3.2 — Filter divisi di Task & Timeline ($tag)"
+    echo "LIVE CoreAnalytics 1.3.2 — Task & Timeline dan Meeting & Updates ($tag)"
     exit 0
   fi
   sleep 2

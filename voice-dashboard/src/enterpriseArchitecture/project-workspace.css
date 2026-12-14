@@ -218,3 +218,28 @@
   .ea-project-task-controls label { order: -1; width: 100%; }
   .ea-project-task-controls select { flex: 1; min-width: 0; max-width: none; }
 }
+
+/* Keep the meeting list compact even for long titles and large invite lists. */
+.ea-project-records:has(.ea-meeting-row) { gap: .45rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.ea-project-record:has(.ea-meeting-row) { grid-template-columns: minmax(0, 1fr); padding: .52rem .8rem; container-type: inline-size; }
+.ea-meeting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .45rem 1rem; }
+.ea-meeting-summary h4, .ea-meeting-summary p span:nth-child(2) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ea-meeting-summary p { display: flex; gap: .5rem; align-items: center; font-size: .77rem; color: var(--ea-muted); margin-top: .18rem; }
+.ea-meeting-summary p span:not(:nth-child(2)) { flex: none; color: var(--ea-accent); }
+.ea-meeting-row .ea-project-record-actions { gap: .4rem; }
+.ea-meeting-row .ea-project-record-actions button { min-height: 2rem; padding: .35rem .65rem; font-size: .81rem; border-radius: .5rem; }
+.ea-meeting-row button.ea-meeting-show { color: var(--ea-accent); border-color: color-mix(in srgb, var(--ea-accent) 45%, transparent); }
+.ea-meeting-row button:enabled:hover { background: color-mix(in srgb, var(--ea-accent) 13%, transparent); }
+.ea-meeting-detail .ea-project-preview-body { grid-template-columns: minmax(0, 1fr); font-size: .91rem; overflow-wrap: anywhere; }
+.ea-meeting-detail .ea-project-preview-body h3 { font-size: 1.22rem; }
+.ea-meeting-people { display: grid; gap: .4rem; }
+.ea-meeting-people strong { color: var(--ea-ink); margin-right: .45rem; }
+.ea-meeting-detail .ea-meeting-actions-list { margin: 0; padding: .85rem; border: 1px solid var(--pm-line); }
+.ea-meeting-detail .ea-meeting-action-item { border-top: 1px solid var(--pm-line); padding: .45rem 0; }
+.ea-meeting-detail .ea-meeting-action-item button { flex: none; }
+.ea-meeting-detail .ea-meeting-action-item .ea-project-prose { color: var(--ea-ink); }
+@container (max-width: 44rem) {
+  .ea-meeting-row { grid-template-columns: minmax(0,1fr); }
+  .ea-meeting-row .ea-project-record-actions { justify-content: flex-start; gap: .27rem; }
+  .ea-meeting-row .ea-project-record-actions button { padding-inline: .4rem; font-size: .76rem; }
+}

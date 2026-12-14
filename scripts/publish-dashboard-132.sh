@@ -24,6 +24,8 @@ docker run --rm --network none --pull never --platform linux/amd64 --entrypoint 
   test "$(cat coreanalytics-version.txt)" = 1.3.2
   grep -q "ea-project-task-controls" assets/App-*.js
   grep -q "ea-project-task-controls" assets/*.css
+  grep -q "ea-meeting-row" assets/App-*.js
+  grep -q "ea-meeting-detail" assets/*.css
 '
 tag=v1.3.2-${id:7:12}
 image=$repo:$tag

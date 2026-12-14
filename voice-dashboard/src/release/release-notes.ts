@@ -167,10 +167,10 @@ const RELEASE_1_3_1: ReleaseNote = {
 export const APP_RELEASE: ReleaseNote = {
   version: RELEASE_NOTES_VERSION,
   date: '2026-12-14',
-  title: 'Filter divisi di Task & Timeline',
-  summary: 'Pilih divisi untuk melihat pekerjaan dan jadwal tim di dalam proyek.',
+  title: 'Filter divisi dan daftar meeting ringkas',
+  summary: 'Filter pekerjaan per divisi dan buka rincian meeting saat diperlukan.',
   sections: [
-    { title: 'Project Management', items: ['Filter berlaku untuk task dan subtask, termasuk subtask dengan divisi yang berbeda dari induknya.', 'Jumlah pekerjaan dan garis ketergantungan mengikuti filter. Pilihan disimpan per proyek di tab browser ini.', 'Setelah menyimpan subtask, Anda bisa langsung melanjutkan pekerjaan di timeline atau task induk tanpa memuat ulang halaman.'] },
+    { title: 'Project Management', items: ['Filter berlaku untuk task dan subtask, termasuk subtask dengan divisi yang berbeda dari induknya.', 'Jumlah pekerjaan dan garis ketergantungan mengikuti filter. Pilihan disimpan per proyek di tab browser ini.', 'Setelah menyimpan subtask, Anda bisa langsung melanjutkan pekerjaan di timeline atau task induk tanpa memuat ulang halaman.', 'Meeting & Updates menampilkan judul dan peserta. Buka Lihat detail untuk membaca notulen atau memproses persetujuan PIC. Pilih Presentasikan untuk membuka materi langsung dari daftar.'] },
   ],
   evidence: { label: 'Catatan versi', references: ['CoreAnalytics 1.3.2'], description: 'Pembaruan tampilan Task & Timeline di Project Management.' },
 };
