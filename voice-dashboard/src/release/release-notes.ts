@@ -1,6 +1,6 @@
 // Versions are reconstructed from dashboard image tags and source changes in
 // Git. These dates are Git snapshot dates, not unverified registry push times.
-export const RELEASE_NOTES_VERSION = '1.3.2';
+export const RELEASE_NOTES_VERSION = '1.3.3';
 
 export interface ReleaseNote {
   version: string;
@@ -164,8 +164,8 @@ const RELEASE_1_3_1: ReleaseNote = {
   evidence: { label: 'Catatan versi', references: ['CoreAnalytics 1.3.1'], description: 'Disusun dari perubahan yang disiapkan dalam workspace.' },
 };
 
-export const APP_RELEASE: ReleaseNote = {
-  version: RELEASE_NOTES_VERSION,
+const RELEASE_1_3_2: ReleaseNote = {
+  version: '1.3.2',
   date: '2026-12-14',
   title: 'Filter divisi dan daftar meeting ringkas',
   summary: 'Filter pekerjaan per divisi dan buka rincian meeting saat diperlukan.',
@@ -175,8 +175,24 @@ export const APP_RELEASE: ReleaseNote = {
   evidence: { label: 'Catatan versi', references: ['CoreAnalytics 1.3.2'], description: 'Pembaruan tampilan Task & Timeline di Project Management.' },
 };
 
+export const APP_RELEASE: ReleaseNote = {
+  version: RELEASE_NOTES_VERSION,
+  date: '2026-12-14',
+  title: 'Board di Project Management',
+  summary: 'Pantau task dan subtask per status di seluruh proyek atau buka Board di Task & Timeline untuk satu proyek.',
+  sections: [
+    { title: 'Board', items: [
+      'Pindahkan kartu ke kolom status lain dengan menyeretnya atau memilih status dari menu kartu. Gantt dan Board memakai data yang sama.',
+      'Klik kartu untuk membuka rincian pekerjaan. Gunakan tombol tambah di kolom untuk membuat task dengan status tersebut.',
+      'Filter divisi tetap berlaku saat beralih antara Gantt dan Board. Tab browser mengingat tampilan terakhir setelah halaman dimuat ulang.',
+    ] },
+  ],
+  evidence: { label: 'Catatan versi', references: ['CoreAnalytics 1.3.3'], description: 'Pembaruan tampilan Project Management di Enterprise Architecture.' },
+};
+
 export const RELEASE_HISTORY: readonly ReleaseNote[] = [
   APP_RELEASE,
+  RELEASE_1_3_2,
   RELEASE_1_3_1,
   RELEASE_1_3_0,
   RELEASE_1_2_0,

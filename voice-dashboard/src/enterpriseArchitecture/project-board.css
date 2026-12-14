@@ -1,0 +1,143 @@
+.ea-pm-gantt-board[data-view="board"] { grid-template-rows: auto minmax(0, 1fr); }
+.ea-pm [data-view="board"] .ea-pm-filters { padding: .85rem 1rem; }
+.ea-kanban {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(15rem, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  overflow-x: auto;
+  gap: .75rem;
+  padding: .2rem .85rem .85rem;
+  scroll-snap-type: x proximity;
+}
+.ea-project-tasks .ea-kanban { height: clamp(21rem, 59dvh, 60rem); }
+.ea-kanban-notice { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.ea-kanban-lane[data-status="todo"] { --lane: var(--pm-todo); }
+.ea-kanban-lane[data-status="doing"] { --lane: var(--pm-doing); }
+.ea-kanban-lane[data-status="blocked"] { --lane: var(--pm-blocked); }
+.ea-kanban-lane[data-status="done"] { --lane: var(--pm-done); }
+.ea-kanban-lane {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--lane) 18%, transparent);
+  border-radius: .8rem;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--lane) 10%, transparent), color-mix(in srgb, var(--lane) 3%, transparent));
+  scroll-snap-align: start;
+}
+.ea-kanban-lane[data-target] {
+  border-color: var(--lane);
+  background: color-mix(in srgb, var(--lane) 16%, transparent);
+}
+.ea-kanban-lane header, .ea-kanban-lane h4, .ea-kanban-person, .ea-kanban-project,
+.ea-kanban-parent, .ea-kanban-meta, .ea-kanban-meta > span, .ea-kanban-progress {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  min-width: 0;
+}
+.ea-kanban-lane header {
+  padding: .7rem;
+  color: var(--ea-muted);
+  font-size: .82rem;
+  font-variant-numeric: tabular-nums;
+  gap: .65rem;
+}
+.ea-kanban-lane h4 {
+  margin: 0;
+  padding: .28rem .5rem;
+  color: color-mix(in srgb, var(--lane) 65%, var(--ea-ink));
+  background: color-mix(in srgb, var(--lane) 16%, var(--ea-bg));
+  border-radius: .45rem;
+  font-weight: 700;
+  font-size: .75rem;
+  letter-spacing: .035em;
+  text-transform: uppercase;
+}
+.ea-kanban-stack {
+  overflow-y: auto;
+  min-height: 0;
+  padding: .12rem .6rem .65rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--pm-line) transparent;
+}
+.ea-kanban-stack > p {
+  border: 1px dashed var(--pm-line);
+  border-radius: .65rem;
+  color: var(--ea-muted);
+  text-align: center;
+  font-size: .8rem;
+  padding: 1.1rem .2rem;
+}
+.ea-kanban-card {
+  border: 1px solid var(--pm-line);
+  border-radius: .68rem;
+  background: color-mix(in srgb, var(--ea-panel) 94%, var(--lane));
+  box-shadow: 0 2px 6px #0001;
+  padding: .75rem;
+  min-width: 0;
+}
+.ea-kanban-card + .ea-kanban-card { margin-top: .55rem; }
+.ea-kanban-card:is(:hover, :focus-within) { border-color: var(--lane); }
+.ea-kanban-card[data-dragging] { opacity: .5; }
+.ea-pm .ea-kanban-card :is(.ea-kanban-open, .ea-kanban-project) {
+  background: none;
+  border: none;
+  min-height: 0;
+  text-align: left;
+  color: var(--ea-ink);
+  padding: 0;
+  width: 100%;
+  border-radius: .15rem;
+}
+.ea-pm .ea-kanban-card .ea-kanban-project { color: var(--ea-accent); font-size: .76rem; margin-bottom: .45rem; }
+.ea-kanban-project:hover span, .ea-kanban-open:hover strong { text-decoration: underline; text-underline-offset: .18em; }
+.ea-kanban-open { display: grid; gap: .65rem; }
+.ea-kanban-open strong {
+  font-size: .95rem;
+  line-height: 1.38;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.ea-kanban-card svg { flex-shrink: 0; }
+.ea-kanban-parent, .ea-kanban-person, .ea-kanban-meta, .ea-kanban-progress { font-size: .76rem; color: var(--ea-muted); line-height: 1.35; }
+.ea-kanban-parent { margin-bottom: -.4rem; }
+.ea-kanban-person > span:last-child, .ea-kanban-project span, .ea-kanban-parent span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.ea-kanban-person .ownership-avatar {
+  display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem;
+  color: white; font-weight: 700; font-size: .62rem; border-radius: 50%; flex: none;
+}
+.ea-kanban-meta { gap: .35rem .7rem; flex-wrap: wrap; }
+.ea-kanban-meta span { gap: .3rem; }
+.ea-kanban-meta [data-priority="urgent"] { color: var(--core-danger, #ff8f99); }
+.ea-kanban-meta [data-priority="high"] { color: var(--pm-blocked); }
+.ea-kanban-progress { margin-top: .36rem; font-variant-numeric: tabular-nums; }
+.ea-kanban-progress > span { flex: 1; height: .23rem; border-radius: 1rem; background: var(--pm-line); }
+.ea-kanban-progress i { display: block; height: 100%; background: var(--lane); border-radius: inherit; }
+.ea-pm .ea-kanban-action {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin-inline-start: auto;
+  width: 1.75rem;
+  min-height: 1.75rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: .45rem;
+  background: transparent;
+  color: var(--ea-muted);
+}
+.ea-pm .ea-kanban-action:is(:hover, :focus-within) { color: var(--ea-ink); background: var(--ea-panel); border-color: var(--lane); }
+.ea-kanban-action select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+@media (pointer: coarse) {
+  .ea-pm .ea-kanban-action { width: 2.4rem; min-height: 2.4rem; border-color: var(--pm-line); }
+}

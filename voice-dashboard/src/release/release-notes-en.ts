@@ -3,6 +3,18 @@ import type { ReleaseNote } from './release-notes';
 type Translation = Omit<ReleaseNote, 'version' | 'date'>;
 
 export const ENGLISH_RELEASES: Record<string, Translation> = {
+  '1.3.3': {
+    title: 'Board view in Project Management',
+    summary: 'Track tasks and subtasks by status across projects or open the board in Task & Timeline for a single project.',
+    sections: [
+      { title: 'Board', items: [
+        'Drag a card to another column or use its status menu. Gantt and Board share the same tasks.',
+        'Click a card to open its details. Use the plus button in a column to create a task with that status.',
+        'The division filter stays active when switching views. Reloading the browser tab restores the last view.',
+      ] },
+    ],
+    evidence: { label: 'Release notes', references: ['CoreAnalytics 1.3.3'], description: 'Project Management update in Enterprise Architecture.' },
+  },
   '1.3.2': {
     title: 'Division filter and compact meeting list',
     summary: 'Filter work by division and open meeting details on demand.',

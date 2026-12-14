@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { departments } from './model';
 import type { Activity } from './model';
-import { dependencyOptions, isProjectDate, projectDates, projectDivision, projectTaskConflict, taskDateLabel, taskStatuses, taskPriorities, yearEnd, yearStart } from './projectTimeline';
+import { progressForStatus, dependencyOptions, isProjectDate, projectDates, projectDivision, projectTaskConflict, taskDateLabel, taskStatuses, taskPriorities, yearEnd, yearStart } from './projectTimeline';
 import type { ProjectTask } from './projectTimeline';
 import { Avatar } from '../dataStudio/OwnershipPicker';
 import { ProjectCustomFields } from './ProjectCustomFields';
@@ -196,7 +196,7 @@ function TaskForm({ mentionOptions, userId, dialogReady, task, project, tasks, r
       <label className="ea-task-status-field" data-status={status}>Status<select value={status} onChange={event => {
         const next = event.target.value as ProjectTask['status'];
         setStatus(next);
-        setProgress(next === 'done' ? 100 : Math.min(progress, 99));
+        setProgress(progressForStatus(next, progress));
       }}>{Object.entries(taskStatuses).map(([id, label]) => <option value={id} key={id}>{label}</option>)}</select></label>
       <label className="ea-task-priority" data-priority={priority}>Prioritas<span className="ea-task-priority-control"><span aria-hidden="true">⚑</span><select aria-label="Prioritas" value={priority} onChange={event => setPriority(event.target.value as keyof typeof taskPriorities)}>{Object.entries(taskPriorities).map(([id, label]) => <option value={id} key={id}>{label}</option>)}</select></span></label>
       <label className="ea-task-progress">Progres (%)<input type="number" value={progress} min={0} max={status === 'done' ? 100 : 99} disabled={status === 'done'}

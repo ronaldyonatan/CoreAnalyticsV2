@@ -9,6 +9,10 @@ export const taskStatuses = {
   done: 'Selesai',
 };
 
+export function progressForStatus(status: keyof typeof taskStatuses, progress: number) {
+  return status === 'done' ? 100 : Math.min(progress, 99);
+}
+
 export const taskPriorities = { none: 'Belum ditetapkan', urgent: 'Mendesak', high: 'Tinggi', normal: 'Normal', low: 'Rendah' } as const;
 
 export type ProjectTask = TaskDetails & {
