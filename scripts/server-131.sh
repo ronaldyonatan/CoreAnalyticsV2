@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Executed only on ECS via scripts/deploy-production-131.sh.
-set -euo pipefail
+set -Eeuo pipefail
+phase='pemeriksaan target'
+trap 'rc=$?; echo "Gagal pada $phase (ECS, baris $LINENO, status $rc)." >&2' ERR
 umask 077
 stage=$(cd "$(dirname "$0")" && pwd)
 [[ $stage =~ ^/tmp/ca131\.[A-Za-z0-9]+$ ]]
@@ -13,7 +15,7 @@ value() { awk -v key="$1" 'index($0,key "=")==1 { value=substr($0,length(key)+2)
 compose() { bash scripts/compose-native.sh "$@"; }
 [[ $(value STUDIO_PARQUET_STORAGE) == oss ]]
 registry=container-registry-1-registry.ap-southeast-5.cr.aliyuncs.com/poc-acs/coreanalytics
-declare -A images ids
+declare -A images ids verified
 while read -r repo tag expected; do
   [[ $repo =~ ^(voice-dashboard|studio-worker|parquet-reader)$ && $tag =~ ^v1\.3\.1-[a-f0-9]{12}$ && $expected =~ ^sha256:[a-f0-9]{64}$ ]]
   images[$repo]=$registry/$repo:$tag
@@ -52,13 +54,35 @@ if [[ $1 == check ]]; then
 fi
 [[ $1 == deploy && $2 =~ ^[a-zA-Z_][a-zA-Z_0-9]*$ ]]
 migrator=$2
+verify_image() {
+  local name=$1 ref=${images[$1]} expected=${ids[$1]} actual
+  echo "Memeriksa $ref"
+  actual=$(docker image inspect --format '{{.Id}}' "$ref") || {
+    echo "Image $ref belum tersedia di ECS." >&2
+    return 1
+  }
+  [[ $actual =~ ^sha256:[0-9a-f]{64}$ ]]
+  if [[ $actual != "$expected" && $actual != "${verified[$name]:-}" ]]; then
+    echo "ID Docker $actual berbeda dari $expected. Memeriksa digest konfigurasi arsip di ECS."
+    docker image save "$ref" | python3 "$stage/verify-image-131.py" "$expected"
+    [[ $(docker image inspect --format '{{.Id}}' "$ref") == "$actual" ]]
+  fi
+  verified[$name]=$actual
+  echo "Image $name terverifikasi."
+}
+phase='verifikasi tiga image'
 for repo in studio-worker voice-dashboard parquet-reader; do
+  verify_image "$repo"
+done
+for repo in studio-worker voice-dashboard parquet-reader; do
+  phase="push dan pull registry Aliyun ($repo)"
   image=${images[$repo]}
-  [[ $(docker image inspect --format '{{.Id}}' "$image") == "${ids[$repo]}" ]]
+  [[ $(docker image inspect --format '{{.Id}}' "$image") == "${verified[$repo]}" ]]
   docker push "$image"
   docker pull --platform linux/amd64 "$image"
-  [[ $(docker image inspect --format '{{.Id}}' "$image") == "${ids[$repo]}" ]]
+  verify_image "$repo"
 done
+phase='konfigurasi Compose'
 root=/var/lib/coreanalytics/forensics
 uid=$(value CORE_STUDIO_UID)
 gid=$(value CORE_STUDIO_GID)
@@ -78,7 +102,7 @@ if [[ -n $(compose ps -q ea-invitation-worker 2>/dev/null || true) ]]; then serv
 started=false
 rollback() {
   local rc=$?
-  trap - EXIT
+  trap - EXIT ERR
   set +e
   echo "Rilis gagal. Memulihkan konfigurasi dari $backup. Migrasi yang telah commit tetap tersimpan." >&2
   if [[ $started == true && ! -f $backup/$overlay ]]; then
@@ -114,7 +138,9 @@ lines = [line for line in profile.read_text().splitlines() if line.partition('='
 profile.write_text('\n'.join(lines+[k+'='+v for k,v in settings.items()])+'\n')
 PY
 compose config --quiet
+phase='uji akses PostgreSQL dan OSS'
 compose run --rm --no-deps -T --entrypoint python historical-validation-worker - < "$stage/probe-oss-131.py"
+phase='migrasi PostgreSQL'
 echo "Masukkan password PostgreSQL untuk $migrator saat diminta."
 docker run --rm -it --network bridge \
   --mount "type=bind,src=$db_ca,dst=/tmp/postgres-ca.crt,readonly" \
@@ -123,6 +149,7 @@ docker run --rm -it --network bridge \
   -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/tmp/postgres-ca.crt postgres:16-alpine \
   psql -X -W -v ON_ERROR_STOP=1 -U "$migrator" -d coreanalytics -f /tmp/migration.sql
 # Check the migration as the restricted logins before replacing the existing web service.
+phase='verifikasi izin setelah migrasi'
 compose run --rm --no-deps -T --entrypoint python historical-validation-worker - <<'PY'
 import os, psycopg
 from historical_validation_main import oss_configuration, configured_storage, check_privileges
@@ -137,6 +164,7 @@ if not enabled() or not overview(uuid4()).get('success'):
     raise SystemExit('Pemeriksaan tanda tangan dan fungsi ringkasan gagal.')
 PY
 started=true
+phase='startup worker forensik'
 compose up -d --no-deps --no-build --pull never historical-validation-worker
 worker=$(compose ps -q historical-validation-worker)
 healthy() { [[ $(docker inspect --format '{{.State.Health.Status}}' "$worker") == healthy ]]; }
@@ -145,6 +173,7 @@ for attempt in {1..30}; do
   sleep 2
 done
 healthy || { echo 'Worker forensik belum sehat.' >&2; exit 1; }
+phase='startup layanan dan pemeriksaan HTTP'
 compose up -d --no-deps --no-build --pull never --force-recreate "${services[@]}"
 port=$(value CORE_DASHBOARD_PORT)
 url=http://127.0.0.1:${port:-18080}
@@ -176,7 +205,8 @@ for service in "${services[@]}" historical-validation-worker; do
     voice-dashboard) repo=voice-dashboard ;;
     *) repo=parquet-reader ;;
   esac
-  [[ $(docker inspect --format '{{.Image}}' "$(compose ps -q "$service")") == "${ids[$repo]}" ]]
+  running_id=$(docker inspect --format '{{.Image}}' "$(compose ps -q "$service")")
+  [[ $running_id == "${ids[$repo]}" || $running_id == "${verified[$repo]}" ]]
 done
 healthy
 compose ps
