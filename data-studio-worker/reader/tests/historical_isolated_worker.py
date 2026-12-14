@@ -1,0 +1,97 @@
+"""Runs only against a synthetic throwaway PostgreSQL container."""
+import datetime
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import time
+import uuid
+from zoneinfo import ZoneInfo
+import psycopg
+import pyarrow as pa
+import pyarrow.parquet as pq
+from historical_audit_storage import LocalAuditStorage
+from historical_validation_main import check_privileges
+from historical_validation_store import HistoricalStore
+from historical_validation_worker import process_one
+from parquet_reader import read_page
+
+ROOT=Path('/work'); AUDIT=ROOT/'audit';AUDIT.mkdir(mode=0o700)
+USER=str(uuid.uuid4());DATASET=str(uuid.uuid4());GROUP=str(uuid.uuid4());MENU=str(uuid.uuid4())
+SCHEMA={'type':'struct','fields':[{'name':'id','type':'integer'},{'name':'day','type':'date'},{'name':'amount','type':'integer'}]}
+BASE=dict(host='127.0.0.1',port=5432,dbname='coreanalytics',password='fixture-password',connect_timeout=5)
+def connect(role): return psycopg.connect(**BASE,user=role)
+def control(action,**fields):
+    epoch=int(time.time());nonce=str(uuid.uuid4());payload=json.dumps({'action':action,**fields},separators=(',',':'))
+    context=f'{USER}|DATASET|{DATASET}|{epoch}|{nonce}'
+    signature=hmac.new(bytes.fromhex('12'*32),f'historical-validation-v1|{context}|{payload}'.encode(),hashlib.sha256).hexdigest()
+    with connect('coreanalytics_app') as conn:
+        return conn.execute('SELECT ca_studio.historical_validation_control(%s,%s,%s,%s,%s,%s)',(USER,DATASET,epoch,nonce,payload,signature)).fetchone()[0]
+def snapshot(rows):
+    run=str(uuid.uuid4());out=ROOT/run/'output-0';out.mkdir(parents=True)
+    pq.write_table(pa.table({'id':pa.array([r[0] for r in rows],type=pa.int32()),'day':pa.array([r[1] for r in rows],type=pa.date32()),'amount':pa.array([r[2] for r in rows],type=pa.int32())}),out/'part-00000.parquet')
+    (out/'_SUCCESS').touch();(ROOT/run/'manifest.json').write_text(json.dumps({'version':1,'run_id':run,'outputs':[{'id':'output','path':'output-0','row_count':len(rows),'schema':SCHEMA}]}))
+    output=str(uuid.uuid4())
+    with connect('postgres') as conn:
+        conn.execute("INSERT INTO ca_studio.job_run VALUES(%s,'DATASET',%s,%s,'SUCCEEDED',1,1,clock_timestamp())",(run,DATASET,USER))
+        conn.execute("INSERT INTO ca_studio.pipeline_output VALUES(%s,%s,'output','fixture',%s,%s,%s::jsonb,false)",(output,run,run+'/output-0',len(rows),json.dumps(SCHEMA)))
+    return output,run
+
+with connect('postgres') as conn:
+    conn.execute('INSERT INTO ca_identity.user_account VALUES(%s,true,false)',(USER,))
+    conn.execute('INSERT INTO ca_identity.user_group VALUES(%s,true)',(GROUP,))
+    conn.execute('INSERT INTO ca_identity.user_group_member VALUES(%s,%s)',(USER,GROUP))
+    conn.execute("INSERT INTO ca_identity.menu VALUES(%s,'DATA_STUDIO',true)",(MENU,))
+    conn.execute('INSERT INTO ca_identity.group_menu_access VALUES(%s,%s,true)',(GROUP,MENU))
+    conn.execute("INSERT INTO ca_studio.object_catalog VALUES('DATASET',%s,'NATIVE_STORED_DATASET',1)",(DATASET,))
+    conn.execute("INSERT INTO ca_studio.object_owner VALUES('DATASET',%s,%s)",(DATASET,USER))
+    conn.execute("INSERT INTO ca_studio.object_document VALUES('DATASET',%s,1,'{\"source\":\"POSTGRES_NATIVE\"}')",(DATASET,))
+today=datetime.datetime.now(ZoneInfo('Asia/Jakarta')).date();past=today-datetime.timedelta(days=1)
+old,_=snapshot([(1,past,10),(2,today,20)])
+store=HistoricalStore(lambda: connect('coreanalytics_pipeline_worker'),ROOT,LocalAuditStorage(AUDIT))
+with connect('coreanalytics_pipeline_worker') as conn: check_privileges(conn)
+store.ping()
+setup=control('PREPARE',keys=['id'],date_column='day',grace_days=0,reviewer_user_id=USER)
+assert setup['success'] and process_one(store)
+state=control('VIEW')['data'];assert state['state']=='ready' and state['active_output_id']==old
+candidate,candidate_run=snapshot([(1,past,11),(2,today,21),(3,today,33)])
+assert process_one(store)
+state=control('VIEW')['data'];assert state['state']=='pending' and state['candidate_output_id']==candidate
+with connect('postgres') as conn:
+    snap=conn.execute('SELECT ca_studio.c1_native_stored_snapshot(%s)',(DATASET,)).fetchone()[0]
+page=read_page(ROOT,{'run_id':snap['run_id'],'node_id':'output','page':1})
+assert {int(row[0]):int(row[2]) for row in page['rows']}=={1:10,2:21,3:33}
+event=next(e for e in state['events'] if e.get('audit_id'))
+receipt=control('AUDIT',audit_id=event['audit_id'])['data']
+delta=LocalAuditStorage(AUDIT).read_page(receipt)['items'][0]
+assert delta['old']['amount']==10 and delta['new']['amount']==11
+stale_generation=state['generation']
+newer,_=snapshot([(1,past,12),(2,today,25),(3,today,33),(4,today,44)])
+assert not control('DECIDE',candidate_output_id=candidate,generation=stale_generation,approve=True)['success']
+assert process_one(store)
+state=control('VIEW')['data'];assert state['state']=='pending' and state['candidate_output_id']==newer
+with connect('postgres') as conn:
+    snap=conn.execute('SELECT ca_studio.c1_native_stored_snapshot(%s)',(DATASET,)).fetchone()[0]
+page=read_page(ROOT,{'run_id':snap['run_id'],'node_id':'output','page':1})
+assert {int(row[0]):int(row[2]) for row in page['rows']}=={1:10,2:25,3:33,4:44}
+event=next(e for e in state['events'] if e.get('audit_id'))
+latest=LocalAuditStorage(AUDIT).read_page(control('AUDIT',audit_id=event['audit_id'])['data'])['items'][0]
+assert latest['old']['amount']==10 and latest['new']['amount']==12
+with connect('postgres') as conn:
+    conn.execute("UPDATE ca_studio.historical_validation_retired_candidate SET not_before=clock_timestamp()-interval '1 second' WHERE output_version_id=%s",(candidate,))
+assert store.retire_one() and not (ROOT/candidate_run/'output-0').exists()
+assert LocalAuditStorage(AUDIT).read_page(receipt)['items'][0]['new']['amount']==11
+assert control('DECIDE',candidate_output_id=newer,generation=state['generation'],approve=True)['success']
+assert control('VIEW')['data']['active_output_id']==newer
+with connect('postgres') as conn:
+    conn.execute("INSERT INTO ca_studio.historical_validation_event(dataset_id,generation,candidate_output_id,action) SELECT %s,999,%s,'CHECKING' FROM generate_series(1,55)",(DATASET,newer))
+def history(before=0,actor=USER,invalid=False):
+    epoch=int(time.time());nonce=str(uuid.uuid4());context=f'{actor}|DATASET|{DATASET}|{epoch}|{nonce}'
+    signature=hmac.new(bytes.fromhex('12'*32),f'historical-history-v1|{context}|{before}'.encode(),hashlib.sha256).hexdigest()
+    with connect('coreanalytics_app') as conn:
+        return conn.execute('SELECT ca_studio.historical_validation_history(%s,%s,%s,%s,%s,%s)',(actor,DATASET,epoch,nonce,before,'0'*64 if invalid else signature)).fetchone()[0]
+first=history();assert first['success'] and len(first['data']['items'])==50 and first['data']['next_before']
+second=history(first['data']['next_before']);assert second['success'] and second['data']['items'] and second['data']['items'][0]['event_id'] < first['data']['items'][-1]['event_id']
+assert not history(invalid=True)['success'] and not history(actor=str(uuid.uuid4()))['success']
+print('PASS: real worker, setup, refresh, audit, retention, PIC approval and authorized paginated history')
