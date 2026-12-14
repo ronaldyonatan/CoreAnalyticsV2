@@ -16,9 +16,10 @@ read -r repo tag expected < "$stage/images-132.lock"
 [[ $repo == voice-dashboard && $expected =~ ^sha256:[0-9a-f]{64}$ && $tag == "v1.3.2-${expected:7:12}" ]]
 base=container-registry-1-registry.ap-southeast-5.cr.aliyuncs.com/poc-acs/coreanalytics/voice-dashboard
 image=$base:$tag
-previous=$base:v1.3.1-02595967c2cc
+stable=$base:v1.3.1-02595967c2cc
+filter_only=$base:v1.3.2-9fde8a4eda87
 current=$(docker inspect --format '{{.Config.Image}}' "$(compose ps -q voice-dashboard)")
-[[ $current == "$(value CORE_VOICE_DASHBOARD_IMAGE)" && ( $current == "$previous" || $current == "$image" ) ]] || {
+[[ $current == "$(value CORE_VOICE_DASHBOARD_IMAGE)" && ( $current == "$stable" || $current == "$filter_only" || $current == "$image" ) ]] || {
   echo 'Versi dashboard production berbeda. Deployment dihentikan.' >&2; exit 1;
 }
 port=$(value CORE_DASHBOARD_PORT)
@@ -44,7 +45,7 @@ docker pull --platform linux/amd64 "$image"
 verify
 phase='pembaruan dashboard'
 start_dashboard() { compose up -d --no-deps --no-build --pull never --force-recreate voice-dashboard; }
-if [[ $current == "$previous" ]]; then
+if [[ $current != "$image" ]]; then
   backup=$(mktemp -d /root/coreanalytics-rollback-132.XXXXXXXX)
   cp -p "$profile" "$backup/"
   started=false
@@ -59,7 +60,7 @@ if [[ $current == "$previous" ]]; then
     exit "$rc"
   }
   trap rollback EXIT
-  python3 - "$profile" "$previous" "$image" <<'PY'
+  python3 - "$profile" "$current" "$image" <<'PY'
 import sys
 from pathlib import Path
 profile, old, new = sys.argv[1:]

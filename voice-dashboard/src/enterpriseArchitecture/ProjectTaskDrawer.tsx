@@ -23,6 +23,7 @@ const TaskDetailsEditor = lazy(() => import('./TaskDetailsEditor'));
 type Props = {
   project: Activity;
   task?: ProjectTask;
+  returnToParent: boolean;
   tasks: ProjectTask[];
   people: string[];
   divisions: string[];
@@ -42,7 +43,7 @@ type Props = {
   onViewProject?: () => void;
 };
 
-export function ProjectTaskDrawer({ project, task, tasks, people, divisions, fields, onFieldsChange, actor, team, records, onUpdateTask, onUpdateRecord, onClose, onEditTask, onAddSubtask, onSave, onDelete, onProjection, onViewProject }: Props) {
+export function ProjectTaskDrawer({ project, task, returnToParent, tasks, people, divisions, fields, onFieldsChange, actor, team, records, onUpdateTask, onUpdateRecord, onClose, onEditTask, onAddSubtask, onSave, onDelete, onProjection, onViewProject }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [formDirty, setFormDirty] = useState(false);
   useEffect(() => {
@@ -74,6 +75,12 @@ export function ProjectTaskDrawer({ project, task, tasks, people, divisions, fie
   const children = task ? tasks.filter(item => item.parentId === task.id) : [];
   const parent = task ? tasks.find(item => item.id === task.parentId) : undefined;
   const close = () => animateClose(onClose);
+  // Returning to the parent reuses this open dialog. Exit animations retain
+  // their final transform and must only run when the dialog is unmounted.
+  const save = (next: ProjectTask) => {
+    if (returnToParent) onSave(next);
+    else animateClose(() => onSave(next));
+  };
   const kind = task?.parentId ? 'Subtask' : 'Task';
 
   return <dialog ref={dialog} className={`ea-pm-drawer ea-folder-dialog ${task ? 'ea-pm-drawer-task' : 'ea-pm-drawer-project'}`} aria-labelledby="ea-pm-drawer-title"
@@ -81,7 +88,7 @@ export function ProjectTaskDrawer({ project, task, tasks, people, divisions, fie
     <EaFolderHeader titleId="ea-pm-drawer-title" title={task ? (editing ? `Detail ${kind.toLowerCase()}` : `Tambah ${kind.toLowerCase()}`) : project.name} context={task ? project.name : project.source === 'independent' ? 'Proyek di luar RKAT' : 'Annual RKAT'} closeLabel="Tutup detail proyek" onClose={close} />
     {task ? <div className="ea-task-workspace"><TaskForm key={task.id} task={task} project={project} tasks={tasks} parent={parent} children={children}
       mentionOptions={mentionOptions} userId={actor.id} dialogReady={dialogReady} records={records} onOpenRecord={(record, origin) => setOpenedRecord({ record, origin })}
-      editing={editing} people={people} divisions={divisions} onSave={next => animateClose(() => onSave(next))} onClose={close}
+      editing={editing} people={people} divisions={divisions} onSave={save} onClose={close}
       fields={fields} onFieldsChange={onFieldsChange} onDirty={setFormDirty} onAddSubtask={onAddSubtask} onEditTask={onEditTask} onDelete={id => animateClose(() => onDelete(id))} />
       <TaskSidePanel mentionOptions={mentionOptions} key={`panel-${task.id}`} task={task} tasks={tasks} records={records} actor={actor} saved={editing} dirty={formDirty} onEditTask={onEditTask} onOpenRecord={(record, origin) => setOpenedRecord({ record, origin })} onUpdate={update => onUpdateTask(task.id, update)} />
       {dialogReady && openedRecord && <ProjectRecordDialog kind={openedRecord.record.kind} record={openedRecord.record} origin={openedRecord.origin} owner={openedRecord.record.owner} projectName={project.name} onCancel={() => setOpenedRecord(null)} onSave={record => { onUpdateRecord(record); setOpenedRecord(null); }} />}</div> :

@@ -7,7 +7,7 @@ export const ENGLISH_RELEASES: Record<string, Translation> = {
     title: 'Division filter in Task & Timeline',
     summary: 'Select a division to focus on its work and schedule within a project.',
     sections: [
-      { title: 'Project Management', items: ['Filter tasks and subtasks by their own division, even when the parent belongs to a different division.', 'Counts and dependency arrows follow the filter. Your choice is saved per project in this browser tab.'] },
+      { title: 'Project Management', items: ['Filter tasks and subtasks by their own division, even when the parent belongs to a different division.', 'Counts and dependency arrows follow the filter. Your choice is saved per project in this browser tab.', 'Saving a subtask returns you to the timeline or its parent task without requiring a page refresh.'] },
     ],
     evidence: { label: 'Release notes', references: ['CoreAnalytics 1.3.2'], description: 'Task & Timeline update in Project Management.' },
   },

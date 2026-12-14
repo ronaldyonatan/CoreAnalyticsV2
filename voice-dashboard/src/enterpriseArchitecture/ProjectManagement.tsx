@@ -33,8 +33,8 @@ type Props = {
   onAtlas: () => void;
   onProjection: (id: string) => void;
 };
-type Drawer = { projectId: string; task?: ProjectTask };
-type ProjectNavigation = { view?: 'gantt' | 'calendar'; projectId?: string | null; drawerProjectId?: string; drawerTaskId?: string; drawerNewTask?: boolean; drawerParentId?: string; openMeetingTab?: boolean; editorOpen?:boolean; editorId?:string };
+type Drawer = { projectId: string; task?: ProjectTask; fromParent?: boolean };
+type ProjectNavigation = { view?: 'gantt' | 'calendar'; projectId?: string | null; drawerProjectId?: string; drawerTaskId?: string; drawerNewTask?: boolean; drawerParentId?: string; fromParent?: boolean; openMeetingTab?: boolean; editorOpen?:boolean; editorId?:string };
 const all = '*';
 const unassigned = 'Belum ditetapkan';
 const quarters = ['Q1', 'Q2', 'Q3', 'Q4'];
@@ -53,7 +53,7 @@ export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tas
     const project = projects.find(item => item.id === restored?.drawerProjectId);
     if (!project) return null;
     if (restored?.drawerNewTask) return { projectId: project.id, task: newProjectTask(project, (tasksByProject?.[project.id] ?? []).find(item => item.id === restored.drawerParentId)) };
-    if (restored?.drawerTaskId) { const task = (tasksByProject?.[project.id] ?? []).find(item => item.id === restored.drawerTaskId); return task ? { projectId: project.id, task } : null; }
+    if (restored?.drawerTaskId) { const task = (tasksByProject?.[project.id] ?? []).find(item => item.id === restored.drawerTaskId); return task ? { projectId: project.id, task, fromParent: restored.fromParent } : null; }
     return { projectId: project.id };
   });
   const [projectEditor, setProjectEditor] = useState<{ project?: Activity; origin: DOMRect | null } | null>(() => {
@@ -69,7 +69,7 @@ export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tas
   const [ganttHeight, setGanttHeight] = useState<number>();
   useEffect(() => {
     const savedTask = drawer?.task && (tasksByProject?.[drawer.projectId] ?? []).some(task => task.id === drawer.task?.id);
-    writeNavigation<ProjectNavigation>(`ea-projects:${year}`, actor.id, { view, projectId, openMeetingTab, drawerProjectId:drawer?.projectId, drawerTaskId:savedTask ? drawer?.task?.id : undefined, drawerNewTask:!!drawer?.task && !savedTask, drawerParentId:drawer?.task?.parentId ?? undefined, editorOpen:!!projectEditor, editorId:projectEditor?.project?.id });
+    writeNavigation<ProjectNavigation>(`ea-projects:${year}`, actor.id, { view, projectId, openMeetingTab, drawerProjectId:drawer?.projectId, drawerTaskId:savedTask ? drawer?.task?.id : undefined, drawerNewTask:!!drawer?.task && !savedTask, drawerParentId:drawer?.task?.parentId ?? undefined, fromParent:drawer?.fromParent, editorOpen:!!projectEditor, editorId:projectEditor?.project?.id });
   }, [actor.id, year, view, projectId, openMeetingTab, drawer, tasksByProject, projectEditor]);
   const periodLabels = scale === 'months' ? months : quarters;
   const records = useMemo(() => projects.map(project => ({
@@ -100,6 +100,9 @@ export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tas
     { label: 'Selesai', value: matchingTasks.filter(task => task.status === 'done').length },
   ];
   const active = records.find(record => record.project.id === drawer?.projectId);
+  const returnParent = drawer?.fromParent && drawer.task?.parentId
+    ? active?.tasks.find(item => item.id === drawer.task?.parentId)
+    : undefined;
   const workspace = records.find(record => record.project.id === projectId);
   useLayoutEffect(() => {
     if (view !== 'gantt' || workspace) return;
@@ -217,7 +220,8 @@ export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tas
       onBack={() => onDock(() => setProjectId(null), 'back')} onProjection={() => onProjection(workspace.project.id)}
       selectedTaskId={selectedRow?.projectId === workspace.project.id ? selectedRow.taskId : undefined}
       onAddTask={() => addTask(workspace.project)} onEditTask={task => { setSelectedRow({ projectId: workspace.project.id, taskId: task.id }); setDrawer({ projectId: workspace.project.id, task }); }} />}
-    {active && drawer && <ProjectTaskDrawer project={active.project} tasks={active.tasks} task={drawer.task ? active.tasks.find(item => item.id === drawer.task?.id) ?? drawer.task : undefined}
+    {active && drawer && <ProjectTaskDrawer key={drawer.task ? 'task' : 'project'} returnToParent={!!returnParent}
+      project={active.project} tasks={active.tasks} task={drawer.task ? active.tasks.find(item => item.id === drawer.task?.id) ?? drawer.task : undefined}
       actor={actor} records={workspaceByProject?.[active.project.id]?.records ?? []} team={workspaceByProject?.[active.project.id]?.team}
       onUpdateRecord={record => onWorkspaceChange(active.project.id, previous => ({ ...previous, records: previous.records.map(item => item.id === record.id ? record : item) }))}
       onUpdateTask={(id, update) => onTasksChange(active.project.id, active.tasks.map(item => item.id === id ? update(item) : item))}
@@ -225,14 +229,14 @@ export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tas
       onFieldsChange={fields => onWorkspaceChange(active.project.id, previous => ({ ...previous, customFields: fields }))}
       people={people} divisions={divisions} onClose={() => setDrawer(null)}
       onAddSubtask={(parent, name) => onTasksChange(active.project.id, [...active.tasks.map(item => item.id === parent.id ? taskActivity(item, actor, `Menambahkan subtask: ${name}`) : item), taskActivity({ ...newProjectTask(active.project, parent), name }, actor, 'Subtask dibuat')])}
-      onEditTask={task => { setSelectedRow({ projectId: active.project.id, taskId: task.id }); setDrawer({ projectId: active.project.id, task }); }}
+      onEditTask={task => { setSelectedRow({ projectId: active.project.id, taskId: task.id }); setDrawer({ projectId: active.project.id, task, fromParent: !!task.parentId && task.parentId === drawer.task?.id }); }}
       onSave={task => {
         const old = active.tasks.find(item => item.id === task.id);
         const updated = recordTaskChanges(old, task, actor);
         const tasks = old ? active.tasks.map(item => item.id === task.id ? updated : item) : [...active.tasks, updated];
         onTasksChange(active.project.id, tasks);
         setOpenProjects(previous => new Set([...previous, active.project.id]));
-        setDrawer(task.parentId ? { projectId: active.project.id, task: tasks.find(item => item.id === task.parentId) } : null);
+        setDrawer(returnParent ? { projectId: active.project.id, task: returnParent } : null);
       }}
       onDelete={id => {
         const removed = active.tasks.find(item => item.id === id);

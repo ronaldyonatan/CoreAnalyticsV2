@@ -170,7 +170,7 @@ export const APP_RELEASE: ReleaseNote = {
   title: 'Filter divisi di Task & Timeline',
   summary: 'Pilih divisi untuk melihat pekerjaan dan jadwal tim di dalam proyek.',
   sections: [
-    { title: 'Project Management', items: ['Filter berlaku untuk task dan subtask, termasuk subtask dengan divisi yang berbeda dari induknya.', 'Jumlah pekerjaan dan garis ketergantungan mengikuti filter. Pilihan disimpan per proyek di tab browser ini.'] },
+    { title: 'Project Management', items: ['Filter berlaku untuk task dan subtask, termasuk subtask dengan divisi yang berbeda dari induknya.', 'Jumlah pekerjaan dan garis ketergantungan mengikuti filter. Pilihan disimpan per proyek di tab browser ini.', 'Setelah menyimpan subtask, Anda bisa langsung melanjutkan pekerjaan di timeline atau task induk tanpa memuat ulang halaman.'] },
   ],
   evidence: { label: 'Catatan versi', references: ['CoreAnalytics 1.3.2'], description: 'Pembaruan tampilan Task & Timeline di Project Management.' },
 };
