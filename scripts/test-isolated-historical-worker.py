@@ -1,5 +1,6 @@
 """Run the real worker against a disposable, synthetic PostgreSQL instance."""
 import os
+import sys
 from pathlib import Path
 import subprocess
 import tempfile
@@ -29,23 +30,41 @@ def main():
             time.sleep(.5)
         else: raise RuntimeError('ISOLATED_DATABASE_NOT_READY')
         schema=(ROOT/'data-studio-worker/reader/tests/historical_isolated_schema.sql').read_text()
-        migration=(ROOT/'voice-auth-backend/migrations/115_local_historical_validation_gate.sql').read_text()
-        history_migration=(ROOT/'voice-auth-backend/migrations/116_local_historical_forensics_history.sql').read_text()
-        grants='''
-GRANT EXECUTE ON FUNCTION ca_studio.historical_validation_control(uuid,uuid,bigint,uuid,text,text) TO coreanalytics_app;
-GRANT EXECUTE ON FUNCTION ca_studio.historical_validation_worker_ping(uuid),
- ca_studio.historical_validation_claim(uuid,integer),ca_studio.historical_validation_setup_heartbeat(uuid,bigint,uuid,integer),
- ca_studio.historical_validation_setup_finish(uuid,bigint,uuid,boolean),ca_studio.historical_validation_heartbeat(uuid,uuid,bigint,uuid,integer),
- ca_studio.historical_validation_worker_fail(uuid,uuid,bigint,uuid),ca_studio.historical_validation_retire_claim(uuid),
- ca_studio.historical_validation_retire_finish(uuid,uuid),
- ca_studio.historical_validation_worker_complete(uuid,uuid,uuid,bigint,uuid,jsonb,uuid,text,bigint,uuid,uuid,bigint) TO coreanalytics_pipeline_worker;
-'''
-        run(['docker','exec','-i',NAME,'psql','-q','-X','-U','postgres','-d','coreanalytics','-v','ON_ERROR_STOP=1'],data=(schema+'\n'+migration+'\n'+history_migration+'\n'+grants).encode())
+        migrations = ROOT/'voice-auth-backend/migrations'
+        def source(number):
+            path, = migrations.glob(number+'_*.sql')
+            return path.read_text()
+        def function(number, start, end):
+            sql=source(number)
+            return sql[sql.index(start):sql.index(end,sql.index(start))+len(end)]
+        schema += """
+CREATE SCHEMA ca_ea;
+CREATE TABLE ca_ea.workspace(id text PRIMARY KEY);
+CREATE TABLE ca_studio.native_dataset_archive(dataset_id uuid);
+ALTER TABLE ca_studio.object_catalog ADD COLUMN object_name text DEFAULT 'fixture';
+CREATE FUNCTION ca_studio.c1_native_stored_snapshot(p_dataset uuid) RETURNS jsonb LANGUAGE sql AS 'SELECT NULL::jsonb';
+CREATE FUNCTION ca_studio.c1_native_pipeline_outputs(uuid,uuid,bigint,uuid,text) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT '{"success":true,"data":[]}'::jsonb
+$$;
+"""
+        schema += function("070", "CREATE FUNCTION ca_studio.c1_native_dashboard_draft(", "$dashboard$;")
+        schema += function("097", "CREATE OR REPLACE FUNCTION ca_studio.c1_native_source_sharing(", "$sharing$;")
+        schema += "\n" + source("098")
+        migration=run([sys.executable,'scripts/migration-131.py']).stdout
+        psql=['docker','exec','-i',NAME,'psql','-q','-X','-U','postgres','-d','coreanalytics','-v','ON_ERROR_STOP=1']
+        run(psql,data=schema.encode())
+        run(psql,data=migration)
+        run(psql,data=migration)  # Resume after a container rollout failure.
         with tempfile.TemporaryDirectory(prefix='.validation-isolated-',dir=ROOT) as folder:
             test=ROOT/'data-studio-worker/reader/tests/historical_isolated_worker.py'
-            result=run(['docker','run','--rm','--network','container:'+NAME,'--entrypoint','python',
-                '-e','PYTHONPATH=/opt/reader','-v',folder+':/work','-v',str(test)+':/test.py:ro','coreanalytics-historical-reader:local','/test.py'])
-            print(result.stdout.decode().strip())
+            for mode in ('local','fake-oss'):
+                root=Path(folder)/mode
+                root.mkdir()
+                result=run(['docker','run','--rm','--pull','never','--network','container:'+NAME,'--entrypoint','python',
+                    '-e','PYTHONPATH=/opt/reader:/tests','-e','TEST_STORAGE='+mode,
+                    '-v',str(root)+':/work','-v',str(test.parent)+':/tests:ro',
+                    'coreanalytics-131-reader:candidate','/tests/'+test.name])
+                print(mode, result.stdout.decode().strip())
     finally:
         run(['docker','rm','-f',NAME],check=False)
 

@@ -1,8 +1,7 @@
-"""Opt-in local API for historical validation review.
+"""Opt-in API for historical validation review.
 
 Preparation runs baseline validation before activating the policy.
 """
-import os
 from flask import Blueprint, request
 from app.routes.c1_studio_native_connections_api import _principal
 from app.routes.c1_studio_native_preview_api import _respond
@@ -14,7 +13,7 @@ historical_validation_bp=Blueprint('historical_validation',__name__,url_prefix='
 
 @historical_validation_bp.before_request
 def enabled():
-    if os.getenv('STUDIO_HISTORICAL_VALIDATION_LOCAL')!='YES_LOCAL_ONLY':
+    if not validation.enabled():
         return _respond({'success':False,'code':'VALIDATION_NOT_ENABLED'},503)
 
 

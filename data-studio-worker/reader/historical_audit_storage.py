@@ -107,3 +107,80 @@ class LocalAuditStorage:
                 changed = [] if old is None or new is None else [key for key in old if not _equal(old[key],new[key])]
                 items.append({'kind':row_kind,'old':old,'new':new,'changed_columns':changed,'row_index':index})
             return {'items':items,'offset':offset,'limit':limit,'total':matched}
+
+
+class OssStagedAudit(StagedAudit):
+    def __init__(self, root, storage):
+        super().__init__(root)
+        self.storage = storage
+        self.published = None
+
+    def receipt(self):
+        if self.published is None:
+            receipt = super().receipt()
+            with open(self.path, 'rb') as stream:
+                self.storage._put(receipt['audit_id'], 'audit.parquet', stream, receipt['size_bytes'])
+            # A successful PUT alone does not prove that the reader can fetch the audit.
+            body = self.storage._get(receipt['audit_id'], 'audit.parquet')
+            try:
+                digest = hashlib.sha256()
+                for chunk in body.iter_bytes():
+                    digest.update(chunk)
+                if digest.hexdigest() != receipt['sha256']:
+                    raise ValueError('VALIDATION_AUDIT_INTEGRITY_FAILED')
+            finally:
+                body.close()
+            self.published = receipt
+        return self.published
+
+
+class OssAuditStorage(LocalAuditStorage):
+    """Stage private audits locally and store immutable copies in OSS.
+
+    Publication precedes the database receipt; uncertain commits leave the
+    object in place until a database-aware collector can safely remove it.
+    """
+    def __init__(self, root, storage):
+        super().__init__(root)
+        if storage is None:
+            raise ValueError('VALIDATION_AUDIT_STORAGE_REQUIRED')
+        self.storage = storage
+
+    @contextmanager
+    def stage(self):
+        audit = OssStagedAudit(self.root, self.storage)
+        try:
+            yield audit
+        finally:
+            # The remote object, not the local scratch file, is authoritative.
+            try:
+                os.unlink(audit.path)
+            except FileNotFoundError:
+                pass
+
+    def read_page(self, receipt, *, offset=0, limit=50, kind=None):
+        import tempfile
+        try:
+            audit_id = str(uuid.UUID(str(receipt['audit_id'])))
+            size = receipt['size_bytes']
+            if type(size) is not int or size <= 0:
+                raise ValueError()
+        except (ValueError, TypeError, KeyError):
+            raise ValueError('VALIDATION_AUDIT_RECEIPT_INVALID') from None
+        # Download to a private directory. The local reader verifies the
+        # receipt and digest before exposing rows; reject oversized responses.
+        with tempfile.TemporaryDirectory(prefix='forensic-audit-', dir=self.root) as folder:
+            destination = Path(folder) / (audit_id + '.parquet')
+            body = self.storage._get(audit_id, 'audit.parquet')
+            try:
+                fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, 'wb') as stream:
+                    total = 0
+                    for chunk in body.iter_bytes():
+                        total += len(chunk)
+                        if total > size:
+                            raise ValueError('VALIDATION_AUDIT_FILE_INVALID')
+                        stream.write(chunk)
+            finally:
+                body.close()
+            return LocalAuditStorage(folder).read_page(receipt, offset=offset, limit=limit, kind=kind)

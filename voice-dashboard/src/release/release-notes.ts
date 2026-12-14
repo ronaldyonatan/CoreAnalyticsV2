@@ -158,7 +158,7 @@ export const APP_RELEASE: ReleaseNote = {
   title: 'Penyempurnaan Data Studio dan Project Management',
   summary: 'Peningkatan pengalaman analisis, pengelolaan proyek, dan tampilan aplikasi.',
   sections: [
-    { title: 'Data Studio', items: ['Penyempurnaan katalog, dashboard dan indikator proses.', 'Data Forensics dan dataset SQL tersedia untuk pengujian di lingkungan lokal.'] },
+    { title: 'Data Studio', items: ['Penyempurnaan katalog, dashboard dan indikator proses.', 'Data Forensics menampilkan perubahan historis dan persetujuan PIC untuk dataset yang dilindungi. Editor SQL masih khusus pengujian lokal.'] },
     { title: 'Enterprise Architecture', items: ['Peningkatan meeting, task, dokumen dan whiteboard proyek.', 'Penyempurnaan tampilan serta transisi.'] },
   ],
   evidence: { label: 'Catatan versi', references: ['CoreAnalytics 1.3.1'], description: 'Disusun dari perubahan yang disiapkan dalam workspace.' },

@@ -12,7 +12,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from parquet_reader import OutputError, read_page, output_index, build_output_index, safe_file, validate_request, display_value
 from chart_aggregate_duckdb import aggregate_parquet
 from historical_diff import compare_historical
-from historical_audit_storage import LocalAuditStorage
+from historical_audit_storage import LocalAuditStorage, OssAuditStorage
 from oss_parquet_storage import configured_storage
 
 
@@ -204,7 +204,12 @@ if __name__ == '__main__':
         os.setgroups([]);os.setgid(gid);os.setuid(uid)
     audit_path=os.getenv('STUDIO_HISTORICAL_AUDIT_ROOT')
     audits=LocalAuditStorage(audit_path) if audit_path and os.getenv('STUDIO_HISTORICAL_VALIDATION_LOCAL')=='YES_LOCAL_ONLY' else None
-    app=create_app(os.environ['STUDIO_BATCH_STORAGE_ROOT'],token,configured_storage(),audits)
+    storage = configured_storage()
+    if os.getenv('STUDIO_HISTORICAL_MODE') == 'oss':
+        if audits is not None or not audit_path:
+            raise RuntimeError('Invalid OSS audit configuration')
+        audits = OssAuditStorage(audit_path, storage)
+    app=create_app(os.environ['STUDIO_BATCH_STORAGE_ROOT'],token,storage,audits)
     from gunicorn.app.base import BaseApplication
     class Server(BaseApplication):
         def load_config(self):

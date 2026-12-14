@@ -49,7 +49,7 @@ export default function DatasetDetails({ dataset, initialTab, onBack, onStorageD
   const nativeQuery = nativeStored && isQueryDataset(dataset) && !dataset.archived
     && import.meta.env.VITE_STUDIO_NATIVE_SQL_QUERY_SAVE === 'YES_LOCAL_ONLY'
     && dataset.connection_id.toLowerCase() === String(import.meta.env.VITE_STUDIO_NATIVE_SQL_QUERY_CONNECTION_ID || '').toLowerCase();
-  const availableTabs = tabs.filter(option => option.id === 'validation' ? nativeStored && import.meta.env.VITE_STUDIO_HISTORICAL_VALIDATION === 'YES_LOCAL_ONLY' : option.id === 'query' ? nativeQuery : option.id === 'overview' || option.id === 'lineage' || (!snapshot && (!native || option.id === 'data' || (nativePdp && option.id === 'pdp'))));
+  const availableTabs = tabs.filter(option => option.id === 'validation' ? nativeStored && ['YES_LOCAL_ONLY', 'oss'].includes(import.meta.env.VITE_STUDIO_HISTORICAL_VALIDATION) : option.id === 'query' ? nativeQuery : option.id === 'overview' || option.id === 'lineage' || (!snapshot && (!native || option.id === 'data' || (nativePdp && option.id === 'pdp'))));
   const currentTab = availableTabs.some(option => option.id === tab) ? tab : 'overview';
   const output = dataset.access_mode === 'PARQUET';
   function markDirty(value: boolean) {

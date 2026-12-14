@@ -1,8 +1,4 @@
-"""Signed access to the opt-in validation gate.
-
-This is not exposed through HTTP until the comparison worker, reviewer UI and
-retention logic are available. Callers must enforce session/CSRF authorization.
-"""
+"""Signed access to the opt-in validation gate."""
 import hashlib
 import hmac
 import json
@@ -17,6 +13,12 @@ import requests
 
 from app.routes.c1_studio_native_preview_api import _key
 from app.services.identity_pg_connection import identity_connect
+
+
+def enabled():
+    if os.getenv('STUDIO_PARQUET_STORAGE', 'local') == 'oss':
+        return os.getenv('STUDIO_HISTORICAL_MODE') == 'oss'
+    return os.getenv('STUDIO_HISTORICAL_VALIDATION_LOCAL') == 'YES_LOCAL_ONLY'
 
 
 def control(actor, dataset_id, action, *, fields=None):

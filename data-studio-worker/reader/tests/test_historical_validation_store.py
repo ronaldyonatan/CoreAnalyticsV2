@@ -3,7 +3,9 @@ import json
 import tempfile
 import unittest
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import Mock, patch
 import pyarrow as pa
 import pyarrow.parquet as pq
 from historical_audit_storage import LocalAuditStorage
@@ -83,6 +85,32 @@ class HistoricalStoreTests(unittest.TestCase):
         self.assertEqual(page['total_rows'],1)
         self.assertEqual(page['rows'][0][2],'10')
         self.assertEqual(metadata['counts']['changed'],1)
+
+    def test_remote_review_is_published_and_read_before_registration(self):
+        job=self.job()
+        storage=Mock()
+        store=HistoricalStore(Database(job),self.root,LocalAuditStorage(self.audit),storage)
+        @contextmanager
+        def remote(root, remote_storage, run_id, node_id):
+            self.assertIs(remote_storage,storage)
+            storage.publish.assert_called_once()
+            yield str(root)
+        with patch('historical_validation_store.artifact_root',remote):
+            review=store.build_review(job,self.root/job['active']['run_id']/'output-0',
+                self.root/job['candidate']['run_id']/'output-0',self.audit/'remote.parquet')
+        self.assertTrue(review['materialized'])
+        self.assertEqual(storage.publish.call_args.args[1]['run_id'],review['run_id'])
+
+    def test_failed_remote_publish_does_not_return_review(self):
+        job=self.job()
+        storage=Mock()
+        storage.publish.side_effect=RuntimeError('upload failed')
+        store=HistoricalStore(Database(job),self.root,LocalAuditStorage(self.audit),storage)
+        before=set(self.root.iterdir())
+        with self.assertRaisesRegex(RuntimeError,'upload failed'):
+            store.build_review(job,self.root/job['active']['run_id']/'output-0',
+                self.root/job['candidate']['run_id']/'output-0',self.audit/'failed.parquet')
+        self.assertEqual(set(self.root.iterdir()),before)
 
 
 if __name__=='__main__':unittest.main()

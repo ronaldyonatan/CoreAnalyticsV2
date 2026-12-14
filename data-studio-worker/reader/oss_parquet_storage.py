@@ -147,3 +147,24 @@ class OssStorage:
             finally:
                 body.close()
         (destination / '_SUCCESS').touch()
+
+    def retire_dataset_output(self, run_id):
+        """Remove only the dataset output selected by the authorized DB claim.
+
+        Keep the immutable manifest for retry after partial deletion. Callers
+        must hold the shared artifact lock and a valid retirement lease.
+        """
+        manifest = self.manifest(run_id)
+        if manifest is None:
+            raise StorageError('OSS retirement manifest missing')
+        matches = [output for output in manifest['outputs'] if output.get('id') == 'output']
+        if len(matches) != 1 or matches[0]['path'] != 'output-0':
+            raise StorageError('OSS retirement output invalid')
+        output = matches[0]
+        for name in output['oss_parts']:
+            relative = f"{manifest['oss_attempt']}/{output['path']}/{name}"
+            try:
+                self.client.delete_object(self.sdk.DeleteObjectRequest(
+                    bucket=self.bucket, key=self._key(run_id, relative)))
+            except self.sdk.exceptions.OperationError:
+                raise StorageError('OSS retirement failed') from None

@@ -14,7 +14,7 @@ def register_native_studio(app):
     from app.routes.c1_studio_native_dashboard_api import native_dashboard_bp
     from app.routes.c1_studio_native_schedule_api import native_schedule_bp
     from app.routes.c1_studio_native_preview_api import c1_studio_native_preview_bp
-    from app.routes.studio_historical_validation_api import historical_validation_bp
+    from app.routes.studio_historical_validation_api import historical_validation_bp, validation
 
     app.register_blueprint(c1_studio_native_preview_bp)
     app.register_blueprint(native_access_bp)
@@ -71,7 +71,7 @@ def register_native_studio(app):
             'C1_STUDIO_NATIVE_ACCESS_ENABLED'
         ) == 'YES_LOCAL_ONLY':
             return None
-        if request.endpoint in ('historical_validation.decide','historical_validation.prepare','historical_validation.review_rows') and os.getenv('STUDIO_HISTORICAL_VALIDATION_LOCAL') == 'YES_LOCAL_ONLY':
+        if request.endpoint in ('historical_validation.decide','historical_validation.prepare','historical_validation.review_rows') and validation.enabled():
             return None
         if (request.method == 'POST' and request.endpoint == 'c1_studio_native_connections.preview_sql_query'
                 and os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_PREVIEW') == 'YES_LOCAL_ONLY'):

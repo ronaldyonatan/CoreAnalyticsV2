@@ -16,7 +16,7 @@ export const STUDIO_MODULES: StudioModule[] = [
   { id: 'datasets', label: 'Datasets', description: 'Catalog, overview, preview and explore data', status: 'available', icon: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M9 10v10M15 10v10" /></> },
   { id: 'explorer', label: 'Data Explorer', description: 'Preview datasets', status: 'available', icon: <><circle cx="11" cy="11" r="7" /><path d="m16 16 4 4" /></> },
   { id: 'pipelines', label: 'ETL & Pipelines', description: 'Design ETL, monitor Spark runs, view lineage & outputs', status: 'preview', icon: <><rect x="3" y="4" width="6" height="6" rx="1" /><rect x="15" y="14" width="6" height="6" rx="1" /><path d="M9 7h3a3 3 0 0 1 3 3v1M9 17h6M6 10v4a3 3 0 0 0 3 3" /></> },
-  ...(import.meta.env.VITE_STUDIO_HISTORICAL_VALIDATION === 'YES_LOCAL_ONLY' ? [{
+  ...(['YES_LOCAL_ONLY', 'oss'].includes(import.meta.env.VITE_STUDIO_HISTORICAL_VALIDATION) ? [{
     id: 'forensics', label: 'Data Forensics', description: 'Monitor historical checks and review changes', status: 'available',
     icon: <><path d="M12 22s7-3.5 7-10V5l-7-3-7 3v7c0 6.5 7 10 7 10Z" /><path d="m9 12 2 2 4-4" /></>,
   } satisfies StudioModule] : []),

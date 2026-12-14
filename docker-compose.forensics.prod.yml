@@ -1,0 +1,49 @@
+# Applied after the existing native production overlays. No policy is enabled by installing this service.
+services:
+  voice-auth:
+    environment:
+      STUDIO_HISTORICAL_MODE: oss
+  parquet-reader:
+    environment:
+      STUDIO_HISTORICAL_MODE: oss
+      STUDIO_HISTORICAL_AUDIT_ROOT: /var/lib/coreanalytics/reader-audit
+    volumes:
+      - ${CORE_FORENSICS_ROOT:?Set private scratch root}/reader:/var/lib/coreanalytics/reader-audit
+  historical-validation-worker:
+    image: ${CORE_PARQUET_READER_IMAGE:?Set release reader image}
+    platform: linux/amd64
+    entrypoint: ["python3", "historical_validation_main.py"]
+    user: "${CORE_STUDIO_UID:-185}:${CORE_STUDIO_GID:-185}"
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1800m
+    cpus: 1
+    pids_limit: 96
+    env_file: ${CORE_STUDIO_WORKER_ENV_FILE:?Set worker env file}
+    extra_hosts:
+      - "${CORE_STUDIO_DOCKER_PG_HOST:?Set PostgreSQL host}=${CORE_STUDIO_DOCKER_PG_HOSTADDR:?Set PostgreSQL IP}"
+    environment:
+      STUDIO_HISTORICAL_MODE: oss
+      STUDIO_PARQUET_STORAGE: ${STUDIO_PARQUET_STORAGE:?Set OSS}
+      STUDIO_PARQUET_OSS_BUCKET: ${STUDIO_PARQUET_OSS_BUCKET:?Set bucket}
+      STUDIO_PARQUET_OSS_ENDPOINT: ${STUDIO_PARQUET_OSS_ENDPOINT:?Set endpoint}
+      STUDIO_PARQUET_OSS_PREFIX: ${STUDIO_PARQUET_OSS_PREFIX:-coreanalytics/parquet}
+      STUDIO_BATCH_STORAGE_ROOT: /var/lib/coreanalytics/validation
+      STUDIO_HISTORICAL_AUDIT_ROOT: /var/lib/coreanalytics/audit
+      C1_PIPELINE_WORKER_HOST: ${CORE_STUDIO_DOCKER_PG_HOST}
+      C1_PIPELINE_WORKER_PORT: ${CORE_STUDIO_DOCKER_PG_PORT:-5432}
+      C1_PIPELINE_WORKER_SSLROOTCERT: /run/studio/pg-ca.crt
+      OPENBLAS_NUM_THREADS: "1"
+    volumes:
+      - ${CORE_STUDIO_PG_CA_FILE:?Set PostgreSQL CA}:/run/studio/pg-ca.crt:ro
+      - ${CORE_FORENSICS_ROOT}/audit:/var/lib/coreanalytics/audit
+      - ${CORE_FORENSICS_ROOT}/review:/var/lib/coreanalytics/validation
+      - ${CORE_FORENSICS_ROOT}/scratch:/tmp
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import time,os;assert time.time()-os.stat('/var/lib/coreanalytics/validation/.worker-heartbeat').st_mtime < 180"]
+      interval: 15s
+      timeout: 8s
+      retries: 3

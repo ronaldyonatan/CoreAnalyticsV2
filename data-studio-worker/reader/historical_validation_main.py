@@ -1,10 +1,11 @@
-"""Dedicated opt-in local validation worker. No HTTP interface."""
+"""Dedicated opt-in validation worker. No HTTP interface."""
 import logging
 import os
 import time
 from pathlib import Path
 
-from historical_audit_storage import LocalAuditStorage
+from historical_audit_storage import LocalAuditStorage, OssAuditStorage
+from oss_parquet_storage import configured_storage
 from historical_validation_store import HistoricalStore
 from historical_validation_worker import process_one
 
@@ -19,6 +20,25 @@ FUNCTIONS = (
     'ca_studio.historical_validation_worker_fail(uuid,uuid,bigint,uuid)',
     'ca_studio.historical_validation_worker_complete(uuid,uuid,uuid,bigint,uuid,jsonb,uuid,text,bigint,uuid,uuid,bigint)',
 )
+
+
+def oss_configuration(env, storage):
+    if (env.get('STUDIO_HISTORICAL_MODE') != 'oss' or env.get('STUDIO_PARQUET_STORAGE') != 'oss'
+            or env.get('STUDIO_HISTORICAL_VALIDATION_LOCAL') or storage is None):
+        raise ValueError('VALIDATION_OSS_DISABLED')
+    host = env.get('C1_PIPELINE_WORKER_HOST', '')
+    ca = Path(env.get('C1_PIPELINE_WORKER_SSLROOTCERT', ''))
+    password = env.get('C1_PIPELINE_WORKER_PASSWORD')
+    port = int(env.get('C1_PIPELINE_WORKER_PORT', '0'))
+    if not host or ',' in host or '/' in host or not 1 <= port <= 65535 or not password or not ca.is_absolute() or not ca.is_file():
+        raise ValueError('VALIDATION_OSS_POSTGRES_INVALID')
+    root = Path(env.get('STUDIO_BATCH_STORAGE_ROOT', ''))
+    if not root.is_absolute() or not root.is_dir() or root.is_symlink() or root.stat().st_mode & 0o077:
+        raise ValueError('VALIDATION_ROOT_INVALID')
+    options = dict(host=host, port=port, dbname='coreanalytics', user='coreanalytics_pipeline_worker',
+                   password=password, connect_timeout=5, sslmode='verify-full', sslrootcert=str(ca),
+                   gssencmode='disable', options='-c statement_timeout=10000', application_name='historical_validation_worker')
+    return options, root, OssAuditStorage(env.get('STUDIO_HISTORICAL_AUDIT_ROOT',''), storage)
 
 
 def configuration(env):
@@ -58,9 +78,14 @@ def check_privileges(conn):
 
 def main():
     import psycopg
-    options,root,audits=configuration(os.environ)
+    storage = None
+    if os.getenv('STUDIO_HISTORICAL_MODE') == 'oss':
+        storage = configured_storage()
+        options,root,audits = oss_configuration(os.environ, storage)
+    else:
+        options,root,audits=configuration(os.environ)
     with psycopg.connect(**options) as conn: check_privileges(conn)
-    store=HistoricalStore(lambda: psycopg.connect(**options),root,audits)
+    store=HistoricalStore(lambda: psycopg.connect(**options),root,audits,storage)
     log=logging.getLogger('historical_validation')
     while True:
         try:

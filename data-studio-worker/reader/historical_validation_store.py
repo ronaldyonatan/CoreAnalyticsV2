@@ -1,4 +1,4 @@
-"""Local worker adapter for private validation jobs; not enabled by default."""
+"""Worker adapter for private validation jobs; not enabled by default."""
 import hashlib
 import json
 import shutil
@@ -35,13 +35,19 @@ class HistoricalStore:
     def ping(self):
         if not self.query('SELECT ca_studio.historical_validation_worker_ping(%s::uuid)',(self.worker,)):
             raise RuntimeError('VALIDATION_WORKER_UNAVAILABLE')
+        if self.storage is not None:
+            (Path(self.root) / '.worker-heartbeat').touch(mode=0o600)
 
     def retire_one(self):
         result=self.query('SELECT ca_studio.historical_validation_retire_claim(%s::uuid)',(self.worker,))
         if not result.get('success'): raise RuntimeError('VALIDATION_RETIRE_UNAVAILABLE')
         item=result.get('data')
         if item is None: return False
-        remove_superseded(self.root,self.audits.root,item['run_id'],item['output_version_id'])
+        if self.storage is None:
+            remove_superseded(self.root,self.audits.root,item['run_id'],item['output_version_id'])
+        else:
+            with artifact_lock(self.audits.root, item['output_version_id'], exclusive=True):
+                self.storage.retire_dataset_output(item['run_id'])
         if not self.query('SELECT ca_studio.historical_validation_retire_finish(%s::uuid,%s::uuid)',(self.worker,item['output_version_id'])):
             raise RuntimeError('VALIDATION_RETIRE_UNAVAILABLE')
         return True
@@ -101,6 +107,25 @@ class HistoricalStore:
         schema=job['candidate']['schema_json']
         if isinstance(schema,str): schema=json.loads(schema)
         review=build_review_artifact(active,candidate,job['keys'],job['date_column'],job['cutoff'],self.root,schema,audit_path)
+        if self.storage is not None and review['materialized']:
+            # The consumed version must be readable through the same OSS path
+            # as charts before its identifier can be committed to PostgreSQL.
+            run = Path(self.root) / review['run_id']
+            try:
+                manifest = json.loads((run / 'manifest.json').read_text(encoding='utf-8'))
+                self.storage.publish(run, manifest)
+                with artifact_root(self.root, self.storage, review['run_id'], review['output_node_id']) as remote:
+                    actual, _, count = build_output_index(remote, review['run_id'], review['output_node_id'])
+                    if actual != schema or count != review['row_count']:
+                        raise ValueError('VALIDATION_REVIEW_VERSION_MISMATCH')
+            except BaseException:
+                # Remote objects may have been committed despite a timeout;
+                # retain them for a DB-aware collector rather than deleting.
+                shutil.rmtree(run)
+                raise
+            # The remote manifest is committed and verified; never accumulate
+            # a duplicate Parquet copy on the worker's scratch filesystem.
+            shutil.rmtree(run)
         review['output_version_id']=str(uuid4())
         return review
 
@@ -109,7 +134,8 @@ class HistoricalStore:
         run_id=str(__import__('uuid').UUID(review['run_id']))
         target=Path(self.root).resolve()/run_id
         if target.is_symlink() or target.parent!=Path(self.root).resolve(): raise ValueError('VALIDATION_REVIEW_PATH_INVALID')
-        shutil.rmtree(target)
+        if self.storage is None or target.exists():
+            shutil.rmtree(target)
 
     def complete(self, job, counts, audit, review):
         receipt = audit.receipt()
