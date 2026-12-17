@@ -11,7 +11,7 @@ bash scripts/deploy-production-134-windows.sh --preflight
 ```
 
 - `--check` memeriksa empat digest, platform linux/amd64, nomor versi frontend, sintaks Python dan pembuatan berkas SQL. Tanpa parameter, skrip hanya menjalankan tahap ini.
-- `--preflight` mengakses server live melalui SSH. Skrip menaruh berkas di direktori privat sementara dan memuat image yang belum ada ke cache Docker server. Skrip menjalankan container sementara untuk memeriksa koneksi TLS, akun, batas pool, izin worker dan OSS. Objek uji memakai UUID baru. Skrip menguji audit serta penggabungan Parquet sintetis tiga hari, membaca ulang hasil, lalu meminta penghapusan objek uji. Jika izin hapus ditolak, hentikan dan periksa ID yang dilaporkan. Migrasi diuji dengan **ROLLBACK**. Ada kunci tabel singkat selama uji. Layanan aktif dan konfigurasi aplikasi tetap berjalan.
+- `--preflight` mengakses server live melalui SSH. Skrip menaruh berkas di direktori privat sementara dan memuat image yang belum ada ke cache Docker server. Skrip menjalankan container sementara untuk memeriksa koneksi TLS, akun, batas pool, izin worker dan OSS. Skrip menguji hapus satu bagian kandidat sintetis dengan UUID baru terlebih dahulu. Audit dan dua snapshot sintetis untuk uji penggabungan tiga hari memakai subdirektori `_preflight/134/`. Skrip membaca ulang hasil dan meminta penghapusan berkas uji. Jika izin hapus ditolak, hentikan dan periksa ID yang dilaporkan. Migrasi diuji dengan **ROLLBACK**. Ada kunci tabel singkat selama uji. Layanan aktif dan konfigurasi aplikasi tetap berjalan.
 - Skrip menggunakan SSH ke `root@192.167.10.5`, soket `/tmp/coreanalytics-release-ssh`, direktori `/root/project/coreanalytics` dan profil production 2. Masukkan password hanya saat Terminal meminta. Akun migrasi mengikuti prosedur sebelumnya, `jecisuser`. Set `EA_MIGRATOR_USER` jika administrator menggunakan akun migrasi lain. Server perlu akses registry, CA PostgreSQL, dan izin OSS dari peran ECS.
 - Jika preflight melaporkan baseline berbeda, periksa tag yang sedang berjalan. Jika antrean atau lease masih aktif, tunggu sampai selesai. Jangan menghapus job atau mengubah hak akses agar lolos pemeriksaan.
 
@@ -29,6 +29,21 @@ Skrip memperbarui `studio-compose-prod.env`, menambahkan `docker-compose.windows
 ssh -S /tmp/coreanalytics-release-ssh root@192.167.10.5 'cd /root/project/coreanalytics && bash scripts/compose-native.sh ps'
 ssh -S /tmp/coreanalytics-release-ssh -O exit root@192.167.10.5
 ```
+
+## Jika OSS menolak DeleteObject
+
+Jangan mengulang preflight sebelum meninjau penolakan. Setiap percobaan dapat menyisakan objek uji. Jalankan perintah berikut untuk mencetak contoh kebijakan sesuai bucket dan prefix yang dipakai worker saat ini.
+
+```bash
+bash scripts/deploy-production-134-windows.sh --oss-info
+```
+
+Perintah ini memakai SSH untuk membaca konfigurasi dari container aktif. Perintah tidak memanggil API OSS, mengubah izin, mengirim image, atau menjalankan migrasi. Hasilnya menunjukkan cakupan yang diperlukan, bukan daftar izin efektif.
+
+1. Minta admin memeriksa Request ID dari penolakan kandidat di [diagnostik RAM](https://www.alibabacloud.com/help/en/ram/support/how-to-troubleshoot-an-access-denied-error), kebijakan RAM role ECS serta kebijakan bucket. [Aturan Deny eksplisit lebih diutamakan](https://www.alibabacloud.com/help/en/oss/user-guide/authentication).
+2. Untuk pembersihan kandidat, worker memanggil [oss:DeleteObject](https://www.alibabacloud.com/help/en/oss/developer-reference/deleteobject) pada bagian Parquet setelah klaim PostgreSQL. Pola `*/*/output-0/part-*.parquet` juga bisa mencakup bagian snapshot aktif. Tinjau batas akses role dan pemakai lain dari prefix itu sebelum menerapkan kebijakan. Jika cakupannya terlalu luas, hentikan rilis untuk peninjauan desain akses.
+3. Izinkan akses baca, tulis, dan hapus untuk berkas sintetis di `_preflight/134/` di bawah prefix yang sama. Pertahankan perlindungan audit dan manifest produksi. Contoh JSON hanya mencakup izin hapus tambahan dan mengasumsikan izin baca serta tulis sudah tersedia.
+4. Periksa objek sisa sesuai UUID dan nama **persis** dari log. Jangan menghapus direktori atau mengatur kedaluwarsa seluruh prefix Parquet. Ulangi `--preflight` setelah admin selesai dan pastikan pesan akhir menyatakan preflight lulus.
 
 ## Verifikasi DailyTrackingQuery
 

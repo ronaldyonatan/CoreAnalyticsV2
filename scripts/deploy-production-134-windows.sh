@@ -4,12 +4,18 @@ set -Eeuo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 mode=${1:---check}
-if [[ $# -gt 1 || ! $mode =~ ^--(check|preflight|deploy)$ ]]; then
-  echo 'Usage: bash scripts/deploy-production-134-windows.sh [--check|--preflight|--deploy]' >&2
+if [[ $# -gt 1 || ! $mode =~ ^--(check|oss-info|preflight|deploy)$ ]]; then
+  echo 'Usage: bash scripts/deploy-production-134-windows.sh [--check|--oss-info|--preflight|--deploy]' >&2
   exit 2
 fi
 target=root@192.167.10.5
 socket=/tmp/coreanalytics-release-ssh
+if [[ $mode == --oss-info ]]; then
+  echo 'Contoh kebijakan untuk ditinjau admin OSS. Tidak ada izin yang diubah.' >&2
+  echo 'Pola part-*.parquet juga cocok dengan bagian snapshot aktif. Periksa cakupan role ECS.' >&2
+  ssh -T -S "$socket" "$target" 'set -e; cd /root/project/coreanalytics; test "$(cat .env.native-mode)" = STUDIO_COMPOSE_TARGET=2; bash scripts/compose-native.sh exec -T historical-validation-worker python3 - --oss-info' < scripts/probe-oss-131.py
+  exit 0
+fi
 registry=container-registry-1-registry.ap-southeast-5.cr.aliyuncs.com/poc-acs/coreanalytics
 migrator=${EA_MIGRATOR_USER:-jecisuser}
 [[ $migrator =~ ^[a-zA-Z_][a-zA-Z_0-9]*$ ]]

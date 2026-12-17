@@ -10,11 +10,13 @@ import uuid
 import pyarrow as pa
 import pyarrow.parquet as pq
 from app.services.studio_forensic_window_worker import assemble_oss
-from oss_parquet_storage import configured_storage
+from oss_parquet_storage import OssStorage, configured_storage
 from parquet_reader import read_page
 
 
 def probe(store, root):
+    # Keep all test manifests outside the immutable production run namespace.
+    store = OssStorage(store.sdk, store.client, store.bucket, store.prefix+'/_preflight/134')
     old, merged = (str(uuid.uuid4()) for _ in range(2))
     schema = {'type':'struct','fields':[{'name':'id','type':'long'}, {'name':'day','type':'date'}]}
     uploaded = []
@@ -60,6 +62,7 @@ def probe(store, root):
             try:
                 store.client.delete_object(store.sdk.DeleteObjectRequest(bucket=store.bucket,key=key))
             except Exception:
+                print('Gagal menghapus objek uji',key,file=sys.stderr)
                 failed.append(key)
         if failed:
             print('Periksa sisa objek uji pada ID',old,merged,file=sys.stderr)

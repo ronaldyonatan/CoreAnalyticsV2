@@ -130,8 +130,10 @@ def probes(refs):
         message = compose(*cmd,*args,data=(STAGE/'probe-134-windows.py').read_text())
         require('PASS '+service+' TLS, pool ' in message, 'Probe pool tidak selesai')
         print(message.splitlines()[-1])
-    result = compose(*cmd,'--entrypoint','python','historical-validation-worker','-',
+    result = compose(*cmd,'--entrypoint','python','historical-validation-worker','-','--release-134',
                      data=(STAGE/'probe-oss-131.py').read_text())
+    if result.endswith('CA131_OSS=delete-denied'):
+        raise SystemExit('OSS menolak DeleteObject. Migrasi belum dimulai. Jalankan --oss-info di Mac dan tinjau izin bersama admin OSS.')
     require(result.endswith('CA131_OSS=ok'), 'Periksa izin baca, tulis dan hapus objek uji OSS')
     result = compose(*cmd,'studio-worker','python','-',data=(STAGE/'probe-window-oss-134.py').read_text())
     require(result.endswith('PASS_OSS_WINDOW'), 'Uji penggabungan OSS gagal')

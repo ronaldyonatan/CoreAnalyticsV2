@@ -1,4 +1,5 @@
 """Offline preflight checks. Run with the release reader and its OSS SDK."""
+import fnmatch
 import io
 import runpy
 import unittest
@@ -10,7 +11,8 @@ from unittest.mock import Mock
 import alibabacloud_oss_v2 as oss
 from oss_parquet_storage import OssStorage
 
-probe = runpy.run_path(str(Path(__file__).with_name('probe-oss-131.py')))['probe_storage']
+module = runpy.run_path(str(Path(__file__).with_name('probe-oss-131.py')))
+probe = module['probe_storage']
 
 
 def denied(operation, code='AccessDenied'):
@@ -72,6 +74,36 @@ class ProbeTest(unittest.TestCase):
     def test_other_403_is_fatal(self):
         self.client.delete_object.side_effect = [None, denied('DeleteObject', 'SignatureDoesNotMatch')]
         self.run_probe('failed')
+
+    def test_release_stops_before_audit_if_candidate_cleanup_denied(self):
+        self.client.delete_object.side_effect = denied('DeleteObject')
+        with redirect_stderr(self.log):
+            self.assertEqual(module['probe_release_134'](self.store), 'delete-denied')
+        self.assertEqual(self.client.put_object.call_count, 1)
+        key = self.client.put_object.call_args.args[0].key
+        self.assertTrue(key.endswith('/output-0/part-probe.parquet'))
+        self.assertNotIn('_preflight', key)
+        self.assertNotIn('PRIVATE', self.log.getvalue())
+
+    def test_release_policy_scopes(self):
+        env = dict(STUDIO_PARQUET_STORAGE='oss', STUDIO_PARQUET_OSS_BUCKET='test-bucket',
+                   STUDIO_PARQUET_OSS_PREFIX='test')
+        policy = module['delete_policy'](env)['Statement'][0]
+        self.assertEqual(policy['Action'], ['oss:DeleteObject'])
+        def allowed(key):
+            return any(fnmatch.fnmatchcase('acs:oss:*:*:test-bucket/'+key, p) for p in policy['Resource'])
+        with redirect_stderr(self.log):
+            self.assertEqual(module['probe_release_134'](self.store), 'ok')
+        keys = [c.args[0].key for c in self.client.delete_object.call_args_list]
+        self.assertEqual(keys, [c.args[0].key for c in self.client.put_object.call_args_list])
+        self.assertTrue(keys[1].startswith('test/_preflight/134/'))
+        for key in [*keys, 'test/_preflight/134/run/manifest.json']:
+            self.assertTrue(allowed(key))
+        for key in ['test/run/manifest.json', 'test/run/audit.parquet', 'other/run/id/output-0/part-0.parquet']:
+            self.assertFalse(allowed(key))
+        for prefix in ('', 'test/*', 'test/', '../test'):
+            with self.assertRaises(SystemExit):
+                module['delete_policy'](dict(env, STUDIO_PARQUET_OSS_PREFIX=prefix))
 
 
 if __name__ == '__main__':

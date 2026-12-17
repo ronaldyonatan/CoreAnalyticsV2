@@ -86,6 +86,47 @@ class ReleaseTest(unittest.TestCase):
             self.assertEqual(sql.count('\nCOMMIT;'),int(commit))
             self.assertTrue(sql.endswith(action+';\n\\echo DONE_'+action+'\n'))
 
+    def test_read_only_oss_info(self):
+        # A fake SSH executable runs only the stdin renderer with synthetic settings.
+        ssh = self.work/'ssh'
+        ssh.write_text("""#!/bin/sh
+set -eu
+case "$*" in
+  *'exec -T historical-validation-worker python3 - --oss-info') ;;
+  *) exit 2 ;;
+esac
+exec python3 - --oss-info
+""")
+        ssh.chmod(0o700)
+        env = dict(PATH=str(self.work)+os.pathsep+os.environ['PATH'], STUDIO_PARQUET_STORAGE='oss',
+                   STUDIO_PARQUET_OSS_BUCKET='test-bucket', STUDIO_PARQUET_OSS_PREFIX='tenant/parquet',
+                   C1_PIPELINE_WORKER_PASSWORD='should-not-appear')
+        result = subprocess.run(['bash',str(ROOT/'scripts/deploy-production-134-windows.sh'),'--oss-info'],
+                                env=env,check=True,text=True,capture_output=True)
+        self.assertNotIn('should-not-appear',result.stdout+result.stderr)
+        resources = json.loads(result.stdout)['Statement'][0]['Resource']
+        self.assertEqual(resources, ['acs:oss:*:*:test-bucket/tenant/parquet/*/*/output-0/part-*.parquet',
+                                     'acs:oss:*:*:test-bucket/tenant/parquet/_preflight/134/*'])
+
+    def test_delete_denied_blocks_migration_and_switch(self):
+        for name in ('probe-134-windows.py','probe-oss-131.py'):
+            shutil.copyfile(ROOT/'scripts'/name,name)
+        def compose(*args, **kwargs):
+            if 'config' in args:
+                return ''
+            if args[-1]=='--release-134':
+                return 'CA131_OSS=delete-denied'
+            service = next(s for s in release.SERVICES if s in args)
+            return f'PASS {service} TLS, pool 2'
+        for mode in ('--preflight','--deploy'):
+            with patch.object(release,'compose',side_effect=compose), patch.object(release,'current'), \
+                 patch.object(release,'verify'), patch.object(release,'migrate') as migrate, \
+                 patch.object(release,'switch') as switch:
+                with self.assertRaisesRegex(SystemExit,'DeleteObject'):
+                    release.main(mode,'tester')
+                migrate.assert_not_called()
+                switch.assert_not_called()
+
     def test_failure_recovery(self):
         for failed_migration in (True,False):
             backup = self.work/('before' if failed_migration else 'after')
