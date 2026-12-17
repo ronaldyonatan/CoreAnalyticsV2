@@ -23,7 +23,8 @@ def build_review_artifact(old_dir,new_dir,keys,date_column,cutoff,root,schema,au
     os.mkdir(run,0o700)
     try:
         output=run/'output-0'
-        result=compare_historical(old_dir,new_dir,keys,date_column,cutoff,limit=1,audit_path=audit_path,review_path=output)
+        result=compare_historical(old_dir,new_dir,keys,date_column,cutoff,limit=1,audit_path=audit_path,
+                                  review_path=output,include_items=False)
         if not sum(result['counts'].values()):
             # The candidate can be published directly. No hybrid is needed.
             shutil.rmtree(run)

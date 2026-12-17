@@ -77,13 +77,32 @@ def driver_launch(environment):
     env['SPARK_LOCAL_IP']='127.0.0.1'
     return [str(python),str(script)],env
 
-def committed_outputs(root,run_id,graph):
+def candidate_publication(dispatcher, run):
+    """Ask the database under the current worker lease. No user-controlled paths."""
+    if os.getenv('STUDIO_PARQUET_STORAGE') != 'oss' or os.getenv('STUDIO_OSS_CANDIDATES') != '1':
+        return None
+    store = dispatcher.store
+    lease = store._lease(dispatcher.worker_id, run)
+
+    def stage(digest):
+        return store._execute('SELECT ca_studio.oss_candidate_stage(%s::uuid,%s::uuid,%s::bigint,%s)',
+                              (*lease, digest))[0]
+
+    if not stage(None):
+        return None
+    return stage
+
+
+def committed_outputs(root,run_id,graph, *, candidate=None):
     root=Path(root).resolve();directory=root/run_id;path=directory/'manifest.json'
     remote = (os.getenv('STUDIO_PARQUET_STORAGE', 'local') != 'local'
               and not any('destination' in output for output in graph['outputs']))
     if remote:
         from oss_parquet_storage import configured_storage
-        manifest = configured_storage().manifest(run_id)
+        storage = configured_storage()
+        if candidate:
+            storage = storage.candidates()
+        manifest = storage.manifest(run_id)
         if manifest is None:return None
     else:
         if not path.exists():return None
@@ -116,6 +135,12 @@ def committed_outputs(root,run_id,graph):
         data=directory/item['path']
         if not remote and (not data.is_dir() or data.is_symlink() or not data.resolve().is_relative_to(root)):raise ValueError('BATCH_MANIFEST_INVALID')
         found.add(item['id']);outputs.append({**item,'path':run_id+'/'+item['path']})
+    if candidate:
+        from oss_parquet_storage import manifest_digest
+        if not remote or not candidate(manifest_digest(manifest)):
+            raise ValueError('BATCH_MANIFEST_INVALID')
+        for output in outputs:
+            output.pop('oss_sha256', None)
     return outputs
 
 
@@ -192,7 +217,8 @@ class Dispatcher:
             if external and job.get('is_recovery'):raise ValueError('BATCH_RECOVERY_REQUIRED')
             if self.authorize_pipeline is not None and job.get('is_recovery') and any(source.get('kind')=='dataset' for source in graph['sources']):
                 raise ValueError('BATCH_RECOVERY_REQUIRED')
-            outputs=committed_outputs(self.root,run_id,graph)
+            candidate = None if external else candidate_publication(self,run_id)
+            outputs=committed_outputs(self.root,run_id,graph,candidate=candidate)
             if outputs is not None:
                 if external and self.authorize_pipeline is not None:raise ValueError('BATCH_RECOVERY_REQUIRED')
                 if self.authorize_pipeline is not None:
@@ -202,7 +228,7 @@ class Dispatcher:
             if job.get('is_recovery'):raise ValueError('BATCH_RECOVERY_REQUIRED')
             phase='BIND_SOURCE'
             request=self.bind(job['requested_by'],run_id,graph)
-            if self.window_ingest is not None and self.window_ingest.process(request, graph, job):
+            if self.window_ingest is not None and self.window_ingest.process(request, graph, job, candidate=candidate):
                 return True
             payload=(json.dumps(request,ensure_ascii=False,allow_nan=False)+'\n').encode()
             # Up to four native inputs can carry private, validated PDP values.
@@ -217,6 +243,8 @@ class Dispatcher:
             command,child_env=driver_launch(os.environ) if self.command is None else (self.command,driver_environment(os.environ))
             if self.prepare_driver_environment is not None:
                 self.prepare_driver_environment(child_env,request)
+            if candidate:
+                child_env['STUDIO_BATCH_OSS_CANDIDATE'] = '1'
             if job.get('pipeline_id') and os.getenv('STUDIO_PIPELINE_PROGRESS') == 'YES_LOCAL_ONLY':
                 child_env['STUDIO_BATCH_PROGRESS_ACTOR'] = str(uuid.UUID(job['requested_by']))
             if any(source.get('kind')=='file' for source in request.get('sources',[])):
@@ -266,7 +294,7 @@ class Dispatcher:
                 code=result.get('code') if isinstance(result,dict) else None
                 raise ValueError(code if isinstance(code,str) and code in PUBLIC_FAILURE_CODES else 'BATCH_EXECUTION_FAILED')
             phase='REGISTER_OUTPUT'
-            outputs=committed_outputs(self.root,run_id,graph)
+            outputs=committed_outputs(self.root,run_id,graph,candidate=candidate)
             if outputs is None:raise ValueError('BATCH_MANIFEST_MISSING')
             if self.authorize_pipeline is not None:
                 self.authorize_pipeline(job['requested_by'],job.get('pipeline_id'),run_id,self.worker_id)

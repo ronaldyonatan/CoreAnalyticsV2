@@ -122,6 +122,16 @@ class HistoricalDiffTests(unittest.TestCase):
         self.write(self.new,[row(1,past,11),row(3,past,30),row(4,today,41),row(6,today,60),row(7,past,71)])
         review=self.root/'review'
         result=compare_historical(self.old,self.new,['source','id'],'day','2026-12-10',review_path=review)
+        # The worker reads an audit delta and skips the sample query. The
+        # protected output must match the independent direct comparison.
+        fast=self.root/'from-audit'
+        metadata=compare_historical(self.old,self.new,['source','id'],'day','2026-12-10',
+            review_path=fast,audit_path=self.root/'audit.parquet',include_items=False)
+        self.assertEqual(metadata['counts'],result['counts'])
+        self.assertEqual(metadata['items'],[])
+        def sorted_rows(folder):
+            return sorted(pq.read_table(folder/'part-00000.parquet').to_pylist(),key=lambda r:r['id'])
+        self.assertEqual(sorted_rows(review),sorted_rows(fast))
         rows={r['id']:r for r in pq.read_table(review/'part-00000.parquet').to_pylist()}
         self.assertEqual(set(rows),{1,2,4,6,7})
         self.assertEqual({key:rows[key]['amount'] for key in rows},{1:10,2:20,4:41,6:60,7:70})

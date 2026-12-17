@@ -131,6 +131,60 @@ class WindowIngestTest(unittest.TestCase):
         self.assertEqual(self.progress,[])
         self.assertEqual(list(self.root.iterdir()),[self.root/self.old])
 
+    @unittest.skipUnless(__import__('os').getenv('TEST_OSS_CANDIDATES')=='1', 'OSS trial')
+    @patch.dict('os.environ', STUDIO_PARQUET_STORAGE='oss', STUDIO_OSS_CANDIDATES='1')
+    def test_oss_daily_carries_pending_proposal_in_separate_namespace(self):
+        from oss_loopback import loopback_storage
+        from oss_parquet_storage import manifest_digest
+        from app.services.studio_dispatcher import candidate_publication, committed_outputs
+        from app.services.studio_forensic_window_worker import materialize
+        run = self.request['run_id']
+        pending = str(uuid4())
+        self.write(self.root,pending,[9,2],[date(2024,1,2),date(2026,12,14)])
+        self.plan.update(kind='daily',total=1,scheduled_for='2026-12-17T01:00:00+07:00',
+                         review_before='2026-12-17',pending_input={**self.plan['baseline'],'run_id':pending})
+        dispatcher = Mock(root=self.root, worker_id=str(uuid4()), stopping=False, heartbeat_seconds=5)
+        lease = (run,dispatcher.worker_id,1)
+        dispatcher.store._lease.return_value=lease
+        seals=[]
+        with loopback_storage(delete_log=[]) as (storage, objects), patch('oss_parquet_storage.configured_storage',return_value=storage):
+            stage=storage.candidates()
+            for target,previous in ((storage,self.old),(stage,pending)):
+                path=self.root/previous
+                target.publish(path,json.loads((path/'manifest.json').read_text()))
+            original=dict(objects)
+            def step(sql, params):
+                if 'oss_candidate_digest' in sql:
+                    self.assertEqual(params,(pending,))
+                    return (manifest_digest(stage.manifest(pending)),)
+                self.assertEqual(params[:3],lease)
+                if 'oss_candidate_stage' in sql:
+                    seals.append(params[3])
+                    return (True,)
+                if params[3]=='plan':
+                    return (self.plan,)
+                if params[3]=='publish':
+                    self.assertEqual(params[-1].obj['outputs'][0]['row_count'],3)
+                    self.assertEqual(seals,[None,manifest_digest(stage.manifest(run))])
+                return (True,)
+            dispatcher.store._execute.side_effect=step
+            def fetch(_,job,path):
+                self.assertEqual(re.findall(r"'(\d{4}-\d\d-\d\d)'",job['sources'][0]['query']),['2026-12-15','2026-12-18'])
+                self.write(path,job['run_id'],[3],[date(2026,12,17)])
+            with patch('app.services.studio_forensic_window_worker.fetch_chunk',side_effect=fetch):
+                candidate=candidate_publication(dispatcher,run)
+                self.assertTrue(candidate)
+                self.assertTrue(WindowIngest(dispatcher).process(self.request,self.request,
+                    {'requested_by':str(uuid4()),'pipeline_id':str(uuid4())},candidate=candidate))
+            self.assertIsNone(committed_outputs(self.root,run,self.request))
+            self.assertEqual(seals,[None,manifest_digest(stage.manifest(run))])
+            with TemporaryDirectory() as tmp:
+                materialize(stage,Path(tmp),run)
+                result=read_page(tmp,{'run_id':run,'node_id':'output','page':1})
+                self.assertEqual({str(i):day for i,day in result['rows']},
+                                 {'9':'2024-01-02','2':'2026-12-14','3':'2026-12-17'})
+            self.assertEqual({k:objects[k] for k in original},original)
+
     def test_daily_only_retrieves_three_days(self):
         self.plan.update(kind='daily',total=1)
         self.assertEqual(self.execute(self.fetch),{'prior_rows':1,'window_rows':2,'missing':0})

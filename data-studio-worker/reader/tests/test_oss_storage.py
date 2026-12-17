@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from oss_parquet_storage import OssStorage, StorageError
+from oss_parquet_storage import OssStorage, StorageError, manifest_digest
 from server import create_app
 from historical_audit_storage import LocalAuditStorage, OssAuditStorage
 from historical_validation_store import HistoricalStore
@@ -127,19 +127,87 @@ class OssStorageTests(unittest.TestCase):
             self.storage.publish(self.root, self.manifest)
         self.assertIsNone(self.storage.manifest(self.run_id))
 
-    def test_retirement_is_idempotent_and_keeps_other_outputs(self):
+    def test_retirement_never_deletes_a_legacy_output(self):
         other=self.root/'output-1'
         other.mkdir()
         pq.write_table(pa.table({'name':['other']}),other/'part-00000.parquet')
         self.manifest['outputs'].append({'id':'other','path':'output-1',
                                          'schema':self.manifest['outputs'][0]['schema'],'row_count':1})
         self.storage.publish(self.root,self.manifest)
+        before=dict(self.client.objects)
         self.storage.retire_dataset_output(self.run_id)
         self.storage.retire_dataset_output(self.run_id)
-        keys=self.client.objects
-        self.assertFalse(any('/output-0/' in key for key in keys))
-        self.assertTrue(any('/output-1/' in key for key in keys))
+        self.assertEqual(before,self.client.objects)
         self.assertIsNotNone(self.storage.manifest(self.run_id))
+        with self.assertRaises(StorageError):
+            self.storage.candidates().publish(self.root,self.manifest)
+
+    def test_candidate_is_private_then_promoted_and_cleanup_is_idempotent(self):
+        stage=self.storage.candidates()
+        stage.publish(self.root,self.manifest)
+        self.assertIsNone(self.storage.manifest(self.run_id))
+        digest=manifest_digest(stage.manifest(self.run_id))
+        self.storage.promote_candidate(self.run_id,digest)
+        before=dict(self.client.objects)
+        self.storage.promote_candidate(self.run_id,digest)
+        self.assertEqual(before,self.client.objects)
+        self.storage.retire_dataset_output(self.run_id)
+        self.storage.retire_dataset_output(self.run_id)
+        self.assertEqual(self.client.objects,{k:v for k,v in before.items() if '/_candidates/' not in k})
+        self.assertEqual(manifest_digest(self.storage.manifest(self.run_id)),digest)
+
+    def test_corrupt_candidate_and_forged_digest_are_rejected(self):
+        stage=self.storage.candidates()
+        stage.publish(self.root,self.manifest)
+        digest=manifest_digest(stage.manifest(self.run_id))
+        with self.assertRaises(StorageError):
+            self.storage.promote_candidate(self.run_id,'0'*64)
+        key=next(k for k in self.client.objects if k.endswith('.parquet'))
+        self.client.objects[key]=b'corrupt'
+        with self.assertRaises(StorageError):
+            self.storage.promote_candidate(self.run_id,digest)
+        self.assertIsNone(self.storage.manifest(self.run_id))
+
+    def test_partial_upload_and_partial_deletion_are_retryable(self):
+        from unittest.mock import patch
+        stage=self.storage.candidates()
+        (self.root/'output-0'/'part-00001.parquet').write_bytes(b'second')
+        original=self.client.put_object
+        def stop_second(req):
+            if req.key.endswith('part-00001.parquet'):
+                raise OperationError('AccessDenied')
+            original(req)
+        with patch.object(self.client,'put_object',side_effect=stop_second),self.assertRaises(StorageError):
+            stage.publish(self.root,self.manifest)
+        self.assertFalse(self.client.objects)
+        stage.publish(self.root,self.manifest)
+        delete=self.client.delete_object
+        def fail_delete(req):
+            if req.key.endswith('part-00001.parquet'):
+                raise OperationError('AccessDenied')
+            delete(req)
+        with patch.object(self.client,'delete_object',side_effect=fail_delete),self.assertRaises(StorageError):
+            self.storage.retire_dataset_output(self.run_id)
+        self.assertIsNotNone(stage.manifest(self.run_id))
+        self.storage.retire_dataset_output(self.run_id)
+        self.assertFalse(self.client.objects)
+        with self.assertRaises(StorageError):
+            self.storage._delete_candidate(self.run_id,'manifest.json')
+
+    def test_partial_promotion_retries_without_overwrite(self):
+        stage=self.storage.candidates()
+        stage.publish(self.root,self.manifest)
+        digest=manifest_digest(stage.manifest(self.run_id))
+        key=next(k for k in self.client.objects if k.endswith('.parquet'))
+        active_key=key.replace('/_candidates/','/')
+        self.client.objects[active_key]=b'other'
+        with self.assertRaises(StorageError):
+            self.storage.promote_candidate(self.run_id,digest)
+        self.assertIsNone(self.storage.manifest(self.run_id))
+        self.assertEqual(self.client.objects[active_key],b'other')
+        self.client.objects[active_key]=self.client.objects[key]
+        self.storage.promote_candidate(self.run_id,digest)
+        self.assertEqual(self.storage.manifest(self.run_id),stage.manifest(self.run_id))
 
     def test_chart_reads_remote_parquet(self):
         self.storage.publish(self.root, self.manifest)

@@ -1,5 +1,26 @@
 # CoreAnalytics 1.3.4 · Forensics, incremental refresh dan pool PostgreSQL
 
+## Paket rilis dari Docker Desktop
+
+Versi aplikasi tetap **1.3.4**. Tiga image backend baru dan image dashboard yang sama telah dikunci di [images-134-windows.lock](../scripts/images-134-windows.lock). Instalasi menjalankan migrasi 120–123 dalam satu transaksi. Skrip menyalakan `STUDIO_OSS_CANDIDATES=1` untuk `voice-auth`, `studio-worker` dan `historical-validation-worker`. Produksi hanya berubah saat operator menjalankan langkah yang berhubungan dengan server.
+
+## Sebelum preflight
+
+1. Periksa [JSON tambahan izin hapus OSS](../scripts/oss-134-candidate-delete-policy.json) bersama admin RAM. Contoh mengikuti bucket `coreanalytics` dan prefix `coreanalytics/parquet` dari keluaran server sebelumnya. Cocokkan dengan `--oss-info` sebelum memasang kebijakan pada role ECS yang dipakai aplikasi. Skrip tidak mengubah akses RAM.
+2. Pastikan izin `oss:GetObject` dan `oss:PutObject` tetap tersedia untuk data aktif, audit, kandidat, dan berkas uji sesuai fungsi masing-masing layanan. Hapus atau sempitkan izin hapus luas yang mungkin sudah ada setelah meninjau dampaknya bersama admin. Penambahan kebijakan `Allow` terbatas tidak mencabut hak dari kebijakan lain. Lihat [pembatasan menurut prefix pada RAM](https://www.alibabacloud.com/help/en/oss/user-guide/access-control-base-on-ram-policy).
+3. Tinjau konfigurasi versioning bucket. Bila aktif, [DeleteObject tanpa version ID](https://www.alibabacloud.com/help/en/oss/developer-reference/deleteobject) dapat menambahkan penanda hapus dan menyisakan versi lama. Jika diperlukan, tinjau retensi versi nonaktif khusus dua prefix sementara. Jangan kedaluwarsakan kandidat aktif berdasarkan umur.
+
+| Lokasi relatif terhadap prefix Parquet | Isi | Izin hapus tambahan |
+|---|---|---|
+| `_candidates/<run>/` | Bagian Parquet dan manifest kandidat Forensics | Ya |
+| `_preflight/134/` | Berkas sintetis pemeriksaan izin | Ya |
+| `<run>/` | Snapshot aktif, versi aman selama menunggu PIC dan versi lama | Tidak |
+| `<audit>/audit.parquet` | Bukti perubahan historis | Tidak |
+
+Worker memilih jalur kandidat berdasarkan kebijakan Forensics dan lease PostgreSQL. Refresh berikutnya membaca kandidat tertunda secara terpisah dari data aktif. Persetujuan otomatis atau PIC memicu penyalinan per bagian dan pemeriksaan SHA-256 sebelum transaksi dapat selesai. Jika transaksi gagal, pembaca tetap memakai versi sebelumnya. Worker membersihkan salinan sementara setelah keputusan tersimpan. Kandidat yang digantikan mengikuti antrean retensi yang sudah ada. Jangan menerapkan penghapusan berdasarkan umur pada kandidat yang masih menunggu PIC.
+
+Transaksi persetujuan tetap terbuka selama penyalinan dan verifikasi. Jika proses mati mendadak, bagian tanpa manifest atau salinan permanen yang belum terdaftar dapat tertinggal. Tinjau terhadap metadata PostgreSQL sebelum membersihkannya. Kandidat lama di jalur permanen tidak dipindahkan atau dihapus otomatis.
+
 ## Dari Terminal Mac
 
 Jalankan dari checkout yang menyimpan keempat image di Docker Desktop. Gunakan waktu dengan aktivitas rendah. Pastikan cadangan PostgreSQL tersedia dan ada ruang untuk image, Parquet aktif, kandidat yang tertunda, periode masuk, hasil gabungan, serta salinan verifikasi. Selama pergantian container, API dan penjadwalan berhenti sementara.
@@ -7,21 +28,27 @@ Jalankan dari checkout yang menyimpan keempat image di Docker Desktop. Gunakan w
 ```bash
 cd /Users/ronaldyonatan/CoreAnalyticsV2
 bash scripts/deploy-production-134-windows.sh --check
+bash scripts/deploy-production-134-windows.sh --oss-info
+```
+
+Setelah izin OSS dikonfirmasi oleh admin, jalankan pemeriksaan server.
+
+```bash
 bash scripts/deploy-production-134-windows.sh --preflight
 ```
 
 - `--check` memeriksa empat digest, platform linux/amd64, nomor versi frontend, sintaks Python dan pembuatan berkas SQL. Tanpa parameter, skrip hanya menjalankan tahap ini.
-- `--preflight` mengakses server live melalui SSH. Skrip menaruh berkas di direktori privat sementara dan memuat image yang belum ada ke cache Docker server. Skrip menjalankan container sementara untuk memeriksa koneksi TLS, akun, batas pool, izin worker dan OSS. Skrip menguji hapus satu bagian kandidat sintetis dengan UUID baru terlebih dahulu. Audit dan dua snapshot sintetis untuk uji penggabungan tiga hari memakai subdirektori `_preflight/134/`. Skrip membaca ulang hasil dan meminta penghapusan berkas uji. Jika izin hapus ditolak, hentikan dan periksa ID yang dilaporkan. Migrasi diuji dengan **ROLLBACK**. Ada kunci tabel singkat selama uji. Layanan aktif dan konfigurasi aplikasi tetap berjalan.
+- `--preflight` mengakses server live melalui SSH. Skrip menaruh berkas di direktori privat sementara dan memuat image yang belum ada ke cache Docker server. Skrip menjalankan container sementara untuk memeriksa koneksi TLS, akun, batas pool, izin worker dan OSS. Skrip menguji tulis, baca, dan hapus satu bagian dan satu manifest kandidat sintetis dengan UUID baru. Audit dan dua snapshot sintetis untuk uji penggabungan tiga hari memakai subdirektori `_preflight/134/`. Skrip menguji promosi salinan, memeriksa hash dan meminta penghapusan berkas uji. Uji ini tidak pernah mencoba menghapus data di jalur aktif. Jika izin hapus ditolak, hentikan dan periksa ID yang dilaporkan. Migrasi diuji dengan **ROLLBACK**. Ada kunci tabel singkat selama uji. Layanan aktif dan konfigurasi aplikasi tetap berjalan.
 - Skrip menggunakan SSH ke `root@192.167.10.5`, soket `/tmp/coreanalytics-release-ssh`, direktori `/root/project/coreanalytics` dan profil production 2. Masukkan password hanya saat Terminal meminta. Akun migrasi mengikuti prosedur sebelumnya, `jecisuser`. Set `EA_MIGRATOR_USER` jika administrator menggunakan akun migrasi lain. Server perlu akses registry, CA PostgreSQL, dan izin OSS dari peran ECS.
 - Jika preflight melaporkan baseline berbeda, periksa tag yang sedang berjalan. Jika antrean atau lease masih aktif, tunggu sampai selesai. Jangan menghapus job atau mengubah hak akses agar lolos pemeriksaan.
 
-Setelah preflight lulus, jalankan perintah berikut saat siap mengganti layanan.
+Lanjutkan hanya jika terminal menampilkan **Preflight lulus. Migrasi dibatalkan dan layanan tetap berjalan.** Jalankan perintah berikut saat siap mengganti layanan.
 
 ```bash
 bash scripts/deploy-production-134-windows.sh --deploy
 ```
 
-Tahap ini mengulang preflight, melakukan push dan pull melalui registry dari server, memverifikasi image, mencadangkan konfigurasi dan mencatat image yang benar-benar berjalan. Setelah scheduler dan API berhenti, migrasi memeriksa kembali antrean, lease dan undangan yang sedang dikirim. Migrasi 120–122 memakai satu transaksi dan mencatat checksum di `ca_studio.native_release_migration`. Migrasi memerlukan instalasi Forensics dan dukungan SQL Query yang sudah ada pada seri 1.3.4. Tidak ada perubahan batas PostgreSQL atau kredensial SQL Server.
+Tahap ini mengulang preflight, melakukan push dan pull melalui registry dari server, memverifikasi image, mencadangkan konfigurasi dan mencatat image yang benar-benar berjalan. Setelah scheduler dan API berhenti, migrasi memeriksa kembali antrean, lease dan undangan yang sedang dikirim. Migrasi 120–123 memakai satu transaksi dan mencatat checksum terpisah untuk blok 120–122 dan 123 di `ca_studio.native_release_migration`. Migrasi memerlukan instalasi Forensics dan dukungan SQL Query yang sudah ada pada seri 1.3.4. Tidak ada perubahan batas PostgreSQL atau kredensial SQL Server.
 
 Skrip memperbarui `studio-compose-prod.env`, menambahkan `docker-compose.windows.prod.json` ke jalur production di `scripts/compose-native.sh`, lalu memeriksa image, status container, heartbeat baru Forensics dan respons HTTP tanpa autentikasi. Scheduler dinyalakan terakhir. Pesan sukses akhir menyebut tujuh container. Simpan lokasi cadangan yang dicetak. Untuk melihat status dan menutup sesi SSH setelah selesai, jalankan dari Mac.
 
@@ -41,7 +68,7 @@ bash scripts/deploy-production-134-windows.sh --oss-info
 Perintah ini memakai SSH untuk membaca konfigurasi dari container aktif. Perintah tidak memanggil API OSS, mengubah izin, mengirim image, atau menjalankan migrasi. Hasilnya menunjukkan cakupan yang diperlukan, bukan daftar izin efektif.
 
 1. Minta admin memeriksa Request ID dari penolakan kandidat di [diagnostik RAM](https://www.alibabacloud.com/help/en/ram/support/how-to-troubleshoot-an-access-denied-error), kebijakan RAM role ECS serta kebijakan bucket. [Aturan Deny eksplisit lebih diutamakan](https://www.alibabacloud.com/help/en/oss/user-guide/authentication).
-2. Untuk pembersihan kandidat, worker memanggil [oss:DeleteObject](https://www.alibabacloud.com/help/en/oss/developer-reference/deleteobject) pada bagian Parquet setelah klaim PostgreSQL. Pola `*/*/output-0/part-*.parquet` juga bisa mencakup bagian snapshot aktif. Tinjau batas akses role dan pemakai lain dari prefix itu sebelum menerapkan kebijakan. Jika cakupannya terlalu luas, hentikan rilis untuk peninjauan desain akses.
+2. Pada rancangan baru, batasi [oss:DeleteObject](https://www.alibabacloud.com/help/en/oss/developer-reference/deleteobject) untuk pembersihan kandidat ke `_candidates/*`. Hindari pola lama `*/*/output-0/part-*.parquet` karena mencakup bagian snapshot aktif. Periksa juga izin lain yang sudah dimiliki role.
 3. Izinkan akses baca, tulis, dan hapus untuk berkas sintetis di `_preflight/134/` di bawah prefix yang sama. Pertahankan perlindungan audit dan manifest produksi. Contoh JSON hanya mencakup izin hapus tambahan dan mengasumsikan izin baca serta tulis sudah tersedia.
 4. Periksa objek sisa sesuai UUID dan nama **persis** dari log. Jangan menghapus direktori atau mengatur kedaluwarsa seluruh prefix Parquet. Ulangi `--preflight` setelah admin selesai dan pastikan pesan akhir menyatakan preflight lulus.
 
@@ -71,12 +98,24 @@ Jika transaksi belum berhasil, skrip mencoba menyalakan kembali layanan lama. Ji
 
 **Migrasi yang sudah commit tetap tersimpan.** Pemulihan container tidak mengembalikan isi database, objek OSS atau tag registry. Jika pengaturan incremental sudah diaktifkan, jangan menjalankan worker lama untuk dataset itu tanpa meninjau pengaturan dan kandidat PIC. Gunakan kembali migrasi yang sama untuk melanjutkan rilis setelah penyebab kegagalan diperbaiki. Perbedaan checksum memerlukan pemeriksaan terpisah.
 
+## Pengukuran Docker lokal
+
+Uji sintetis memakai image reader rilis amd64, 1 CPU, memori 1.800 MiB tanpa swap, DuckDB 2.0.0 dan 24 kolom dengan tiga kunci. Data tersebar selama 365 hari. Satu koreksi historis menunggu persetujuan dan dua hari data terbaru langsung tersedia pada versi aman. Uji mencocokkan jumlah baris dan total sebelum serta sesudah persetujuan, lalu memeriksa data aktif setelah pembersihan kandidat.
+
+| Baris awal | Baris dalam 3 hari | Ukuran snapshot | Gabung | Forensics dan versi aman | Salin dan verifikasi | RSS puncak proses | Disk sementara puncak |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1.000.000 | 8.217 | 49,6 MiB | 2,90 dtk | 5,68 dtk | 1,18 dtk | 498 MiB | 248 MiB |
+| 5.000.000 | 41.094 | 247,8 MiB | 12,86 dtk | 43,13 dtk | 5,99 dtk | 976 MiB | 1.393 MiB |
+
+Setiap angka waktu mengukur satu tahap dalam satu kali uji. Pada 5 juta baris, menulis kandidat dan membacanya kembali membutuhkan tambahan 4,39 dan 3,85 detik. Pengujian memakai SDK Alibaba dengan OSS simulasi berbasis disk pada loopback. Pengukuran ruang sementara mengecualikan penyimpanan simulasi OSS. Pengukuran tidak mencakup SQL Server, trafik OSS aktual, waktu tunggu PIC, atau eksekusi seluruh jadwal mingguan. Transaksi PostgreSQL, TLS, penjadwalan, dan Spark diuji terpisah. Ukuran data, jumlah koreksi dan kecepatan akses OSS dapat mengubah kebutuhan ruang serta durasi produksi.
+
 ## Uji lokal dan build ulang
 
 ```bash
 python3 scripts/test-release-134-windows.py
 TEST_RELEASE_TLS=1 python3 scripts/test-local-pg-pool.py
-DOCKER_CONTEXT=desktop-linux TEST_STORAGE=loopback-oss python3 scripts/test-isolated-historical-worker.py
+TEST_RELEASE_IMAGES=1 bash scripts/test-local-oss-candidates.sh
+bash scripts/benchmark-oss-134.sh
 TEST_STORAGE=loopback-oss LOCAL_TEST_DATASET_REFRESH=1 python3 scripts/test-local-historical-integration.py
 ```
 

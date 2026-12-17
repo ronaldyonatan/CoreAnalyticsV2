@@ -14,6 +14,10 @@ def verify():
     global stage
     if os.environ.get('CORE_PG_POOL_PROFILE') != 'production':
         raise ValueError('invalid pool profile')
+    if service in ('voice-auth','studio-worker','historical-validation-worker'):
+        from oss_parquet_storage import candidates_enabled, configured_storage, finish_activation
+        if not candidates_enabled() or not configured_storage().candidates().prefix.endswith('/_candidates'):
+            raise ValueError('candidate storage unavailable')
     if service == 'historical-validation-worker':
         import core_pg_pool as adapter
         from historical_validation_main import oss_configuration, check_privileges, configured_storage

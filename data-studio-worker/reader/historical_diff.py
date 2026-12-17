@@ -28,7 +28,7 @@ def _equal(left, right):
     return left == right
 
 
-def compare_historical(old_dir, new_dir, keys, date_column, cutoff, *, limit=100, offset=0, audit_path=None, review_path=None):
+def compare_historical(old_dir, new_dir, keys, date_column, cutoff, *, limit=100, offset=0, audit_path=None, review_path=None, include_items=True):
     if not isinstance(keys, list) or not 1 <= len(keys) <= 8 or len(set(keys)) != len(keys):
         raise ValueError('VALIDATION_KEY_INVALID')
     if any(not isinstance(v, str) or not v or '\x00' in v for v in [*keys, date_column]):
@@ -51,6 +51,7 @@ def compare_historical(old_dir, new_dir, keys, date_column, cutoff, *, limit=100
         paths.append([str(f) for f in files])
     temporary = TemporaryDirectory(prefix='coreanalytics-historical-')
     conn = None
+    temporary_output = None
     try:
         conn = duckdb.connect(':memory:')
         conn.execute('SET temp_directory = ?', [temporary.name])
@@ -86,7 +87,20 @@ def compare_historical(old_dir, new_dir, keys, date_column, cutoff, *, limit=100
         where = f'({old_first} IS NULL OR {new_first} IS NULL OR ({changes})) AND {history}'
         joined = f'FROM previous_snapshot o FULL OUTER JOIN candidate_snapshot n ON {condition} WHERE {where}'
         counts = {'added': 0, 'removed': 0, 'changed': 0}
-        for kind, count in conn.execute(f'SELECT {classification} AS kind, count(*) {joined} GROUP BY kind', [cutoff, cutoff]).fetchall():
+        if audit_path is not None:
+            # Materialize the exact delta once. Only this private file is used
+            # for counts and the safe review, and it is published last.
+            audit = Path(audit_path)
+            if not audit.is_absolute() or not audit.parent.is_dir():
+                raise ValueError('VALIDATION_AUDIT_PATH_INVALID')
+            with NamedTemporaryFile(prefix='.historical-', suffix='.parquet', dir=audit.parent, delete=False) as output:
+                temporary_output = output.name
+            conn.execute(f"COPY (SELECT {classification} AS kind, o AS previous, n AS candidate {joined}) TO ? (FORMAT PARQUET, COMPRESSION ZSTD)", [cutoff, cutoff, temporary_output])
+            conn.from_parquet(temporary_output).create_view('historical_delta')
+            groups = conn.execute('SELECT kind, count(*) FROM historical_delta GROUP BY kind')
+        else:
+            groups = conn.execute(f'SELECT {classification} AS kind, count(*) {joined} GROUP BY kind', [cutoff, cutoff])
+        for kind, count in groups.fetchall():
             counts[kind] = count
         if review_path is not None and sum(counts.values()):
             # A historical change uses the old row (or stays absent for a new
@@ -95,12 +109,22 @@ def compare_historical(old_dir, new_dir, keys, date_column, cutoff, *, limit=100
             destination = Path(review_path)
             if not destination.is_absolute() or not destination.parent.is_dir() or destination.exists() or destination.is_symlink():
                 raise ValueError('VALIDATION_REVIEW_PATH_INVALID')
-            # SQL three-valued NULL logic must not hide fresh inserts/deletes.
-            historical=f'coalesce({history}, FALSE)'
-            selected=','.join(f'CASE WHEN {historical} THEN o.{_identifier(c)} ELSE n.{_identifier(c)} END AS {_identifier(c)}' for c in columns)
-            selection=f'(({historical} AND {old_first} IS NOT NULL) OR (NOT {historical} AND {new_first} IS NOT NULL))'
-            sql=f'SELECT {selected} FROM previous_snapshot o FULL OUTER JOIN candidate_snapshot n ON {condition} WHERE {selection}'
-            params=[value for _ in columns for value in (cutoff,cutoff)]+[cutoff,cutoff,cutoff,cutoff]
+            if audit_path is not None:
+                # Keys are unique and non-null on each side. Keep all candidate
+                # rows except flagged ones, then restore flagged old rows. This
+                # also handles additions, removals and moves across the cutoff.
+                exclude = ' AND '.join(f'n.{_identifier(k)} = d.candidate.{_identifier(k)}' for k in keys)
+                restore = ' AND '.join(f'o.{_identifier(k)} = d.previous.{_identifier(k)}' for k in keys)
+                sql = (f'SELECT n.* FROM candidate_snapshot n ANTI JOIN historical_delta d ON {exclude} '
+                       f'UNION ALL SELECT o.* FROM previous_snapshot o SEMI JOIN historical_delta d ON {restore}')
+                params = []
+            else:
+                # SQL three-valued NULL logic must not hide fresh inserts/deletes.
+                historical=f'coalesce({history}, FALSE)'
+                selected=','.join(f'CASE WHEN {historical} THEN o.{_identifier(c)} ELSE n.{_identifier(c)} END AS {_identifier(c)}' for c in columns)
+                selection=f'(({historical} AND {old_first} IS NOT NULL) OR (NOT {historical} AND {new_first} IS NOT NULL))'
+                sql=f'SELECT {selected} FROM previous_snapshot o FULL OUTER JOIN candidate_snapshot n ON {condition} WHERE {selection}'
+                params=[value for _ in columns for value in (cutoff,cutoff)]+[cutoff,cutoff,cutoff,cutoff]
             os.mkdir(destination,0o700)
             try:
                 path=destination/'part-00000.parquet'
@@ -117,33 +141,15 @@ def compare_historical(old_dir, new_dir, keys, date_column, cutoff, *, limit=100
                 shutil.rmtree(destination)
                 raise
         if audit_path is not None:
-            # The caller supplies a private, generation-specific path. Publish
-            # only a fully written delta; the worker must still attach it with
-            # a generation/lease CAS before it can be read or approved.
-            destination = Path(audit_path)
-            if not destination.is_absolute() or not destination.parent.is_dir():
-                raise ValueError('VALIDATION_AUDIT_PATH_INVALID')
-            with NamedTemporaryFile(prefix='.historical-', suffix='.parquet', dir=destination.parent, delete=False) as output:
-                temporary_output = output.name
-            try:
-                if sum(counts.values()):
-                    conn.execute(f"COPY (SELECT {classification} AS kind, o AS previous, n AS candidate {joined}) TO ? (FORMAT PARQUET, COMPRESSION ZSTD)", [cutoff, cutoff, temporary_output])
-                else:
-                    # Keep the audit schema, without repeating the full join.
-                    conn.execute("COPY (SELECT 'changed'::VARCHAR AS kind, o AS previous, n AS candidate FROM previous_snapshot o, candidate_snapshot n WHERE FALSE) TO ? (FORMAT PARQUET, COMPRESSION ZSTD)", [temporary_output])
-                os.chmod(temporary_output, 0o600)
-                # Commit the bytes and directory entry before a database receipt
-                # can make the audit visible or promote the candidate.
-                with open(temporary_output,'rb') as durable:
-                    os.fsync(durable.fileno())
-                os.replace(temporary_output, destination)
-                directory_fd=os.open(destination.parent,os.O_RDONLY | getattr(os,'O_DIRECTORY',0))
-                try: os.fsync(directory_fd)
-                finally: os.close(directory_fd)
-            finally:
-                if os.path.exists(temporary_output):
-                    os.unlink(temporary_output)
-        if offset >= sum(counts.values()):
+            os.chmod(temporary_output, 0o600)
+            with open(temporary_output,'rb') as durable:
+                os.fsync(durable.fileno())
+            os.replace(temporary_output, audit)
+            temporary_output = None
+            directory_fd=os.open(audit.parent,os.O_RDONLY | getattr(os,'O_DIRECTORY',0))
+            try: os.fsync(directory_fd)
+            finally: os.close(directory_fd)
+        if not include_items or offset >= sum(counts.values()):
             return {'counts': counts, 'items': [], 'limit': limit, 'offset': offset}
         projection = ','.join([f'o.{_identifier(c)} AS {_identifier("old_" + str(i))}' for i, c in enumerate(columns)] + [f'n.{_identifier(c)} AS {_identifier("new_" + str(i))}' for i, c in enumerate(columns)])
         ordering = ','.join(f'coalesce(o.{_identifier(k)}, n.{_identifier(k)})' for k in keys)
@@ -158,4 +164,6 @@ def compare_historical(old_dir, new_dir, keys, date_column, cutoff, *, limit=100
     finally:
         if conn is not None:
             conn.close()
+        if temporary_output is not None:
+            Path(temporary_output).unlink(missing_ok=True)
         temporary.cleanup()

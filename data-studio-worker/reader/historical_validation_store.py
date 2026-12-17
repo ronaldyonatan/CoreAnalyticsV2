@@ -12,6 +12,7 @@ from server import artifact_root
 from historical_review_artifact import build_review_artifact
 from historical_artifact_lock import artifact_lock
 from historical_retention import remove_superseded
+from oss_parquet_storage import candidates_enabled, finish_activation
 
 
 class HistoricalStore:
@@ -39,6 +40,12 @@ class HistoricalStore:
             (Path(self.root) / '.worker-heartbeat').touch(mode=0o600)
 
     def retire_one(self):
+        if self.storage is not None and candidates_enabled():
+            with self.connect() as conn:
+                released = conn.execute('SELECT ca_studio.oss_candidate_cleanup()').fetchone()[0]
+                if released:
+                    self.storage.retire_dataset_output(str(released))
+                    return True
         result=self.query('SELECT ca_studio.historical_validation_retire_claim(%s::uuid)',(self.worker,))
         if not result.get('success'): raise RuntimeError('VALIDATION_RETIRE_UNAVAILABLE')
         item=result.get('data')
@@ -78,7 +85,13 @@ class HistoricalStore:
                 dirs = []
                 for snapshot in (job['active'],job['candidate']):
                     run,node,_ = validate_request({'run_id':snapshot['run_id'],'node_id':snapshot['output_node_id'],'page':1})
-                    materialized = stack.enter_context(artifact_root(self.root,self.storage,run,node))
+                    storage = self.storage
+                    if (storage is not None and candidates_enabled() and snapshot is job['candidate']
+                            and job.get('mode') != 'setup'):
+                        digest = self.query('SELECT ca_studio.oss_candidate_digest(%s::uuid)',(run,))
+                        if digest:
+                            storage = storage.candidates(digest)
+                    materialized = stack.enter_context(artifact_root(self.root,storage,run,node))
                     root = Path(materialized).resolve()
                     schema, _, count = build_output_index(str(root),run,node)
                     expected = snapshot['schema_json']
@@ -139,9 +152,14 @@ class HistoricalStore:
 
     def complete(self, job, counts, audit, review):
         receipt = audit.receipt()
-        return self.query('SELECT ca_studio.historical_validation_worker_complete(%s::uuid,%s::uuid,%s::uuid,%s,%s::uuid,%s::jsonb,%s::uuid,%s,%s,%s::uuid,%s::uuid,%s)',
-            (job['dataset_id'],job['active']['output_version_id'],job['candidate']['output_version_id'],job['generation'],self.worker,
-             json.dumps(counts,separators=(',',':')),receipt['audit_id'],receipt['sha256'],receipt['size_bytes'],review['run_id'],review['output_version_id'],review['row_count']))
+        sql = 'SELECT ca_studio.historical_validation_worker_complete(%s::uuid,%s::uuid,%s::uuid,%s,%s::uuid,%s::jsonb,%s::uuid,%s,%s,%s::uuid,%s::uuid,%s)'
+        params = (job['dataset_id'],job['active']['output_version_id'],job['candidate']['output_version_id'],job['generation'],self.worker,
+                  json.dumps(counts,separators=(',',':')),receipt['audit_id'],receipt['sha256'],receipt['size_bytes'],review['run_id'],review['output_version_id'],review['row_count'])
+        with self.connect() as conn:
+            completed = conn.execute(sql, params).fetchone()[0]
+            if completed and not any(counts.values()) and self.storage is not None and candidates_enabled():
+                finish_activation(conn, self.storage, job['candidate']['output_version_id'])
+            return completed
 
     def fail(self, job, error):
         # Do not persist exception messages, which may contain private data.

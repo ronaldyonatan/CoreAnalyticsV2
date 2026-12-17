@@ -21,6 +21,34 @@ class Connection:
     def execute(self,*args): self.calls.append(args); return Cursor()
 
 class HistoricalGatewayTests(unittest.TestCase):
+    @unittest.skipUnless(os.getenv('TEST_OSS_CANDIDATES')=='1','isolated OSS integration')
+    @patch.dict(os.environ, STUDIO_PARQUET_STORAGE='oss', STUDIO_OSS_CANDIDATES='1')
+    def test_pic_approval_promotes_before_commit_and_rolls_back_on_failure(self):
+        conn=Connection()
+        steps=[]
+        @contextmanager
+        def connect(**kwargs):
+            try:
+                yield conn
+                steps.append('commit')
+            except Exception:
+                steps.append('rollback')
+                raise
+        fields={'candidate_output_id':DATASET,'generation':2,'approve':True}
+        with patch.object(service,'identity_connect',connect),patch.object(service,'_key',return_value=b'x'*32), \
+             patch('oss_parquet_storage.configured_storage',return_value='fixture'), \
+             patch('oss_parquet_storage.finish_activation') as finish:
+            finish.side_effect=lambda *_: steps.append('promote')
+            service.control(ACTOR,DATASET,'DECIDE',fields=fields)
+            finish.assert_called_once_with(conn,'fixture',DATASET)
+            self.assertEqual(steps,['promote','commit'])
+            finish.side_effect=OSError('unavailable')
+            with self.assertRaises(OSError):
+                service.control(ACTOR,DATASET,'DECIDE',fields=fields)
+            self.assertEqual(steps[-1],'rollback')
+            service.control(ACTOR,DATASET,'DECIDE',fields=dict(fields,approve=False))
+            self.assertEqual(finish.call_count,2)
+
     def test_signature_binds_actor_dataset_nonce_and_exact_payload(self):
         conn=Connection()
         @contextmanager

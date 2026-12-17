@@ -10,7 +10,7 @@ import uuid
 import pyarrow as pa
 import pyarrow.parquet as pq
 from app.services.studio_forensic_window_worker import assemble_oss
-from oss_parquet_storage import OssStorage, configured_storage
+from oss_parquet_storage import OssStorage, configured_storage, manifest_digest
 from parquet_reader import read_page
 
 
@@ -20,13 +20,21 @@ def probe(store, root):
     old, merged = (str(uuid.uuid4()) for _ in range(2))
     schema = {'type':'struct','fields':[{'name':'id','type':'long'}, {'name':'day','type':'date'}]}
     uploaded = []
-    put = store._put
-
-    def record(run, name, body, size):
-        if run not in (old, merged):
-            raise ValueError('Unexpected run')
-        put(run, name, body, size)
-        uploaded.append(store._key(run, name))
+    # Track only successful uploads in our private fixture (including the
+    # nested candidate). Never grant the probe cleanup of permanent run keys.
+    candidate = store.candidates()
+    make_candidates = store.candidates
+    def track(target):
+        put = target._put
+        def record(run, name, body, size):
+            if run not in (old, merged):
+                raise ValueError('Unexpected run')
+            put(run, name, body, size)
+            uploaded.append(target._key(run, name))
+        target._put = record
+    track(store)
+    track(candidate)
+    store.candidates = lambda digest=None: candidate if digest is None else make_candidates(digest)
 
     def write(folder, run, ids, days):
         dest = folder/run/'output-0'
@@ -44,19 +52,23 @@ def probe(store, root):
             raise ValueError('Unexpected period')
         write(path,job['run_id'],[2,3],[date(2026,12,15),date(2026,12,16)])
 
-    store._put = record
     try:
         store.publish(root/old,write(root,old,[1,2],[date(2024,1,1),date(2026,12,14)]))
         plan = {'baseline':{'run_id':old,'schema_json':json.dumps(schema),'row_count':2,'output_node_id':'output'},
                 'keys':['id'],'date_column':'day','days':3,'kind':'daily','total':1,'scheduled_for':'2026-12-16T01:00:00+07:00'}
         request = {'run_id':merged,'nodes':[],'outputs':[{'name':'probe','id':'output'}],
                    'sources':[{'kind':'sqlserver_query','query':'SELECT * FROM items','identity_mode':'connection'}]}
-        assemble_oss(store, root, plan, request, fetch, lambda i,n:None, lambda:None)
+        assemble_oss(store, root, plan, request, fetch, lambda i,n:None, lambda:None, candidate=True)
+        if store.manifest(merged) is not None:
+            raise ValueError('Premature activation')
+        digest = manifest_digest(candidate.manifest(merged))
+        store.promote_candidate(merged, digest)
+        if manifest_digest(store.manifest(merged)) != digest:
+            raise ValueError('Candidate promotion failed')
         page = read_page(str(root/'verify'),{'run_id':merged,'node_id':'output','page':1})
         if {str(i):day for i,day in page['rows']} != {'1':'2024-01-01','2':'2026-12-15','3':'2026-12-16'}:
             raise ValueError('Unexpected merged data')
     finally:
-        store._put = put
         failed = []
         for key in reversed(uploaded):
             try:

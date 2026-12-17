@@ -46,7 +46,10 @@ def publish_outputs(root,run_id,outputs,progress=None):
             manifest['outputs'].append({'id':item['id'],'name':item['name'],'path':relative,'row_count':row_count,'schema':persisted.schema.jsonValue()})
         if os.getenv('STUDIO_PARQUET_STORAGE', 'local') != 'local':
             from oss_parquet_storage import configured_storage
-            configured_storage().publish(staging, manifest)
+            storage = configured_storage()
+            if os.getenv('STUDIO_BATCH_OSS_CANDIDATE') == '1':
+                storage = storage.candidates()
+            storage.publish(staging, manifest)
         else:
             with (staging/'manifest.json').open('x',encoding='utf-8') as file:
                 json.dump(manifest,file,ensure_ascii=False,allow_nan=False);file.flush();os.fsync(file.fileno())

@@ -1,0 +1,15 @@
+{
+  "Version": "1",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "oss:DeleteObject"
+      ],
+      "Resource": [
+        "acs:oss:*:*:coreanalytics/coreanalytics/parquet/_candidates/*",
+        "acs:oss:*:*:coreanalytics/coreanalytics/parquet/_preflight/134/*"
+      ]
+    }
+  ]
+}

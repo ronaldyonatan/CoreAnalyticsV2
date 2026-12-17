@@ -77,6 +77,9 @@ def stress(flags):
                 '-e','CORE_IDENTITY_PG_SSLROOTCERT=/tmp/ca.crt','-e','CORE_API_URL=https://fixture.invalid',
                 '-e','BEAM_X_CONNECTION=fixture','-e','BEAM_X_TOKEN=fixture',
                 '-e','C1_STUDIO_NATIVE_CONNECTIONS_ENABLED=YES_LOCAL_ONLY','-e','STUDIO_PARQUET_STORAGE=oss',
+                '-e','STUDIO_OSS_CANDIDATES=1','-e','STUDIO_PARQUET_OSS_BUCKET=fixture',
+                '-e','STUDIO_PARQUET_OSS_PREFIX=fixture/parquet',
+                '-e','STUDIO_PARQUET_OSS_ENDPOINT=https://oss-ap-southeast-5.aliyuncs.com',
                 '-e','STUDIO_HISTORICAL_MODE=oss','-e','STUDIO_DATASET_REFRESH=oss','-e','STUDIO_FORENSIC_WINDOWS=oss',
                 '--entrypoint','python','coreanalytics-windows-studio-api:candidate','-',
                 data=(ROOT/'scripts/probe-134-windows.py').read_text()).strip())

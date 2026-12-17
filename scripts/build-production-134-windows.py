@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,6 +74,7 @@ def build(repo, folder):
         lines.append('RUN python -m pip install --no-cache-dir --no-index /tmp/psycopg_pool-*.whl')
         add(APP/'services/core_pg_pool.py','/opt/reader' if repo=='parquet-reader' else '/app/app/services')
     if repo == 'studio-api':
+        add(READER/'oss_parquet_storage.py','/app')
         # Retain the production SQL Server and avatar handlers already in this base.
         add(APP/'studio_native_runtime.py','/app/app')
         for module in ('studio_historical_validation_api','studio_dataset_refresh_api'):
@@ -83,6 +85,9 @@ def build(repo, folder):
             add(APP/('services/'+module+'.py'),'/app/app/services')
         lines.append('RUN CORE_API_URL=https://fixture.invalid BEAM_X_CONNECTION=fixture BEAM_X_TOKEN=fixture python -c "from app.routes import studio_dataset_refresh_api,user_appearance_api; import psycopg_pool"')
     if repo == 'studio-worker':
+        add(READER/'oss_parquet_storage.py','/app')
+        add(READER/'oss_parquet_storage.py','/opt/studio-worker')
+        add(READER.parent/'app/batch_storage.py','/opt/studio-worker/app')
         site = '/usr/local/lib/python3.11/site-packages/'
         for part in ('duckdb','_duckdb.cpython-311-x86_64-linux-gnu.so','duckdb-2.0.0.dist-info'):
             lines.append('COPY --from=analytics '+site+part+' '+site+part)
@@ -93,23 +98,42 @@ def build(repo, folder):
             add(READER/(module+'.py'),'/app')
         lines.append('RUN python -c "import duckdb, psycopg_pool, app.services.studio_forensic_window_worker; assert duckdb.__version__==\'2.0.0\'"')
     if repo == 'parquet-reader':
-        for module in ('historical_validation_main','historical_validation_worker','chart_panels','chart_aggregate_duckdb',
+        for module in ('historical_validation_main','historical_validation_worker','historical_validation_store',
+                       'oss_parquet_storage','historical_diff','historical_review_artifact','chart_panels','chart_aggregate_duckdb',
                        'historical_window_candidate','historical_window_schedule','historical_window_artifact'):
             add(READER/(module+'.py'),'/opt/reader')
         lines.append('RUN python -c "import core_pg_pool, historical_validation_main, server, psycopg_pool"')
+    if repo != 'voice-dashboard':
+        lines.append('RUN python -c "from oss_parquet_storage import finish_activation, OssStorage; import alibabacloud_oss_v2, alibabacloud_credentials; assert OssStorage.promote_candidate"')
     (folder/'Dockerfile').write_text('\n'.join(lines)+'\n')
-    name='coreanalytics-windows-'+repo+':candidate'
-    subprocess.run([*DOCKER,'build','--platform','linux/amd64','--network','none','--provenance=false',
+    name='coreanalytics-windows-'+repo+':build'
+    subprocess.run([*DOCKER,'build','--pull=false','--platform','linux/amd64','--network','none','--provenance=false',
                     '--load','-t',name,str(folder)],cwd=ROOT,check=True)
     digest=docker('image','inspect','--format','{{.Id}}',name)
     return repo+' v1.3.4-windows-'+digest[7:19]+' '+digest+'\n'
 
 
 if __name__=='__main__':
+    if sys.argv[1:] not in ([], ['--reuse-dashboard']) or (ROOT/'.env.native-mode').read_text().strip() != 'STUDIO_COMPOSE_TARGET=1':
+        raise SystemExit('Gunakan Docker lokal. Opsi tersedia --reuse-dashboard')
     CACHE.mkdir(parents=True,exist_ok=True)
+    path = ROOT/'scripts/images-134-windows.lock'
     lock = ''
     for repo in BASES:
+        if repo=='voice-dashboard' and '--reuse-dashboard' in sys.argv:
+            previous, = (line for line in path.read_text().splitlines() if line.startswith(repo+' '))
+            digest = previous.split()[2]
+            if docker('image','inspect','--format','{{.Id}} {{.Os}}/{{.Architecture}}',
+                      'coreanalytics-windows-voice-dashboard:candidate') != digest+' linux/amd64':
+                raise ValueError('Dashboard digest mismatch')
+            lock += previous+'\n'
+            continue
         with tempfile.TemporaryDirectory(dir=CACHE) as temp:
             lock += build(repo, Path(temp))
-    (ROOT/'scripts/images-134-windows.lock').write_text(lock)
+    for line in lock.splitlines():
+        repo, _, digest = line.split()
+        docker('tag',digest,'coreanalytics-windows-'+repo+':candidate')
+    with tempfile.NamedTemporaryFile(mode='w',dir=path.parent,delete=False) as tmp:
+        tmp.write(lock)
+    os.replace(tmp.name,path)
     print(lock)

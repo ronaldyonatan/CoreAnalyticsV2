@@ -94,6 +94,8 @@ def overlay(refs=None):
             env = {'CORE_PG_POOL_PROFILE':'production','CORE_PG_POOL_SERVICE':service}
             if service in ('voice-auth','studio-worker'):
                 env.update(STUDIO_DATASET_REFRESH='oss', STUDIO_FORENSIC_WINDOWS='oss')
+            if service in ('voice-auth','studio-worker','historical-validation-worker'):
+                env['STUDIO_OSS_CANDIDATES']='1'
             item['environment'] = env
         if service == 'ea-invitation-worker':
             item['extra_hosts'] = ['${CORE_STUDIO_DOCKER_PG_HOST}=${CORE_STUDIO_DOCKER_PG_HOSTADDR}']

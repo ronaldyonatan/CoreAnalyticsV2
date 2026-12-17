@@ -12,7 +12,7 @@ target=root@192.167.10.5
 socket=/tmp/coreanalytics-release-ssh
 if [[ $mode == --oss-info ]]; then
   echo 'Contoh kebijakan untuk ditinjau admin OSS. Tidak ada izin yang diubah.' >&2
-  echo 'Pola part-*.parquet juga cocok dengan bagian snapshot aktif. Periksa cakupan role ECS.' >&2
+  echo 'Hanya untuk kandidat terpisah dan berkas uji. Tinjau izin lain pada role, terutama izin hapus lama.' >&2
   ssh -T -S "$socket" "$target" 'set -e; cd /root/project/coreanalytics; test "$(cat .env.native-mode)" = STUDIO_COMPOSE_TARGET=2; bash scripts/compose-native.sh exec -T historical-validation-worker python3 - --oss-info' < scripts/probe-oss-131.py
   exit 0
 fi
@@ -45,7 +45,8 @@ while read -r repo tag hash; do
   digests+=("$hash")
 done < "$stage/images.lock"
 [[ ${#images[@]} == 4 ]]
-echo 'Pemeriksaan lokal selesai. Empat image amd64 dan berkas migrasi siap.'
+grep -q 'oss_candidate_verified' "$stage/migration.sql"
+echo 'Pemeriksaan lokal selesai. Empat image amd64 dan migrasi 120–123 siap.'
 if [[ $mode == --check ]]; then exit 0; fi
 
 if ! ssh -S "$socket" -O check "$target" 2>/dev/null; then ssh -MNf -S "$socket" "$target"; fi

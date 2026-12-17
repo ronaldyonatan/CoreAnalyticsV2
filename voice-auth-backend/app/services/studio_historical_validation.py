@@ -44,6 +44,10 @@ def control(actor, dataset_id, action, *, fields=None):
             conn.execute('SET TRANSACTION READ WRITE')
         row = conn.execute('SELECT ca_studio.historical_validation_control(%s::uuid,%s::uuid,%s::bigint,%s::uuid,%s,%s)',
                            (actor, dataset_id, epoch, nonce, payload, signature)).fetchone()
+        if (action == 'DECIDE' and fields['approve'] is True and row and row[0].get('success') is True
+                and os.getenv('STUDIO_PARQUET_STORAGE') == 'oss' and os.getenv('STUDIO_OSS_CANDIDATES') == '1'):
+            from oss_parquet_storage import configured_storage, finish_activation
+            finish_activation(conn, configured_storage(), fields['candidate_output_id'])
     if not row or not isinstance(row[0], dict):
         raise RuntimeError('VALIDATION_SERVICE_UNAVAILABLE')
     return row[0]

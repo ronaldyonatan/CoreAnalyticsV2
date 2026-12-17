@@ -11,6 +11,8 @@ for number in (120,121,122):
                             if line not in ('BEGIN;', 'COMMIT;')))
 sql = '\n'.join(blocks)
 checksum = hashlib.sha256(sql.encode()).hexdigest()
+candidate_sql = (root/'123_local_oss_candidates.sql').read_text()
+candidate_checksum = hashlib.sha256(candidate_sql.encode()).hexdigest()
 if __name__ == '__main__':
     if sys.argv[1:] not in ([], ['--body']):
         raise SystemExit('Invalid arguments')
@@ -56,8 +58,32 @@ INSERT INTO ca_studio.native_release_migration(release,checksum) VALUES('1.3.4-w
     print(sql)
     print(r"""
 \endif
+SELECT EXISTS(SELECT FROM ca_studio.native_release_migration
+ WHERE release='1.3.4-oss-candidates' AND checksum='CANDIDATE_SUM') AS candidates_installed \gset
+\if :candidates_installed
+\echo Migrasi kandidat OSS sudah terpasang
+\else
+INSERT INTO ca_studio.native_release_migration(release,checksum)
+ VALUES('1.3.4-oss-candidates','CANDIDATE_SUM');
+""".replace('CANDIDATE_SUM',candidate_checksum))
+    print(candidate_sql)
+    print(r"""
+\endif
 DO $check$
 BEGIN
+ IF NOT has_function_privilege('coreanalytics_app','ca_studio.oss_candidate_activation(uuid,boolean)','EXECUTE')
+    OR NOT has_function_privilege('coreanalytics_pipeline_worker','ca_studio.oss_candidate_activation(uuid,boolean)','EXECUTE')
+    OR NOT has_function_privilege('coreanalytics_pipeline_worker','ca_studio.oss_candidate_stage(uuid,uuid,bigint,text)','EXECUTE')
+    OR NOT has_function_privilege('coreanalytics_pipeline_worker','ca_studio.oss_candidate_digest(uuid)','EXECUTE')
+    OR NOT has_function_privilege('coreanalytics_pipeline_worker','ca_studio.oss_candidate_cleanup()','EXECUTE')
+    OR has_function_privilege('coreanalytics_app','ca_studio.oss_candidate_cleanup()','EXECUTE')
+    OR has_table_privilege('coreanalytics_app','ca_studio.oss_candidate_run','SELECT,INSERT,UPDATE,DELETE')
+    OR has_table_privilege('coreanalytics_pipeline_worker','ca_studio.oss_candidate_run','SELECT,INSERT,UPDATE,DELETE')
+    OR (SELECT count(*) FROM pg_trigger WHERE tgenabled IN ('A','O') AND (
+      (tgrelid='ca_studio.pipeline_output'::regclass AND tgname='oss_candidate_pinned' AND tginitdeferred)
+      OR (tgrelid='ca_studio.historical_validation_policy'::regclass AND tgname='oss_candidate_release')
+      OR (tgrelid='ca_studio.oss_candidate_run'::regclass AND tgname='oss_candidate_verified' AND tginitdeferred))) <> 3
+ THEN RAISE EXCEPTION 'Check OSS candidate grants or triggers'; END IF;
  IF NOT has_function_privilege('coreanalytics_app','ca_studio.dataset_refresh_control(uuid,uuid,bigint,uuid,text,text)','EXECUTE')
     OR NOT has_function_privilege('coreanalytics_app','ca_studio.forensic_window_control(uuid,uuid,bigint,uuid,text,text)','EXECUTE')
     OR NOT has_function_privilege('coreanalytics_pipeline_worker','ca_studio.forensic_tick()','EXECUTE')

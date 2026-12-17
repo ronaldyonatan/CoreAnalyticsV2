@@ -144,21 +144,24 @@ def materialize(storage, target, run):
     return manifest
 
 
-def assemble_oss(storage, scratch, plan, request, fetch, progress, check):
+def assemble_oss(storage, scratch, plan, request, fetch, progress, check, *, candidate=False, pending_digest=None):
     # Pin every input to its PostgreSQL run ID. Never reuse files from a prior attempt.
     root = scratch / 'snapshots'
     root.mkdir(mode=0o700)
-    for pin in (plan['baseline'], plan.get('pending_input')):
-        if pin:
-            check()
-            materialize(storage, root, str(uuid.UUID(pin['run_id'])))
+    check()
+    materialize(storage, root, str(uuid.UUID(plan['baseline']['run_id'])))
+    if plan.get('pending_input'):
+        check()
+        source = storage.candidates(pending_digest) if pending_digest else storage
+        materialize(source, root, str(uuid.UUID(plan['pending_input']['run_id'])))
     receipt = assemble(root, scratch, plan, request, fetch, progress, check)
     run = str(uuid.UUID(request['run_id']))
     manifest = json.loads((root/run/'manifest.json').read_text())
     check()
-    storage.publish(root/run, manifest)
+    destination = storage.candidates() if candidate else storage
+    destination.publish(root/run, manifest)
     check()
-    remote = materialize(storage, scratch / 'verify', run)
+    remote = materialize(destination, scratch / 'verify', run)
     schema, _, count = build_output_index(str(scratch/'verify'), run, 'output')
     output = manifest['outputs'][0]
     if (schema != output['schema'] or count != output['row_count']
@@ -212,7 +215,7 @@ class WindowIngest:
             stop.set()
             thread.join()
 
-    def process(self, request, graph, job):
+    def process(self, request, graph, job, *, candidate=None):
         from app.services.studio_dispatcher import committed_outputs
         if not any(x.get('kind') in ('sqlserver_query','sqlserver','postgresql') for x in request['sources']):
             return False
@@ -238,11 +241,17 @@ class WindowIngest:
         with self.renew(run) as check, tempfile.TemporaryDirectory(prefix='.forensic-'+run+'-',dir=root) as temp:
             args = (Path(temp), plan, request, fetch, lambda i, n: step('chunk', i, n), check)
             if os.getenv('STUDIO_PARQUET_STORAGE') == 'oss':
-                from oss_parquet_storage import configured_storage
-                receipt = assemble_oss(configured_storage(), *args)
+                from oss_parquet_storage import configured_storage, candidates_enabled
+                if candidates_enabled() and bool(candidate) != (plan.get('review_before') is not None):
+                    raise ValueError('WINDOW_BASELINE_CHANGED')
+                pending_digest = None
+                if candidate and plan.get('pending_input'):
+                    pending_digest = self.store._execute('SELECT ca_studio.oss_candidate_digest(%s::uuid)',
+                        (plan['pending_input']['run_id'],))[0]
+                receipt = assemble_oss(configured_storage(), *args, candidate=bool(candidate), pending_digest=pending_digest)
             else:
                 receipt = assemble(root, *args)
-            outputs = committed_outputs(root,run,graph)
+            outputs = committed_outputs(root,run,graph,candidate=candidate)
             if not outputs:
                 raise ValueError('BATCH_MANIFEST_MISSING')
             check()

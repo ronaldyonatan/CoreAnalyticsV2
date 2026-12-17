@@ -67,6 +67,8 @@ class ReleaseTest(unittest.TestCase):
             self.assertEqual(candidate[service],actual[service])
             self.assertEqual(actual[service]['image'],self.refs[repo][0])
             env = actual[service].get('environment',{})
+            self.assertEqual(env.get('STUDIO_OSS_CANDIDATES'),
+                             '1' if service in ('voice-auth','studio-worker','historical-validation-worker') else None)
             if service not in ('parquet-reader','voice-dashboard'):
                 self.assertEqual(env['CORE_PG_POOL_PROFILE'],'production')
                 self.assertEqual(env['CORE_PG_POOL_SERVICE'],service)
@@ -85,6 +87,14 @@ class ReleaseTest(unittest.TestCase):
             sql = Path('transaction.sql').read_text()
             self.assertEqual(sql.count('\nCOMMIT;'),int(commit))
             self.assertTrue(sql.endswith(action+';\n\\echo DONE_'+action+'\n'))
+
+    def test_packaged_oss_policy(self):
+        env = dict(STUDIO_PARQUET_STORAGE='oss',STUDIO_PARQUET_OSS_BUCKET='coreanalytics',
+                   STUDIO_PARQUET_OSS_PREFIX='coreanalytics/parquet')
+        rendered = subprocess.check_output([sys.executable,str(ROOT/'scripts/probe-oss-131.py'),'--oss-info'],env=env)
+        policy = json.loads((ROOT/'scripts/oss-134-candidate-delete-policy.json').read_text())
+        self.assertEqual(json.loads(rendered),policy)
+        self.assertEqual(policy['Statement'][0]['Action'],['oss:DeleteObject'])
 
     def test_read_only_oss_info(self):
         # A fake SSH executable runs only the stdin renderer with synthetic settings.
@@ -105,7 +115,7 @@ exec python3 - --oss-info
                                 env=env,check=True,text=True,capture_output=True)
         self.assertNotIn('should-not-appear',result.stdout+result.stderr)
         resources = json.loads(result.stdout)['Statement'][0]['Resource']
-        self.assertEqual(resources, ['acs:oss:*:*:test-bucket/tenant/parquet/*/*/output-0/part-*.parquet',
+        self.assertEqual(resources, ['acs:oss:*:*:test-bucket/tenant/parquet/_candidates/*',
                                      'acs:oss:*:*:test-bucket/tenant/parquet/_preflight/134/*'])
 
     def test_delete_denied_blocks_migration_and_switch(self):

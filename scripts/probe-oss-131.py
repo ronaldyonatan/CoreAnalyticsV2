@@ -20,7 +20,7 @@ def delete_policy(env):
     base = f'acs:oss:*:*:{bucket}/{prefix}'
     return {'Version':'1', 'Statement':[{
         'Effect':'Allow', 'Action':['oss:DeleteObject'],
-        'Resource':[f'{base}/*/*/output-0/part-*.parquet', f'{base}/{PROBE_PREFIX}/*']
+        'Resource':[f'{base}/_candidates/*', f'{base}/{PROBE_PREFIX}/*']
     }]}
 
 
@@ -65,7 +65,7 @@ def probe_object(store, kind, name):
             bucket=store.bucket, key=store._key(run, name)))
     except Exception as error:
         report(f'OSS {kind} DeleteObject', error)
-        print(f'Periksa objek sintetis di bawah prefix Parquet {run}/{name} ({len(data)} byte).',
+        print(f'Periksa objek sintetis {store._key(run, name)} ({len(data)} byte).',
               file=sys.stderr)
         if isinstance(error, store.sdk.exceptions.OperationError):
             detail = error.unwrap()
@@ -87,8 +87,14 @@ def probe_storage(store):
 
 
 def probe_release_134(store):
-    # Check the real retirement path first. A sandbox-only grant cannot pass.
-    result = probe_object(store, 'kandidat', f'{uuid.uuid4()}/output-0/part-probe.parquet')
+    # Never grant an old image deletion of normal dataset parts.
+    if not hasattr(store, 'candidates'):
+        raise RuntimeError('OSS_CANDIDATE_IMAGE_REQUIRED')
+    temporary = store.candidates()
+    result = probe_object(temporary, 'kandidat', f'{uuid.uuid4()}/output-0/part-probe.parquet')
+    if result != 'ok':
+        return result
+    result = probe_object(temporary, 'manifest kandidat', 'manifest.json')
     if result != 'ok':
         return result
     print('OSS kandidat baca, tulis dan hapus OK.', file=sys.stderr)
@@ -105,6 +111,8 @@ def check(probe=probe_storage):
 
     stage = 'Konfigurasi worker OSS'
     try:
+        if probe is probe_release_134 and os.getenv('STUDIO_OSS_CANDIDATES') != '1':
+            raise SystemExit('Uji kandidat OSS terpisah belum diaktifkan pada image ini. Hentikan rilis.')
         store = configured_storage()
         options, root, audits = oss_configuration(os.environ, store)
         stage = 'PostgreSQL TLS dan role worker'

@@ -82,6 +82,8 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(self.client.put_object.call_count, 1)
         key = self.client.put_object.call_args.args[0].key
         self.assertTrue(key.endswith('/output-0/part-probe.parquet'))
+        self.assertTrue(key.startswith('test/_candidates/'))
+        self.assertIn(key,self.log.getvalue())
         self.assertNotIn('_preflight', key)
         self.assertNotIn('PRIVATE', self.log.getvalue())
 
@@ -96,10 +98,12 @@ class ProbeTest(unittest.TestCase):
             self.assertEqual(module['probe_release_134'](self.store), 'ok')
         keys = [c.args[0].key for c in self.client.delete_object.call_args_list]
         self.assertEqual(keys, [c.args[0].key for c in self.client.put_object.call_args_list])
-        self.assertTrue(keys[1].startswith('test/_preflight/134/'))
+        self.assertTrue(keys[1].startswith('test/_candidates/') and keys[1].endswith('/manifest.json'))
+        self.assertTrue(keys[2].startswith('test/_preflight/134/'))
         for key in [*keys, 'test/_preflight/134/run/manifest.json']:
             self.assertTrue(allowed(key))
-        for key in ['test/run/manifest.json', 'test/run/audit.parquet', 'other/run/id/output-0/part-0.parquet']:
+        for key in ['test/run/manifest.json', 'test/run/audit.parquet', 'test/run/id/output-0/part-0.parquet',
+                    'test/_candidates_backup/run/manifest.json','other/run/id/output-0/part-0.parquet']:
             self.assertFalse(allowed(key))
         for prefix in ('', 'test/*', 'test/', '../test'):
             with self.assertRaises(SystemExit):
