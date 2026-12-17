@@ -1,6 +1,7 @@
 """Native dispatcher wiring for validated Fixed Input and Direct dataset jobs."""
 import ipaddress
 import copy
+import os
 import uuid
 
 from app.services.studio_batch_bindings import bind_run, bind_stored_ingest, bind_native_parquet_source, validate_batch_graph
@@ -173,4 +174,8 @@ def native_dispatcher(connect, root, *, direct_sources=False, allowed_ips=(), tr
         dispatcher.prepare_driver_environment = lambda environment, request: pin_private_driver_sources(
             environment, request, allowed_ips
         )
+        if (os.getenv('STUDIO_PARQUET_STORAGE') == 'local' and
+                'YES_LOCAL_ONLY' in (os.getenv('STUDIO_DATASET_REFRESH'), os.getenv('STUDIO_FORENSIC_WINDOWS'))):
+            from app.services.studio_forensic_window_worker import WindowIngest
+            dispatcher.window_ingest = WindowIngest(dispatcher)
     return dispatcher

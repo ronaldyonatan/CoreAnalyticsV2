@@ -120,3 +120,5 @@
   .ds-release-mobile-picker .ds-release-history-footer { width: 100%; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; margin-top: 2px; }
   .ds-release-mobile-picker .ds-release-load-more { max-width: 58%; }
 }
+/* The same release history remains reachable throughout the workspace. */
+.ds-release-badge--workspace { position:fixed; z-index:12010; left:16px; bottom:12px; padding:6px 10px; border:1px solid var(--ui-border); border-radius:8px; background:var(--core-surface-strong, #1d1530); box-shadow:0 3px 12px #0003; }

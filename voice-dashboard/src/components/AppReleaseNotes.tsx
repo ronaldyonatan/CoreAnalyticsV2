@@ -12,7 +12,7 @@ const ORDERED_RELEASES = [
     .sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true })),
 ];
 
-export default function AppReleaseNotes() {
+export default function AppReleaseNotes({ workspace = false }: { workspace?: boolean } = {}) {
   const { language } = useSpotlightLanguage();
   const en = language === 'en';
   const t = (id: string, english: string) => en ? english : id;
@@ -35,7 +35,7 @@ export default function AppReleaseNotes() {
   return <>
     <button
       type="button"
-      className="ds-release-badge"
+      className={`ds-release-badge${workspace ? ' ds-release-badge--workspace' : ''}`}
       aria-label={t(`Versi aplikasi ${APP_RELEASE.version}, lihat riwayat pembaruan`, `Application version ${APP_RELEASE.version}, view release history`)}
       title={t('Lihat catatan rilis', 'View release notes')}
       aria-haspopup="dialog"

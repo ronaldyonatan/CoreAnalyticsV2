@@ -77,15 +77,19 @@ def check_privileges(conn):
 
 
 def main():
-    import psycopg
+    if os.getenv('CORE_PG_POOL_SERVICE'):
+        # The local Compose build installs the same adapter as the pipeline worker.
+        from core_pg_pool import connect
+    else:
+        from psycopg import connect
     storage = None
     if os.getenv('STUDIO_HISTORICAL_MODE') == 'oss':
         storage = configured_storage()
         options,root,audits = oss_configuration(os.environ, storage)
     else:
         options,root,audits=configuration(os.environ)
-    with psycopg.connect(**options) as conn: check_privileges(conn)
-    store=HistoricalStore(lambda: psycopg.connect(**options),root,audits,storage)
+    with connect(**options) as conn: check_privileges(conn)
+    store=HistoricalStore(lambda: connect(**options),root,audits,storage)
     log=logging.getLogger('historical_validation')
     while True:
         try:

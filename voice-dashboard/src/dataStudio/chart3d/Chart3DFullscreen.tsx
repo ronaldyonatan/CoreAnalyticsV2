@@ -1,5 +1,5 @@
-import { Component, useEffect, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Chart3DBoundary } from './Chart3DBoundary';
 import { Canvas } from '@react-three/fiber';
 import { Html, Line, OrbitControls, Text } from '@react-three/drei';
 import * as THREE from 'three';
@@ -541,7 +541,9 @@ function CartesianScene({
     return { bars, connectors, lines, min, max, slot, categoryAt };
   }, [colors, dataKeys, horizontal, kind, table]);
 
-  const formatAxis = (value: number) => properties.numberFormat === 'million' || properties.numberFormat === 'billion'
+  const compactColumn = kind === 'column' && properties.columnStyle === 'compact';
+  const ground = compactColumn ? layout.min * (HALF / Math.max(1e-9, Math.abs(layout.min), Math.abs(layout.max))) : FLOOR;
+  const formatAxis = (value: number) => compactColumn && properties.divideBy > 1 || properties.numberFormat === 'million' || properties.numberFormat === 'billion'
     ? formatChartValue(value, properties) : shortChartNumber(value);
   const tickCount = 5;
   const ticks = Array.from({ length: tickCount }, (_, index) => {
@@ -558,11 +560,11 @@ function CartesianScene({
       <directionalLight position={[7, 10, 7]} intensity={1.15} />
       <pointLight position={[-7, 5, -4]} intensity={0.5} color={colors.accent} />
 
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, FLOOR - 0.03, 0]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, ground - 0.03, 0]}>
         <planeGeometry args={[SPAN + 4, SPAN + 4]} />
         <meshStandardMaterial color={colors.floor} roughness={0.95} metalness={0.04} />
       </mesh>
-      <gridHelper args={[SPAN + 3, 12, colors.gridPrimary, colors.gridSecondary]} position={[0, FLOOR, 0]} />
+      <gridHelper args={[SPAN + 3, 12, colors.gridPrimary, colors.gridSecondary]} position={[0, ground, 0]} />
 
       {layout.bars.map(bar => (
         <BarMesh
@@ -620,7 +622,9 @@ function CartesianScene({
 
       <Line points={[[-SPAN / 2, 0, 0], [SPAN / 2, 0, 0]]} color={colors.gridSecondary} lineWidth={1} />
 
-      {ticks.map((tick, index) => (
+      {ticks.map((tick, index) => kind === 'column' && properties.columnStyle === 'compact' ? (
+        <Html key={`tick:${index}`} position={[-5.6,tick.y,0]} center style={{pointerEvents:'none',whiteSpace:'nowrap',color:colors.muted,fontSize:11}}>{formatAxis(tick.value)}</Html>
+      ) : (
         <Text
           key={`tick:${index}`}
           position={[-5.6, tick.y, 5.5]}
@@ -633,7 +637,9 @@ function CartesianScene({
         </Text>
       ))}
 
-      {table.map((row, index) => index % labelStride !== 0 ? null : (
+      {table.map((row, index) => index % labelStride !== 0 ? null : kind === 'column' && properties.columnStyle === 'compact' ? (
+        <Html key={`label:${index}`} position={[layout.categoryAt(index),ground-.2,0.5]} center style={{pointerEvents:'none',whiteSpace:'nowrap',color:colors.muted,fontSize:11}}>{shorten(String(row.dimension))}</Html>
+      ) : (
         <Text
           key={`label:${index}`}
           position={horizontal
@@ -685,16 +691,6 @@ function CartesianScene({
   );
 }
 
-class Chart3DBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
-}
-
 const supportsWebGL = () => {
   try {
     const canvas = document.createElement('canvas');
@@ -717,7 +713,10 @@ export function Chart3DFullscreen({
   height: number;
   properties: ChartProperties;
 }) {
-  const colors = useSceneColors();
+  const themeColors = useSceneColors();
+  const colors = useMemo(() => kind === 'column' && properties.columnStyle === 'compact' && properties.columnColor
+    ? {...themeColors, series:[properties.columnColor,...themeColors.series.slice(1)]} : themeColors,
+  [kind, properties.columnColor, properties.columnStyle, themeColors]);
   const { isStaticTheme } = useTheme();
   const [webgl] = useState(supportsWebGL);
   const reducedMotion = useMemo(

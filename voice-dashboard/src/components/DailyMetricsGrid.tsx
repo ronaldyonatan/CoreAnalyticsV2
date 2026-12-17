@@ -1,6 +1,9 @@
 import React from 'react';
 
+export type DailyMetric = 'ADM' | 'CONSULT' | 'SURGERY' | 'INJECT' | 'LASER';
+
 interface DailyMetricsGridProps {
+  metrics?: DailyMetric[];
   isLoaded: boolean;
   onExpand?: (key: string) => void;
 }
@@ -103,7 +106,7 @@ function MetricCard({
 }
 
 export default function DailyMetricsGrid({
-  isLoaded,
+  isLoaded, metrics,
 }: DailyMetricsGridProps) {
   /*
     Semua nilai di section ini masih dummy/placeholder.
@@ -114,46 +117,36 @@ export default function DailyMetricsGrid({
   const surgeryActual = isLoaded ? '1,422' : '0';
   const injectActual = isLoaded ? '1,308' : '0';
 
-  return (
-    <section className="relative flex-shrink-0">
-      {/* SECTION DEVELOPMENT MARKER */}
-
-
-      {/* KPI GRID */}
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-5">
-        <MetricCard
+  const cards: Record<DailyMetric, React.ReactElement> = {
+    ADM: <MetricCard key="ADM"
           title="# OF ADM"
           actual={admActual}
           target="38,038"
           percent={77}
           percentTone="cyan"
-        />
-
-        <MetricCard
+        />,
+    CONSULT: <MetricCard key="CONSULT"
           title="# OF CONSULT"
           actual={consultActual}
           target="33,159"
           percent={77}
           percentTone="cyan"
-        />
-
-        <MetricCard
+        />,
+    SURGERY: <MetricCard key="SURGERY"
           title="# OF SURGERY"
           actual={surgeryActual}
           target="2,075"
           percent={69}
           percentTone="amber"
-        />
-
-        <MetricCard
+        />,
+    INJECT: <MetricCard key="INJECT"
           title="# OF INJECT"
           actual={injectActual}
           target="2,214"
           percent={59}
           percentTone="rose"
-        />
-
-        <MetricCard title="# OF LASER" className="col-span-2 xl:col-span-1">
+        />,
+    LASER: <MetricCard key="LASER" title="# OF LASER" className={metrics ? "" : "col-span-2 xl:col-span-1"}>
           <div className="flex w-full items-center justify-between gap-2 px-1 sm:gap-3">
             <div className="min-w-0 flex-1 text-[7px] font-bold leading-4 tracking-[0.03em] text-cyan-200 sm:text-[8px] sm:leading-5 sm:tracking-[0.05em]">
               <div>
@@ -173,7 +166,13 @@ export default function DailyMetricsGrid({
               {isLoaded ? '453' : '0'}
             </div>
           </div>
-        </MetricCard>
+        </MetricCard>,
+  };
+  return (
+    <section className="relative flex-shrink-0">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-5"
+        style={metrics ? { gridTemplateColumns: `repeat(${metrics.length}, minmax(0, 1fr))` } : undefined}>
+        {metrics ? metrics.map(key => cards[key]) : Object.values(cards)}
       </div>
     </section>
   );

@@ -12,6 +12,7 @@ import type { SchedulerCatalog } from './schedulerClient';
 export { schedulerApi } from './schedulerClient';
 import './scheduler.css';
 import './studio-dense-tables.css';
+import DatasetRefresh, { datasetRefreshEnabled } from './DatasetRefresh';
 import SchedulerJobMonitor from './SchedulerJobMonitor';
 
 type Frequency = 'INTERVAL' | 'DAILY' | 'WEEKLY' | 'MONTHLY';
@@ -53,7 +54,7 @@ function displayFrequency(s:Schedule) {
   return `Tanggal ${s.month_day} · ${s.time_of_day} WIB`;
 }
 
-export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewDataset,userId}:{target?:ScheduleTarget;focusTarget?:ScheduleTarget|null;onClose?:()=>void;onSaved?:()=>void;onPreviewDataset?:(id:string,parquet:boolean)=>void;userId?:string}) {
+export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewDataset,userId,initialRefresh=false,onRefreshSaved}:{initialRefresh?:boolean;onRefreshSaved?:()=>void;target?:ScheduleTarget;focusTarget?:ScheduleTarget|null;onClose?:()=>void;onSaved?:()=>void;onPreviewDataset?:(id:string,parquet:boolean)=>void;userId?:string}) {
   const [restored] = useState(() => !target ? readNavigation<{view?:'schedules'|'history';selectedKey?:string|null;showForm?:boolean;scheduleId?:string}>('studio-scheduler',userId) : null);
   const restorePending = useRef(!!restored?.showForm && !!restored.scheduleId);
   const [schedules,setSchedules]=useState<Schedule[]>([]);
@@ -68,6 +69,7 @@ export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewD
   const [repeatUnit,setRepeatUnit]=useState<'hours'|'minutes'>('hours');
   const [form,setForm]=useState<Form>(()=>({...defaults(),target_type:target?.type||'STORED',target_id:target?.id||'',schedule_name:target?`${target.type==='PIPELINE'?'Jalankan':'Refresh'} ${target.name}`:''}));
   const [showForm,setShowForm]=useState(Boolean(target) || (!!restored?.showForm && !restored.scheduleId));
+  const [refreshTab,setRefreshTab]=useState(initialRefresh);
   const [formDirty,setFormDirty]=useState(false);
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
@@ -110,6 +112,9 @@ export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewD
     : form.target_type==='STORED'
       ? isNativeStoredDataset(datasets.find(item=>item.dataset_id.toLowerCase()===form.target_id.toLowerCase()))
       : pipelines.some(item=>item.provider==='native' && item.pipeline_id.toLowerCase()===form.target_id.toLowerCase()));
+  const canSetRefresh=datasetRefreshEnabled && form.target_type==='STORED' && !!form.target_id && (nativeForm || (!!target && import.meta.env.VITE_STUDIO_PROVIDER==='postgres'));
+  const showRefresh=canSetRefresh&&refreshTab;
+  const timeLocked=canSetRefresh && !!form.schedule_id && schedules.some(s=>s.schedule_id===form.schedule_id && s.enabled);
   const choices=form.target_type==='STORED'
     ? datasets.map(d=>({id:d.dataset_id,name:d.dataset_name,version:null}))
     : pipelines.filter(p=>p.provider!=='snapshot').map(p=>({id:p.pipeline_id,name:p.pipeline_name,version:p.version}));
@@ -123,15 +128,15 @@ export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewD
     return mask===0?current:{...current,week_day:null,week_days_mask:mask};
   });}
 
-  function start(){setForm(defaults());setFormDirty(false);setShowForm(true);setNotice('');setError('');}
+  function start(){setRefreshTab(false);setForm(defaults());setFormDirty(false);setShowForm(true);setNotice('');setError('');}
   function closeEditor(){setFormDirty(false);if(target)onClose?.();else setShowForm(false);}
-  function edit(item:Schedule){if(item.provider==='native'&&item.enabled){setError('Jeda jadwal native sebelum mengubahnya.');return;}setForm(toForm(item));setFormDirty(false);setRepeatUnit(item.repeat_minutes&&item.repeat_minutes%60!==0?'minutes':'hours');setShowForm(true);setNotice('');setError('');}
+  function edit(item:Schedule){setRefreshTab(false);if(item.provider==='native'&&item.enabled&&!(datasetRefreshEnabled&&item.target_type==='STORED')){setError('Jeda jadwal native sebelum mengubahnya.');return;}setForm(toForm(item));setFormDirty(false);setRepeatUnit(item.repeat_minutes&&item.repeat_minutes%60!==0?'minutes':'hours');setShowForm(true);setNotice('');setError('');}
   useEffect(()=>{if(!restorePending.current || loading)return;restorePending.current=false;const item=schedules.find(row=>row.schedule_id===restored?.scheduleId);if(item)edit(item);},[loading,schedules,restored]);
   useEffect(()=>{if(target || restorePending.current)return;writeNavigation('studio-scheduler',userId,{view,selectedKey,showForm,scheduleId:showForm ? form.schedule_id || undefined : undefined});},[target,userId,view,selectedKey,showForm,form.schedule_id]);
   useEffect(()=>{if(!showForm||!formDirty)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[showForm,formDirty]);
   useEffect(()=>{if(!showForm)return;const close=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!busy)closeEditor();};document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close);},[showForm,busy,target,onClose]);
   async function save(){
-    if(!form.schedule_name.trim()||!form.target_id)return;
+    if(timeLocked||!form.schedule_name.trim()||!form.target_id)return;
     setBusy(true);setError('');setNotice('');
     try {
       await schedulerApi('',{...form,enabled:nativeForm?false:form.enabled,week_day:null,pipeline_version:form.target_type==='PIPELINE'?(form.pipeline_version??selected?.version??null):null},undefined,nativeForm);
@@ -162,6 +167,13 @@ export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewD
     {catalogNotices.map(item=><p key={item} className="ca-scheduler-message" role="status">{item}</p>)}
     {showForm&&<div className={!target?'studio-dense-overlay':undefined} onClick={event=>{if(!target&&!busy&&event.target===event.currentTarget)closeEditor();}}><UniversePanel className={'ca-scheduler-form'+(!target?' studio-dense-dialog':'')} role={target?'group':'dialog'} aria-modal={target?undefined:true} aria-label="Pengaturan jadwal">
       <div className="ca-scheduler-form-heading"><h3>{form.schedule_id?'Edit jadwal':'Jadwal baru'}</h3><button type="button" disabled={busy} onClick={closeEditor}>Tutup</button></div>
+      {canSetRefresh && <div className="ds-pull-tabs">
+        <button type="button" disabled={busy} aria-pressed={!refreshTab} onClick={()=>setRefreshTab(false)}>Jadwal</button>
+        <button type="button" disabled={busy} aria-pressed={refreshTab} onClick={()=>setRefreshTab(true)}>Penarikan data</button>
+      </div>}
+      {showRefresh ? <DatasetRefresh key={form.target_id} id={form.target_id} name={target?.name||choices.find(c=>c.id===form.target_id)?.name||form.schedule_name} onBusy={setBusy} onSaved={onRefreshSaved}/> : <>
+      {timeLocked && <p className="ca-scheduler-note">Jadwal aktif. Jeda jadwal untuk mengubah waktunya. Pengaturan penarikan data tetap bisa diubah.</p>}
+      <fieldset className="ds-schedule-time" disabled={timeLocked}>
       <UniverseFormSection className="ca-scheduler-fields">
         <label>Nama jadwal<input maxLength={150} value={form.schedule_name} placeholder="Contoh: Finance setiap pagi" onChange={e=>change('schedule_name',e.target.value)}/></label>
         {!target && <label>Jenis pekerjaan<select value={form.target_type} disabled={Boolean(form.schedule_id)} onChange={e=>setForm({...defaults(),schedule_name:form.schedule_name,target_type:e.target.value as Target})}><option value="STORED">Refresh STORED Dataset</option><option value="PIPELINE">Jalankan ETL Pipeline</option></select></label>}
@@ -174,9 +186,11 @@ export default function Scheduler({target,focusTarget,onClose,onSaved,onPreviewD
         {form.frequency==='MONTHLY'&&<label>Tanggal<select value={form.month_day||1} onChange={e=>change('month_day',Number(e.target.value))}>{Array.from({length:31},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}</select><small>Jika tanggal tidak ada, gunakan hari terakhir bulan.</small></label>}
         <label className="ca-scheduler-check"><input type="checkbox" checked={nativeForm?false:form.enabled} disabled={nativeForm} onChange={e=>change('enabled',e.target.checked)}/> Aktifkan jadwal{nativeForm?' setelah disimpan melalui daftar jadwal':''}</label>
       </UniverseFormSection>
-      <div className="ca-scheduler-form-actions"><button type="button" disabled={busy} onClick={closeEditor}>Batal</button><button type="button" className="ca-scheduler-primary" disabled={busy||loading||Boolean(error)||!form.schedule_name.trim()||!form.target_id||(form.target_type==='PIPELINE'&&!form.pipeline_version)} onClick={()=>void save()}>{busy?'Menyimpan…':'Simpan jadwal'}</button></div>
+      </fieldset>
+      <div className="ca-scheduler-form-actions"><button type="button" disabled={busy} onClick={closeEditor}>Batal</button><button type="button" className="ca-scheduler-primary" disabled={busy||timeLocked||loading||Boolean(error)||!form.schedule_name.trim()||!form.target_id||(form.target_type==='PIPELINE'&&!form.pipeline_version)} onClick={()=>void save()}>{busy?'Menyimpan…':'Simpan jadwal'}</button></div>
       {target?.type==='PIPELINE'&&!form.pipeline_version&&!loading&&<p className="ca-scheduler-message" role="alert">Pipeline tidak ditemukan atau belum memiliki versi tersimpan yang bisa dijalankan.</p>}
-      <p className="ca-scheduler-note">Pipeline menggunakan versi tersimpan; seluruh output ETL mengikuti satu jadwal pipeline. Waktu WIB (UTC+07:00). Job dijalankan oleh worker, bukan browser.</p>
+      <p className="ca-scheduler-note">{canSetRefresh?'Waktu menggunakan WIB. Atur mode Full atau Incremental pada tab Penarikan data.':'Pipeline menggunakan versi tersimpan. Seluruh output ETL mengikuti satu jadwal pipeline. Waktu WIB (UTC+07:00).'}</p>
+      </>}
     </UniversePanel></div>}
     {!target && view==='schedules' && <>
       <UniverseToolbar className="u-dataset-filters ca-scheduler-filters">

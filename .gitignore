@@ -39,5 +39,6 @@ CoreAnalyticsData/
 .DS_Store
 
 # Local backup files
+/.release-backups/pg-pool-local/
 *.bak
 *.backup_*

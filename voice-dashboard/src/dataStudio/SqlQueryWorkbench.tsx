@@ -25,9 +25,9 @@ const highlight = HighlightStyle.define([
   { tag: [tags.function(tags.variableName), tags.standard(tags.name)], color: '#8ce1ca' },
 ]);
 
-function SqlEditor({ value, onChange, onRun, sources, sourceColumns, columns, searchColumns, connectionType, autofocus, onReady }: {
+export function SqlEditor({ value, onChange, onRun, sources, sourceColumns, columns, searchColumns, connectionType, autofocus, onReady, maxLength = 32000, ariaLabel = 'SQL query' }: {
   value: string; onChange: (value: string) => void; onRun: () => void;
-  sources: Source[]; sourceColumns: Record<string, string[]>; columns: string[]; searchColumns: SearchColumns; connectionType: string; autofocus: boolean; onReady: (view: EditorView | null) => void;
+  sources: Source[]; sourceColumns: Record<string, string[]>; columns: string[]; searchColumns: SearchColumns; connectionType: string; autofocus: boolean; onReady: (view: EditorView | null) => void; maxLength?: number; ariaLabel?: string;
 }) {
   const element = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -44,12 +44,12 @@ function SqlEditor({ value, onChange, onRun, sources, sourceColumns, columns, se
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), history(), drawSelection(),
         indentOnInput(), bracketMatching(), syntaxHighlighting(highlight),
         language.of(sql({ dialect: MSSQL })), resultCompletion.of(autocompletion({ activateOnTypingDelay: 300 })),
-        EditorState.transactionFilter.of(transaction => transaction.newDoc.length <= 32000 ? transaction : []),
+        EditorState.transactionFilter.of(transaction => transaction.newDoc.length <= maxLength ? transaction : []),
         keymap.of([{ key: 'Mod-Enter', run: () => { run.current(); return true; } },
           { key: 'Alt-Space', run: startCompletion },
           { key: 'Tab', run: view => acceptCompletion(view) || indentWithTab.run!(view), shift: indentWithTab.shift },
           ...completionKeymap, ...defaultKeymap, ...historyKeymap]),
-        EditorView.contentAttributes.of({ 'aria-label': 'SQL query', 'spellcheck': 'false' }),
+        EditorView.contentAttributes.of({ 'aria-label': ariaLabel, 'spellcheck': 'false' }),
         EditorView.updateListener.of(update => { if (update.docChanged) changed.current(update.state.doc.toString()); }),
       ] }),
     });
@@ -180,7 +180,7 @@ export default function SqlQueryWorkbench({ value, onChange, onRun, busy, previe
       <button type="button" className="datasets-action" onMouseDown={event => event.preventDefault()} onClick={() => { editor.current?.focus(); if (editor.current) startCompletion(editor.current); }}>✦ Saran SQL</button>
       <button type="button" ref={button} className="datasets-action" onClick={event => { if(expanded) close(); else {origin.current=event.currentTarget.getBoundingClientRect();setExpanded(true);} }}>{expanded ? '✕ Tutup editor' : '⛶ Perbesar editor'}</button></div>
     <SqlEditor key={expanded ? 'expanded' : 'inline'} value={value} onChange={onChange} onRun={onRun} sources={sources} sourceColumns={sourceColumns} columns={knownColumns} searchColumns={searchColumns} connectionType={connectionType} autofocus={expanded} onReady={instance => { editor.current = instance; }}/>
-    {usesConnectionCredentials && <p className="sql-workbench-notice" role="note">{nativeReadonlyTrial ? <><strong>Percobaan lokal: gunakan akun baca-saja.</strong> Penyimpanan mendukung SELECT dan JOIN pada tabel di database connection ini; linked server, view, dan fungsi tertentu belum didukung.</> : <><strong>DEV: SQL berjalan dengan seluruh izin akun Connection.</strong> Preview dan ingest dapat mengubah atau menghapus data jika akun memiliki izin tersebut. Result set terakhir digunakan; pemisah GO belum didukung. {saveAvailable ? 'Saat dijalankan, worker mengeksekusi skrip sekali untuk setiap job.' : 'Penyimpanan dataset menunggu metadata dan gateway siap.'}</>}</p>}
+    {usesConnectionCredentials && <p className="sql-workbench-notice" role="note">{nativeReadonlyTrial ? <><strong>SQL Query menggunakan akun baca-saja.</strong> Penyimpanan mendukung SELECT dan JOIN pada tabel di database connection ini; linked server, view, dan fungsi tertentu belum didukung.</> : <><strong>DEV: SQL berjalan dengan seluruh izin akun Connection.</strong> Preview dan ingest dapat mengubah atau menghapus data jika akun memiliki izin tersebut. Result set terakhir digunakan; pemisah GO belum didukung. {saveAvailable ? 'Saat dijalankan, worker mengeksekusi skrip sekali untuk setiap job.' : 'Penyimpanan dataset menunggu metadata dan gateway siap.'}</>}</p>}
     <div className="sql-workbench-run"><button type="button" className="datasets-action" disabled={!value.trim() || busy} onClick={onRun}>{busy ? 'Menjalankan preview…' : '▶ Uji query & preview'}</button><small>Saran kolom dicari dari database aktif setelah 2 karakter.</small></div>
     {error && <p className="sql-workbench-error" role="alert">{error}</p>}
     <div className="sql-workbench-results"><div className="sql-workbench-results-heading"><strong>Hasil preview</strong><span>{preview ? `${preview.rows.length} baris${preview.has_more ? ' · ada hasil lain' : ''}` : 'Jalankan query untuk melihat data'}</span></div>

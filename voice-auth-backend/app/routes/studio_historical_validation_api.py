@@ -35,6 +35,8 @@ def unavailable(exc):
 def checked(result):
     if result.get('success') is True: return _respond(result)
     code=result.get('code')
+    if code == 'VALIDATION_INPUT_INVALID':
+        return _respond({'success':False,'code':code},400)
     if code in ('VALIDATION_DECISION_CONFLICT','VALIDATION_SETUP_IN_PROGRESS','VALIDATION_ALREADY_ENABLED','VALIDATION_WORKER_UNAVAILABLE','VALIDATION_REVIEWER_NO_ACCESS','VALIDATION_COLUMN_INVALID','VALIDATION_ROW_POLICY_UNSUPPORTED','VALIDATION_BASELINE_UNAVAILABLE'):
         return _respond({'success':False,'code':code},409)
     return _respond({'success':False,'code':'VALIDATION_ACCESS_DENIED'},403)
@@ -44,6 +46,27 @@ def checked(result):
 def view(dataset_id):
     if request.args: raise ValueError('VALIDATION_INPUT_INVALID')
     return checked(validation.control(_principal(),str(dataset_id),'VIEW'))
+
+
+@historical_validation_bp.route('/<uuid:dataset_id>/windows', methods=['GET', 'POST'])
+def windows(dataset_id):
+    if not validation.windows_enabled():
+        return _respond({'success': False, 'code': 'VALIDATION_NOT_ENABLED'}, 404)
+    actor = _principal()
+    if request.args:
+        raise ValueError('VALIDATION_INPUT_INVALID')
+    action = 'view'
+    if request.method == 'POST':
+        _mutating()
+        request.max_content_length = 256
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) != {'action'} or body['action'] not in ('enable','pause','weekly'):
+            raise ValueError('VALIDATION_INPUT_INVALID')
+        action = body['action']
+    result = validation.window_control(actor, str(dataset_id), action)
+    if result.get('code') in ('WINDOW_BUSY','WINDOW_UNSUPPORTED'):
+        return _respond(result, 409)
+    return checked(result)
 
 
 @historical_validation_bp.get('/<uuid:dataset_id>/audit/<uuid:audit_id>')

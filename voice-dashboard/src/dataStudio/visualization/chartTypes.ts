@@ -1,9 +1,13 @@
 /** Shared Chart Library contract. Existing dashboards can migrate via adapters. */
-export type ChartKind = 'filter_dropdown' | 'filter_date' | 'column' | 'bar' | 'line' | 'area' | 'stacked' | 'grouped' | 'pie' | 'donut' | 'kpi' | 'table' | 'composed' | 'treemap' | 'radial' | 'lollipop' | 'waterfall' | 'waffle' | 'funnel' | 'bullet' | 'stacked100' | 'area100' | 'heatmap' | 'radar' | 'pareto' | 'step' | 'cumulative_line' | 'cumulative_bar' | 'variance' | 'slope' | 'combo' | 'progress';
+export type ChartKind = 'calendar_combo' | 'profile_mix' | 'filter_dropdown' | 'filter_date' | 'column' | 'bar' | 'line' | 'area' | 'stacked' | 'grouped' | 'pie' | 'donut' | 'kpi' | 'table' | 'composed' | 'treemap' | 'radial' | 'lollipop' | 'waterfall' | 'waffle' | 'funnel' | 'bullet' | 'stacked100' | 'area100' | 'heatmap' | 'radar' | 'pareto' | 'step' | 'cumulative_line' | 'cumulative_bar' | 'variance' | 'slope' | 'combo' | 'progress';
 export type ChartAggregation = 'count' | 'sum' | 'avg' | 'min' | 'max';
 export type ChartFilterOperator = 'eq' | 'neq' | 'contains' | 'gt' | 'gte' | 'lt' | 'lte';
 export type ChartFilter = { column: string; operator: ChartFilterOperator; value: string };
 export type ChartProperties = {
+  calendarGrain?: 'day' | 'week' | 'month';
+  columnStyle?: 'standard' | 'compact';
+  pie3dStyle?: 'bars' | 'pie';
+  columnColor?: string;
   dateMode?: 'range' | 'month';
   showXAxis: boolean; showYAxis: boolean; showGrid: boolean; showLegend: boolean;
   showTooltip: boolean; showDataLabels: boolean; showTitle: boolean;
@@ -34,6 +38,7 @@ export const defaultChartProperties = (): ChartProperties => ({
 });
 export type CalculatedColumn = { name: string; sql: string; type: 'text' | 'number' };
 export type ChartConfig = {
+  panel?: import('./panelConfig').PanelConfig;
   custom_columns?: CalculatedColumn[];
   properties?: ChartProperties;
   dataset_id: string;
@@ -73,6 +78,8 @@ export type SavedChart = {
 };
 export const CHART_KINDS: Array<{ value: ChartKind; name: string }> = [
   { value: 'filter_dropdown', name: 'Filter · Dropdown' }, { value: 'filter_date', name: 'Filter · Tanggal' },
+  { value:'calendar_combo', name:'Daily Combo · Harian / mingguan / bulanan' },
+  { value:'profile_mix', name:'Profile Mix · Donut + distribusi' },
   { value: 'column', name: 'Column' }, { value: 'bar', name: 'Horizontal Bar' },
   { value: 'line', name: 'Line' }, { value: 'area', name: 'Area' },
   { value: 'grouped', name: 'Grouped Bar' }, { value: 'stacked', name: 'Stacked Bar' },
@@ -96,3 +103,16 @@ export const emptyConfig = (): ChartConfig => ({
   dataset_id: '', dataset_kind: 'DIRECT', dimension: '', measure: '', series: '',
   aggregation: 'count', chart_type: 'column', filters: [], sort: 'value_desc', limit: 30, properties: defaultChartProperties(),
 });
+
+// Include only properties that affect validation or aggregation in the query cache key.
+export function chartQuerySpec(config:ChartConfig) {
+  const {properties,...query}=config;
+  if (config.chart_type==='progress') return {...query,properties:{gaugeTarget:properties?.gaugeTarget ?? 0}};
+  if (config.panel?.type==='calendar_combo' && properties?.calendarGrain==='month') {
+    return {...query,properties:{calendarGrain:'month'}};
+  }
+  return query;
+}
+
+export const hasPanelHeader = (config: ChartConfig) =>
+  !!config.panel || (config.chart_type === 'column' && config.properties?.columnStyle === 'compact');

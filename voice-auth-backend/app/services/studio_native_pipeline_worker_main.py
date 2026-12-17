@@ -8,7 +8,7 @@ import os
 from app.services.studio_pg_transport import postgres_transport
 from pathlib import Path
 
-import psycopg
+from app.services.core_pg_pool import connect as pg_connect
 
 from app.services.studio_native_pipeline_dispatcher import native_dispatcher
 
@@ -103,12 +103,12 @@ def main():
         raise ValueError('PIPELINE_WORKER_NETWORK_POLICY_INVALID')
     if direct_sources and not os.getenv('C1_STUDIO_CONNECTION_VAULT_KEY_FILE'):
         raise ValueError('PIPELINE_WORKER_VAULT_KEY_REQUIRED')
-    with psycopg.connect(**options) as conn:
+    with pg_connect(**options) as conn:
         check_privileges(conn, direct_sources=direct_sources)
     if args.check:
         print('PASS_NATIVE_PIPELINE_WORKER_PREFLIGHT', flush=True)
         return
-    native_dispatcher(lambda: psycopg.connect(**options), root, direct_sources=direct_sources,
+    native_dispatcher(lambda: pg_connect(**options), root, direct_sources=direct_sources,
                       allowed_ips=allowed_ips, trusted_cert_ips=trusted_cert_ips).run()
 
 

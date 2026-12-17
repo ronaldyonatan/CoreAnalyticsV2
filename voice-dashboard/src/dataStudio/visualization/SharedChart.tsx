@@ -4,8 +4,12 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis, Treemap, RadialBarChart, RadialBar, ComposedChart, PolarRadiusAxis,
   RadarChart, Radar, PolarGrid, PolarAngleAxis, ReferenceLine,
 } from 'recharts';
+import { CombinedPanel } from './CombinedPanel';
+import { ExpandablePanel } from './ExpandablePanel';
+import { ColumnFullscreen } from './ColumnFullscreen';
+import type { PanelConfig, PanelPeriod, PanelViewer } from './panelConfig';
 import type { ChartKind, ChartResultRow, ChartProperties } from './chartTypes';
-import { buildChartTable, buildChartMatrix, buildAnalyticalTable, buildSlopeChartData, buildPercentageChartTable, buildParetoData, formatChartValue, shortChartNumber } from './chartData';
+import { compactColumnAxis, buildChartTable, buildChartMatrix, buildAnalyticalTable, buildSlopeChartData, buildPercentageChartTable, buildParetoData, formatChartValue, shortChartNumber } from './chartData';
 
 const palette = [
   'var(--studio-info, #39b9ec)', 'var(--studio-accent, #a991ed)',
@@ -31,9 +35,13 @@ const tooltipStyle = {
 };
 const legendStyle = { color: muted, fontSize: 11, paddingTop: 6 };
 
-export function SharedChart({ kind, rows, title = '', height = 370, properties, onSelectDimension, compact = false }: {
-  kind: ChartKind; rows: ChartResultRow[]; title?: string; height?: number; properties?: ChartProperties; onSelectDimension?: (value: string) => void; compact?: boolean;
+export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, rows, title = '', height = 370, properties, onSelectDimension, compact = false }: {
+  kind: ChartKind; panel?: PanelConfig; panelPeriod?:PanelPeriod; panelViewer?:PanelViewer; truncated?: boolean; rows: ChartResultRow[]; title?: string; height?: number; properties?: ChartProperties; onSelectDimension?: (value: string) => void; compact?: boolean;
 }) {
+  if (truncated && (panel?.type==='pie'||panel?.type==='donut')) {
+    return <div className="cl-panel-empty">Kategori terlalu banyak untuk menghitung proporsi. Persempit dengan filter.</div>;
+  }
+  if (panel && kind === panel.type) return <CombinedPanel panel={panel} period={panelPeriod} viewer={panelViewer} rows={rows} properties={properties} title={title} height={height}/>;
   const p = properties;
   const formatValue = (n: unknown) => formatChartValue(n, p);
   const formatPercent = (n: unknown) => `${new Intl.NumberFormat('id-ID', { maximumFractionDigits: p?.decimals ?? 2 }).format(asNumber(n))}%`;
@@ -54,6 +62,17 @@ export function SharedChart({ kind, rows, title = '', height = 370, properties, 
   const tooltip = <Tooltip contentStyle={tooltipStyle} formatter={formatValue} />;
   const grid = p?.showGrid === false ? null : <CartesianGrid stroke={gridColor} strokeOpacity={0.58} strokeDasharray="3 5" vertical={false} />;
 
+  const columnPanel = kind === 'column' && p?.columnStyle === 'compact';
+  const wrapColumn = (body: React.ReactNode) => {
+    const content=<><div className="cl-panel-head dd-move-handle">
+      {p?.showTitle !== false && <strong>{title}{p?.yAxisLabel && <span> ({p.yAxisLabel})</span>}</strong>}
+    </div>{body}</>;
+    return <ExpandablePanel variant="column" title={title} height={chartHeight}
+      fullscreen={close=><ColumnFullscreen rows={rows} title={title} properties={p} close={close}>{content}</ColumnFullscreen>}>
+      {content}
+    </ExpandablePanel>;
+  };
+  if (!rows.length && columnPanel) return wrapColumn(<div className="cl-panel-empty">{p.noDataMessage || 'No data'}</div>);
   if (!rows.length) return <div className="chart-empty">{p?.noDataMessage || 'Belum ada hasil query. Pilih kolom lalu jalankan grafik.'}</div>;
   if (kind === 'cumulative_line' || kind === 'cumulative_bar' || kind === 'variance' || kind === 'slope' || kind === 'combo') {
     const percent = kind === 'variance' && p?.varianceMode === 'percent';
@@ -426,25 +445,32 @@ export function SharedChart({ kind, rows, title = '', height = 370, properties, 
   }
   const horizontal = kind === 'bar' || kind === 'lollipop';
   const plotHeight = horizontal ? Math.max(chartHeight, table.length * 30 + 85) : chartHeight;
-  return <div role="img" aria-label={title || kind} style={{ width: '100%', height: plotHeight, minWidth: 0 }}>
+  const panelTick = { fill:'var(--cl-cyan)', fontSize:p?.fontSize ?? 9, fontWeight:600 };
+  const plot = <div role="img" aria-label={title || kind} className={columnPanel ? 'cl-column-chart' : undefined}
+    style={{ width: '100%', height: columnPanel ? undefined : plotHeight, minWidth: 0 }}>
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={table} layout={horizontal ? 'vertical' : 'horizontal'}
-        margin={{ top: 18, right: horizontal ? 45 : 24, left: horizontal ? 8 : 14, bottom: horizontal ? 14 : 18 }}
+        margin={columnPanel ? { top: 12, right: 10, left: 0, bottom: 0 } : { top: 18, right: horizontal ? 45 : 24, left: horizontal ? 8 : 14, bottom: horizontal ? 14 : 18 }}
         barCategoryGap="18%">
-        {grid}{p?.showTooltip !== false && tooltip}{legend}
+        {columnPanel && p.showGrid !== false
+          ? <CartesianGrid strokeDasharray="2 3" stroke="#08749b" opacity={0.32} vertical={false}/> : grid}
+        {p?.showTooltip !== false && tooltip}{legend}
         {horizontal && p?.showXAxis !== false && <XAxis type="number" tick={chartTick} axisLine={axisLine} tickLine={false}
           tickFormatter={axisNumber} label={p?.xAxisLabel ? { value: p.xAxisLabel, position: "insideBottom", offset: -6 } : undefined} />}
         {horizontal && p?.showYAxis !== false && <YAxis type="category" dataKey="dimension" width={138} tick={chartTick}
           axisLine={false} tickLine={false} tickFormatter={v => shorten(v, 21)} interval={0} />}
-        {!horizontal && p?.showXAxis !== false && <XAxis type="category" dataKey="dimension" tick={chartTick} axisLine={axisLine}
-          tickLine={false} label={p?.xAxisLabel ? { value: p.xAxisLabel, position: "insideBottom", offset: -6 } : undefined} tickFormatter={v => shorten(v, 14)} angle={-25}
-          textAnchor="end" height={74} interval={0} minTickGap={12} />}
-        {!horizontal && p?.showYAxis !== false && <YAxis type="number" width={64} tick={chartTick} axisLine={false}
-          tickLine={false} tickFormatter={axisNumber} label={p?.yAxisLabel ? { value: p.yAxisLabel, angle: -90, position: "insideLeft" } : undefined} />}
+        {!horizontal && p?.showXAxis !== false && <XAxis type="category" dataKey="dimension" tick={columnPanel ? panelTick : chartTick}
+          axisLine={columnPanel ? {stroke:"#00cfff",opacity:0.38} : axisLine}
+          tickLine={false} label={p?.xAxisLabel ? { value: p.xAxisLabel, position: "insideBottom", offset: -6 } : undefined} tickFormatter={v => shorten(v, 14)} angle={columnPanel ? 0 : -25}
+          textAnchor={columnPanel ? 'middle' : 'end'} height={columnPanel ? (p.xAxisLabel ? 40 : 26) : 74}
+          interval={columnPanel ? 'preserveStartEnd' : 0} minTickGap={12} />}
+        {!horizontal && p?.showYAxis !== false && <YAxis type="number" width={columnPanel ? 35 : 64} {...(columnPanel ? compactColumnAxis(rows,p) : {})} tick={columnPanel ? panelTick : chartTick} axisLine={false}
+          tickLine={false} tickFormatter={axisNumber} label={!columnPanel && p?.yAxisLabel ? { value: p.yAxisLabel, angle: -90, position: "insideLeft" } : undefined} />}
         {dataKeys.map((k, i) => <Bar key={k} name={k === 'value' ? 'Value' : k} dataKey={k}
           onClick={(entry: { dimension?: string }) => { if (entry.dimension != null) onSelectDimension?.(String(entry.dimension)); }}
           stackId={kind === 'stacked' ? 'total' : undefined}
-          fill={colors[i % colors.length]}
+          fill={columnPanel && i === 0 ? p.columnColor || '#00bcff' : colors[i % colors.length]}
+          maxBarSize={columnPanel ? 32 : undefined}
           radius={kind === 'stacked' ? 0 : (horizontal ? [0, 3, 3, 0] : [3, 3, 0, 0])}
           barSize={kind === 'lollipop' ? 3 : undefined}
           isAnimationActive={false}>
@@ -455,4 +481,5 @@ export function SharedChart({ kind, rows, title = '', height = 370, properties, 
       </BarChart>
     </ResponsiveContainer>
   </div>;
+  return columnPanel ? wrapColumn(plot) : plot;
 }

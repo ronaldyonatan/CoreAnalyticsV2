@@ -24,3 +24,10 @@ export const STUDIO_MODULES: StudioModule[] = [
   { id: 'designer', label: 'Dashboard Designer', description: 'Create dashboards visually', status: 'preview', icon: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M10 9v12" /></> },
   { id: 'scheduler', label: 'Scheduler', description: 'Manage schedules, jobs and execution history', status: 'available', icon: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 3v4M17 3v4M3 10h18M12 13v4l3 2" /></> },
 ];
+
+export const INDONESIAN_MODULES: Record<string, {label:string; description:string}> = {
+  forensics:{label:'Data Forensics',description:'Pantau pemeriksaan dan tinjau perubahan historis'},
+  connections:{label:'Koneksi',description:'Kelola sumber data Anda'}, datasets:{label:'Dataset',description:'Katalog, pratinjau, dan jelajahi data'},
+  pipelines:{label:'ETL & Pipeline',description:'Rancang ETL, pantau proses dan hasil'}, charts:{label:'Pustaka Chart',description:'Kelola chart yang dapat digunakan kembali'},
+  designer:{label:'Perancang Dashboard',description:'Buat dashboard secara visual'}, scheduler:{label:'Penjadwalan',description:'Kelola jadwal, tugas dan riwayat proses'},
+};

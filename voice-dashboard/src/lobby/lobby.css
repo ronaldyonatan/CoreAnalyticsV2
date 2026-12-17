@@ -359,3 +359,12 @@
     grid-column:1/-1;width:min(100%,420px) !important;justify-self:center;
   }
 }
+
+/* My Account uses the folder itself as its single frame. */
+.studio-window-overlay .studio-window.lobby-account-folder{width:min(960px,calc(100% - 32px));height:min(590px,calc(100% - 32px))}
+.lobby-account-folder .my-account-embedded{min-height:100%;padding:0}
+.lobby-account-folder .my-account-embedded .my-account-shell.is-refined-account{width:100%;min-height:100%;margin:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.lobby-account-folder .my-account-embedded .my-account-header{border-radius:0}
+.lobby-account-folder .my-account-embedded .my-account-tabs{border-radius:0}
+.lobby-account-folder .account-avatar-card{border:0;background:transparent;padding:8px 0}
+@media(max-width:740px){.studio-window-overlay .studio-window.lobby-account-folder{width:calc(100% - 20px);height:min(720px,calc(100% - 20px))}.lobby-account-folder .my-account-embedded .my-account-shell.is-refined-account{min-height:0}}

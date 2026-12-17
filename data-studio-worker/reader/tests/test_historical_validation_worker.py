@@ -43,9 +43,31 @@ class HistoricalWorkerTests(unittest.TestCase):
 
     def test_setup_only_finishes_when_baseline_passes_key_check(self):
         job={'mode':'setup','keys':['id'],'date_column':'day','cutoff':'2026-12-10','generation':0};store=Store(job)
-        with patch('historical_validation_worker.compare_historical',side_effect=ValueError('VALIDATION_DUPLICATE_KEY')):
+        with self.assertLogs('historical_validation', level='ERROR') as logs, patch(
+                'historical_validation_worker.compare_historical',side_effect=ValueError('VALIDATION_DUPLICATE_KEY')):
             self.assertTrue(process_one(store))
+        self.assertIn('stage=baseline code=VALIDATION_DUPLICATE_KEY', logs.output[0])
         self.assertEqual(store.completed,[(job,False)])
         self.assertEqual(store.failed,[])
+
+    def test_setup_does_not_log_untrusted_errors(self):
+        job={'mode':'setup','generation':1}
+        store=Store(job)
+        with self.assertLogs('historical_validation', level='ERROR') as logs, patch.object(
+                store,'pinned_artifacts',side_effect=ValueError('VALIDATION_PRIVATE_ROW')):
+            self.assertTrue(process_one(store))
+        self.assertIn('stage=snapshot code=ValueError', logs.output[0])
+        self.assertNotIn('PRIVATE_ROW', str(logs.output))
+        self.assertEqual(store.completed,[(job,False)])
+
+    def test_rejected_setup_is_logged_without_retry(self):
+        job={'mode':'setup','keys':['id'],'date_column':'day','cutoff':'2026-12-10','generation':1}
+        store=Store(job)
+        with self.assertLogs('historical_validation', level='WARNING') as logs, patch(
+                'historical_validation_worker.compare_historical'), patch.object(
+                store,'setup_finish',return_value=False) as finish:
+            self.assertTrue(process_one(store))
+        finish.assert_called_once_with(job,True)
+        self.assertIn('stage=activation', logs.output[0])
 
 if __name__=='__main__':unittest.main()

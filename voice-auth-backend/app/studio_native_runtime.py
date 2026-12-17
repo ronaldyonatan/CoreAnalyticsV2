@@ -16,6 +16,8 @@ def register_native_studio(app):
     from app.routes.c1_studio_native_preview_api import c1_studio_native_preview_bp
     from app.routes.studio_historical_validation_api import historical_validation_bp, validation
 
+    from app.routes.user_appearance_api import user_appearance_bp
+    app.register_blueprint(user_appearance_bp)
     app.register_blueprint(c1_studio_native_preview_bp)
     app.register_blueprint(native_access_bp)
     app.register_blueprint(native_connections_bp)
@@ -26,12 +28,17 @@ def register_native_studio(app):
     app.register_blueprint(native_dashboard_bp)
     app.register_blueprint(native_schedule_bp)
     app.register_blueprint(historical_validation_bp)
+    if os.getenv('STUDIO_DATASET_REFRESH') == 'YES_LOCAL_ONLY':
+        from app.routes.studio_dataset_refresh_api import dataset_refresh_bp, refresh_enabled
+        app.register_blueprint(dataset_refresh_bp)
 
     @app.before_request
     def _main_c1_native_write_fence():
         if request.method in ('GET','HEAD','OPTIONS'):
             return None
         if request.path.rstrip('/') in ('/api/auth/login','/api/auth/logout'):
+            return None
+        if request.endpoint == 'user_appearance.update_avatar' and os.getenv('CORE_USER_AVATAR_LOCAL') == 'YES_LOCAL_ONLY':
             return None
         # The EA workspace endpoint performs its own CSRF, session and membership checks.
         if request.method == 'PUT' and request.endpoint == 'enterprise_architecture.workspace':
@@ -70,6 +77,10 @@ def register_native_studio(app):
         if request.endpoint == 'c1_studio_native_access.change_access' and os.getenv(
             'C1_STUDIO_NATIVE_ACCESS_ENABLED'
         ) == 'YES_LOCAL_ONLY':
+            return None
+        if request.endpoint == 'dataset_refresh.settings' and request.method == 'POST' and refresh_enabled():
+            return None
+        if request.endpoint == 'historical_validation.windows' and validation.windows_enabled():
             return None
         if request.endpoint in ('historical_validation.decide','historical_validation.prepare','historical_validation.review_rows') and validation.enabled():
             return None

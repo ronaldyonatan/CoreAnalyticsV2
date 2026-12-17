@@ -16,10 +16,29 @@ export const shortChartNumber = (value: unknown) => {
   return numberFormatter(value);
 };
 
+function chartDivisor(properties?: ChartProperties) {
+  if (properties?.numberFormat === 'million') return 1e6;
+  if (properties?.numberFormat === 'billion') return 1e9;
+  return properties?.divideBy || 1;
+}
+
+// Round ticks in the displayed unit. Leave signed and fractional ranges to Recharts.
+export function compactColumnAxis(rows:ChartResultRow[], properties?:ChartProperties) {
+  const unit = chartDivisor(properties);
+  const values = rows.map(r => asNumber(r.value));
+  const max = Math.max(...values) / unit;
+  if (max < 3 || values.some(v => v < 0)) return {};
+  const ceiling = Math.ceil(max * 1.03);
+  return {
+    domain:[0, ceiling * unit],
+    ticks:[0, Math.ceil(ceiling * .33), Math.ceil(ceiling * .66), ceiling].map(t => t * unit),
+  };
+}
+
 export const formatChartValue = (value: unknown, properties?: ChartProperties) => {
   if (typeof value !== 'number' || !Number.isFinite(value)) return String(value ?? '—');
   const format = properties?.numberFormat;
-  const divisor = format === 'million' ? 1e6 : format === 'billion' ? 1e9 : properties?.divideBy || 1;
+  const divisor = chartDivisor(properties);
   const scaled = value / divisor;
   const decimals = properties?.decimals ?? 2;
   let result = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: decimals }).format(scaled);

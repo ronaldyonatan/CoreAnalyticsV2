@@ -8,15 +8,12 @@ from app.services.studio_pg_transport import postgres_transport
 
 
 def identity_connect(*, application_name: str = "coreanalytics_identity_preflight"):
-    """Open a standalone PostgreSQL connection; caller owns transaction lifecycle.
+    """Use as a context manager for a single PostgreSQL transaction.
 
     Credentials are supplied through CORE_IDENTITY_PG_* environment variables.
     No fallback to privileged roles. Defaults are local-development only.
     """
-    try:
-        import psycopg
-    except ImportError as exc:
-        raise RuntimeError("Install psycopg>=3.2,<4 in the active Python environment") from exc
+    from app.services.core_pg_pool import connect as pg_connect
 
     user = os.getenv("CORE_IDENTITY_PG_USER", "coreanalytics_app").strip()
     if user in {"postgres", "coreanalytics_migrator", ""}:
@@ -29,7 +26,7 @@ def identity_connect(*, application_name: str = "coreanalytics_identity_prefligh
     dbname = os.getenv("CORE_IDENTITY_PG_DATABASE", "coreanalytics")
     if dbname not in {"coreanalytics", "coreanalytics_c1_migration_test"}:
         raise RuntimeError("Unexpected Identity database; only local coreanalytics is supported")
-    return psycopg.connect(
+    return pg_connect(
         host=host,
         **transport,
         port=int(os.getenv("CORE_IDENTITY_PG_PORT", "5433")),

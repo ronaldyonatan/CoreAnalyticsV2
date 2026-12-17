@@ -1,5 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import './archive-confirmation.css';
+import { SqlEditor } from './SqlQueryWorkbench';
+
+const noSources: { schema: string; name: string; type: string }[] = [];
+const noSourceColumns: Record<string, string[]> = {};
+const noSearch = async () => [];
+const noAction = () => {};
 import type { CalculatedColumn } from './visualization/chartTypes';
 
 const empty: CalculatedColumn = { name: '', sql: '', type: 'text' };
@@ -66,9 +72,12 @@ export default function ChartCalculatedColumns({ columns, sourceColumns, onChang
         <option value="text">Teks</option><option value="number">Angka</option>
       </select></label>
       </div>
-      <label>Ekspresi SQL<textarea rows={12} maxLength={1500} spellCheck={false} value={editor.value.sql}
-        placeholder={"CASE WHEN Amount > 0 THEN 'Positif' ELSE 'Lainnya' END"}
-        onChange={event => setEditor({ ...editor, value: { ...editor.value, sql: event.target.value } })}/></label>
+      <div className="ca-chart-sql-expression"><span>Ekspresi SQL</span>
+        <small>Ctrl + Space untuk saran kolom dan SQL · Tab untuk melengkapi</small>
+        <SqlEditor value={editor.value.sql} onChange={sql => setEditor(current => current ? { ...current, value: { ...current.value, sql } } : current)}
+          onRun={noAction} sources={noSources} sourceColumns={noSourceColumns} columns={sourceColumns.map(column => column.name)}
+          searchColumns={noSearch} connectionType="postgres" autofocus={false} onReady={noAction} maxLength={1500} ariaLabel="Ekspresi SQL" />
+      </div>
       {error && <p role="alert">{error}</p>}
       <div className="studio-archive-confirmation-actions">
         <button type="button" className="u-dataset-action" onClick={() => setEditor(null)}>Batal</button>

@@ -1,0 +1,165 @@
+{
+  "dashboard_id": "0e681653-76ae-46da-adb0-3b66d4a7b761",
+  "name": "Company Performance · Designer",
+  "document": {
+    "version": 2,
+    "pages": [
+      {
+        "id": "30eab045-27bf-4463-a2e2-57487baed44c",
+        "name": "Company Performance"
+      }
+    ],
+    "cards": [],
+    "frames": [],
+    "blocks": [],
+    "style": {
+      "background": "theme",
+      "textColor": "#eefaff"
+    },
+    "company_panels": [
+      {
+        "id": "cb0edb5d-bdba-477e-9e8d-c8d2dca3860a",
+        "page_id": "30eab045-27bf-4463-a2e2-57487baed44c",
+        "report": "quarterly",
+        "title": "Quarterly Revenue",
+        "background_mode": "theme",
+        "background": "#081522",
+        "x": 0,
+        "y": 2,
+        "w": 6,
+        "h": 7,
+        "mappings": [],
+        "drill_path": []
+      },
+      {
+        "id": "4bedda2d-1abd-44ff-b5ac-3eaca0d246dc",
+        "page_id": "30eab045-27bf-4463-a2e2-57487baed44c",
+        "report": "revenue",
+        "title": "Revenue Summary",
+        "background_mode": "theme",
+        "background": "#081522",
+        "x": 6,
+        "y": 2,
+        "w": 6,
+        "h": 7,
+        "mappings": [],
+        "drill_path": []
+      },
+      {
+        "id": "f2871a8c-8bd0-4da0-8028-207e413e00fb",
+        "page_id": "30eab045-27bf-4463-a2e2-57487baed44c",
+        "report": "material",
+        "title": "Material Summary",
+        "background_mode": "theme",
+        "background": "#081522",
+        "x": 0,
+        "y": 9,
+        "w": 6,
+        "h": 7,
+        "mappings": [],
+        "drill_path": []
+      },
+      {
+        "id": "90853068-2671-45b8-ba31-87742e00e463",
+        "page_id": "30eab045-27bf-4463-a2e2-57487baed44c",
+        "report": "doctor",
+        "title": "Doctor Fee Summary",
+        "background_mode": "theme",
+        "background": "#081522",
+        "x": 6,
+        "y": 9,
+        "w": 6,
+        "h": 7,
+        "mappings": [],
+        "drill_path": []
+      },
+      {
+        "id": "9633aa7d-5153-4495-bc87-ef9c9776c9fe",
+        "page_id": "30eab045-27bf-4463-a2e2-57487baed44c",
+        "report": "pnl",
+        "title": "Detail P&L",
+        "background_mode": "theme",
+        "background": "#081522",
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 12,
+        "mappings": [],
+        "drill_path": []
+      },
+      {
+        "id": "08ca11fc-f8f2-484e-b3e7-0bc8c11df92f",
+        "page_id": "30eab045-27bf-4463-a2e2-57487baed44c",
+        "report": "healthcare",
+        "title": "Healthcare",
+        "background_mode": "theme",
+        "background": "#081522",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 2,
+        "mappings": [
+          {
+            "target_card_id": "cb0edb5d-bdba-477e-9e8d-c8d2dca3860a",
+            "target_column": "HealthcareID"
+          },
+          {
+            "target_card_id": "4bedda2d-1abd-44ff-b5ac-3eaca0d246dc",
+            "target_column": "HealthcareID"
+          },
+          {
+            "target_card_id": "f2871a8c-8bd0-4da0-8028-207e413e00fb",
+            "target_column": "HealthcareID"
+          },
+          {
+            "target_card_id": "90853068-2671-45b8-ba31-87742e00e463",
+            "target_column": "HealthcareID"
+          },
+          {
+            "target_card_id": "9633aa7d-5153-4495-bc87-ef9c9776c9fe",
+            "target_column": "HealthcareID"
+          }
+        ],
+        "drill_path": []
+      }
+    ],
+    "presentation": [
+      {
+        "page_id": "30eab045-27bf-4463-a2e2-57487baed44c",
+        "voice": true,
+        "layout": true,
+        "fade": true,
+        "compare_id": "08ca11fc-f8f2-484e-b3e7-0bc8c11df92f",
+        "direction": "columns",
+        "sync_period": true,
+        "charts": [
+          {
+            "card_id": "cb0edb5d-bdba-477e-9e8d-c8d2dca3860a",
+            "alias": "Pendapatan kuartal",
+            "enabled": true
+          },
+          {
+            "card_id": "4bedda2d-1abd-44ff-b5ac-3eaca0d246dc",
+            "alias": "Ringkasan pendapatan",
+            "enabled": true
+          },
+          {
+            "card_id": "f2871a8c-8bd0-4da0-8028-207e413e00fb",
+            "alias": "Biaya material",
+            "enabled": true
+          },
+          {
+            "card_id": "90853068-2671-45b8-ba31-87742e00e463",
+            "alias": "Jasa dokter",
+            "enabled": true
+          },
+          {
+            "card_id": "9633aa7d-5153-4495-bc87-ef9c9776c9fe",
+            "alias": "Laba rugi",
+            "enabled": true
+          }
+        ]
+      }
+    ]
+  }
+}

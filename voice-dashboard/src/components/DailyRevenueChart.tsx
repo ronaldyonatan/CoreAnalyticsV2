@@ -23,7 +23,14 @@ interface DailyDataModel {
   rev: number;
 }
 
+type RevenuePresentation = {
+  title:string; controls?:React.ReactNode; unit:string;
+  bars:{label:string;color:string}[]; line:{label:string;color:string};
+  axes:{left:{ticks:number[]}; right:{ticks:number[]}};
+};
+
 interface DailyRevenueChartProps {
+  presentation?: RevenuePresentation;
   isLoaded: boolean;
   dailyData: DailyDataModel[];
   onExpand: (key: string) => void;
@@ -48,22 +55,24 @@ function Real3DRevenueScene({
   autoRotate,
   onInteractionStart,
   visual,
+  presentation,
 }: {
+  presentation?:RevenuePresentation;
   data: DailyDataModel[];
   onHover: (info: Revenue3DTooltip | null) => void;
   autoRotate: boolean;
   onInteractionStart: () => void;
   visual: ChartRenderers['DailyRevenueChart'];
 }) {
-  const maxQty = Math.max(100, ...data.map((d) => Number(d.adm) + Number(d.sur)));
-  const maxRev = Math.max(100, ...data.map((d) => Number(d.rev)));
+  const maxQty = presentation?.axes.left.ticks.at(-1) ?? Math.max(100, ...data.map((d) => Number(d.adm) + Number(d.sur)));
+  const maxRev = presentation?.axes.right.ticks.at(-1) ?? Math.max(100, ...data.map((d) => Number(d.rev)));
   const step = 0.42;
   const chartWidth = Math.max(12, data.length * step);
   const qtyScale = 4.6 / maxQty;
   const revScale = 4.2 / maxRev;
   const revenuePoints = data.map((d, i) => [i * step - chartWidth / 2 + step / 2, 0.12 + Number(d.rev) * revScale, 0.18] as [number, number, number]);
-  const qtyTicks = Array.from({ length: 5 }, (_, i) => Math.round((maxQty / 4) * i));
-  const revTicks = Array.from({ length: 5 }, (_, i) => Math.round((maxRev / 4) * i));
+  const qtyTicks = presentation?.axes.left.ticks ?? Array.from({ length: 5 }, (_, i) => Math.round((maxQty / 4) * i));
+  const revTicks = presentation?.axes.right.ticks ?? Array.from({ length: 5 }, (_, i) => Math.round((maxRev / 4) * i));
   const dayTicks = data.filter((_, i) => i === 0 || i === data.length - 1 || i % 4 === 0);
 
   // Portrait mobile is intentionally NOT rotated.
@@ -246,7 +255,7 @@ function Real3DRevenueScene({
 
       {/* Horizontal luminous guides on the rear wall. */}
       {qtyTicks.map((_, i) => {
-        const y = (4.6 / 4) * i;
+        const y = (4.6 / (qtyTicks.length-1)) * i;
         return <DreiLine key={`back-h-${i}`} points={[[-chartWidth / 2 - 0.5, y, -2.63], [chartWidth / 2 + 0.5, y, -2.63]]} color={visual.horizontalGridColor} lineWidth={0.65} transparent opacity={0.42} />;
       })}
       {Array.from({ length: 9 }, (_, i) => {
@@ -264,7 +273,7 @@ function Real3DRevenueScene({
       {/* Visible quantity axis on the left. */}
       <DreiLine points={[[-chartWidth / 2 - 0.42, 0, 0.05], [-chartWidth / 2 - 0.42, 4.75, 0.05]]} color="#22d3ee" lineWidth={1.5} />
       {qtyTicks.map((tick, i) => {
-        const y = (4.6 / 4) * i;
+        const y = (4.6 / (qtyTicks.length-1)) * i;
         return (
           <group key={`qty-${tick}`}>
             <DreiLine points={[[-chartWidth / 2 - 0.5, y, 0.05], [-chartWidth / 2 - 0.32, y, 0.05]]} color="#22d3ee" lineWidth={1.2} />
@@ -281,7 +290,7 @@ function Real3DRevenueScene({
       {/* Visible revenue axis on the right. */}
       <DreiLine points={[[chartWidth / 2 + 0.42, 0, 0.05], [chartWidth / 2 + 0.42, 4.45, 0.05]]} color="#fb923c" lineWidth={1.5} />
       {revTicks.map((tick, i) => {
-        const y = (4.2 / 4) * i;
+        const y = (4.2 / (revTicks.length-1)) * i;
         return (
           <group key={`rev-tick-${tick}`}>
             <DreiLine points={[[chartWidth / 2 + 0.32, y, 0.05], [chartWidth / 2 + 0.5, y, 0.05]]} color="#fb923c" lineWidth={1.2} />
@@ -292,7 +301,7 @@ function Real3DRevenueScene({
         );
       })}
       <Html position={[chartWidth / 2 + 0.58, 4.65, 0.05]} center style={{ pointerEvents: 'none' }}>
-        <div style={{ color: '#fdba74', fontSize: 11, fontWeight: 800, whiteSpace: 'nowrap', letterSpacing: 1, textShadow: '0 0 10px #f97316' }}>REV (MIO)</div>
+        <div style={{ color: '#fdba74', fontSize: 11, fontWeight: 800, whiteSpace: 'nowrap', letterSpacing: 1, textShadow: '0 0 10px #f97316' }}>{presentation ? [presentation.line.label, presentation.unit && '('+presentation.unit+')'].filter(Boolean).join(' ').toUpperCase() : 'REV (MIO)'}</div>
       </Html>
 
       {/* Day labels remain readable even after orbit rotation. */}
@@ -315,23 +324,23 @@ function Real3DRevenueScene({
             {Number(d.adm) > 0 && (
               <mesh position={[-0.075, admH / 2, 0]} castShadow onPointerOver={(e) => { e.stopPropagation(); onHover({ ...d, type: 'adm' }); setCursor(true); }} onPointerOut={() => { onHover(null); setCursor(false); }}>
                 <boxGeometry args={[0.19, admH, 0.48]} />
-                <meshPhysicalMaterial color="#00bfff" emissive="#007aa8" emissiveIntensity={0.75} metalness={0.28} roughness={0.2} transparent opacity={0.94} />
+                <meshPhysicalMaterial color={presentation?.bars[0].color ?? '#00bfff'} emissive={!presentation || presentation.bars[0].color==='#00bfff' ? '#007aa8' : presentation.bars[0].color} emissiveIntensity={0.75} metalness={0.28} roughness={0.2} transparent opacity={0.94} />
               </mesh>
             )}
             {Number(d.sur) > 0 && (
               <mesh position={[-0.075, admH + surH / 2, 0]} castShadow onPointerOver={(e) => { e.stopPropagation(); onHover({ ...d, type: 'sur' }); setCursor(true); }} onPointerOut={() => { onHover(null); setCursor(false); }}>
                 <boxGeometry args={[0.19, surH, 0.48]} />
-                <meshPhysicalMaterial color="#00d084" emissive="#007b49" emissiveIntensity={0.85} metalness={0.2} roughness={0.2} transparent opacity={0.95} />
+                <meshPhysicalMaterial color={presentation?.bars[1].color ?? '#00d084'} emissive={!presentation || presentation.bars[1].color==='#00d084' ? '#007b49' : presentation.bars[1].color} emissiveIntensity={0.85} metalness={0.2} roughness={0.2} transparent opacity={0.95} />
               </mesh>
             )}
           </group>
         );
       })}
-      {revenuePoints.length > 1 && <DreiLine points={revenuePoints} color="#ff9d32" lineWidth={2.5} />}
+      {revenuePoints.length > 1 && <DreiLine points={revenuePoints} color={presentation?.line.color ?? '#ff9d32'} lineWidth={2.5} />}
       {revenuePoints.map((pt, i) => (
         <mesh key={`rev-${i}`} position={pt} onPointerOver={(e) => { e.stopPropagation(); onHover({ ...data[i], type: 'rev' }); setCursor(true); }} onPointerOut={() => { onHover(null); setCursor(false); }}>
           <sphereGeometry args={[0.09, 16, 16]} />
-          <meshStandardMaterial color="#ffc16b" emissive="#ff8a1f" emissiveIntensity={2.2} />
+          <meshStandardMaterial color={presentation?.line.color ?? '#ffc16b'} emissive={presentation?.line.color ?? '#ff8a1f'} emissiveIntensity={2.2} />
         </mesh>
       ))}
       <OrbitControls
@@ -365,6 +374,7 @@ export default function DailyRevenueChart({
   dailyData,
   onExpand,
   isFullscreen = false,
+  presentation,
   selectedMonth = 1,
   selectedYear = '2026',
   isPeriodLoading = false,
@@ -374,7 +384,7 @@ export default function DailyRevenueChart({
   const visual = theme.three.renderers.DailyRevenueChart;
   const [hover3D, setHover3D] = useState<Revenue3DTooltip | null>(null);
   const [tooltipPosition, setTooltipPosition] = useState({ x: 0, y: 0 });
-  const [autoRotate, setAutoRotate] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(() => !presentation || (!isStaticTheme && !window.matchMedia('(prefers-reduced-motion: reduce)').matches));
   const [showPeriodFilter, setShowPeriodFilter] = useState(false);
   const safeSelectedMonth = Math.min(12, Math.max(1, selectedMonth));
   const previewLabel = `${MONTH_NAMES[safeSelectedMonth - 1]} ${selectedYear}`;
@@ -391,7 +401,7 @@ export default function DailyRevenueChart({
   const leftTicks = Array.from({ length: 5 }, (_, i) => Math.round((dynamicMaxQty / 4) * i));
   const rightTicks = Array.from({ length: 5 }, (_, i) => Math.round((dynamicMaxRev / 4) * i));
 
-  if (isFullscreen && !isStaticTheme) {
+  if (isFullscreen && (!isStaticTheme || presentation)) {
     return (
       <div className={`daily-3d-shell w-full h-full min-h-0 min-w-0 flex flex-col border rounded-xl overflow-hidden relative ${visual.shellClassName}`}>
         <div className={`relative flex shrink-0 flex-col gap-2 border-b px-3 py-2.5 backdrop-blur-xl sm:px-4 ${visual.headerClassName}`}>
@@ -403,14 +413,14 @@ export default function DailyRevenueChart({
               <div className="flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-cyan-300 shadow-[0_0_12px_rgba(34,211,238,1)] animate-pulse" />
                 <div className="truncate text-[10px] font-bold uppercase leading-none tracking-[0.18em] text-cyan-100 sm:text-xs md:text-sm md:tracking-[0.22em]">
-                  Daily Revenue
+                  {presentation?.title ?? 'Daily Revenue'}
                 </div>
               </div>
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
               <div className="rounded-lg border border-cyan-400/30 bg-cyan-950/25 px-3 py-1.5 text-[10px] font-bold tracking-[0.18em] text-cyan-200">
-                {selectedYear}
+                {selectedYear || '—'}
               </div>
 
               <button
@@ -437,7 +447,8 @@ export default function DailyRevenueChart({
                 <span>{autoRotate ? 'ON' : 'OFF'}</span>
               </button>
 
-              <button
+              {presentation?.controls}
+              {onMonthChange && <button
                 type="button"
                 onClick={() => setShowPeriodFilter((prev) => !prev)}
                 className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[8px] font-black uppercase tracking-[0.12em] transition-all ${
@@ -461,9 +472,10 @@ export default function DailyRevenueChart({
                 >
                   <path d="M6 9l6 6 6-6" />
                 </svg>
-              </button>
+              </button>}
 
               <button
+                type="button"
                 onClick={() => onExpand('daily-revenue')}
                 className="flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-400/40 text-cyan-200 transition-all hover:bg-cyan-400/10 hover:text-white"
                 title="Kembali ke mode normal"
@@ -477,7 +489,7 @@ export default function DailyRevenueChart({
           </div>
 
           {/* Period filter - collapsible so the 3D canvas gets more space */}
-          {!showPeriodFilter && (
+          {onMonthChange && !showPeriodFilter && (
             <div className="flex items-center justify-center">
               <button
                 type="button"
@@ -489,7 +501,7 @@ export default function DailyRevenueChart({
             </div>
           )}
 
-          {showPeriodFilter && (
+          {onMonthChange && showPeriodFilter && (
             <div className="daily-revenue-filter-panel rounded-lg border border-cyan-400/15 bg-[#03111f]/45 px-2.5 py-2 backdrop-blur-md">
               <div className="flex flex-wrap items-center justify-center gap-1">
                 {MONTHS.map((month, index) => {
@@ -568,6 +580,7 @@ export default function DailyRevenueChart({
             >
               <Real3DRevenueScene
                 data={chartData}
+                presentation={presentation}
                 onHover={setHover3D}
                 autoRotate={autoRotate}
                 onInteractionStart={() => setAutoRotate(false)}
@@ -604,22 +617,22 @@ export default function DailyRevenueChart({
               <div className="absolute -left-[7px] top-1/2 h-3.5 w-3.5 -translate-y-1/2 rotate-45 border-b border-l border-cyan-300/60" style={{ background: 'rgba(4,24,42,0.78)', boxShadow: '-4px 4px 10px rgba(0,191,255,0.12)' }} />
               <div className="absolute inset-x-5 top-0 h-px rounded-full bg-gradient-to-r from-transparent via-cyan-200/90 to-transparent" />
               <div className="flex items-center justify-between gap-2 border-b border-cyan-300/25 pb-2 relative">
-                <span className="text-xs font-bold uppercase tracking-wider text-cyan-200">Daily Revenue</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-cyan-200">{presentation?.title ?? 'Daily Revenue'}</span>
                 <span className="text-xs text-slate-400">Tanggal {hover3D.day}</span>
               </div>
               <div className="mt-3 space-y-3">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="flex items-center gap-2 text-xs text-slate-300"><span className="h-2.5 w-2.5 rounded-sm bg-[#00bfff]" />Adm Qty</span>
+                  <span className="flex items-center gap-2 text-xs text-slate-300"><span className="h-2.5 w-2.5 rounded-sm bg-[#00bfff]" style={{background:presentation?.bars[0].color}} />{presentation?.bars[0].label ?? 'Adm Qty'}</span>
                   <span className={`text-sm font-bold ${hover3D.type === 'adm' ? 'text-cyan-200' : 'text-white'}`}>{Number(hover3D.adm).toLocaleString('id-ID')}</span>
                 </div>
                 <div className="flex items-center justify-between gap-3">
-                  <span className="flex items-center gap-2 text-xs text-slate-300"><span className="h-2.5 w-2.5 rounded-sm bg-[#00d084]" />Surgery Qty</span>
+                  <span className="flex items-center gap-2 text-xs text-slate-300"><span className="h-2.5 w-2.5 rounded-sm bg-[#00d084]" style={{background:presentation?.bars[1].color}} />{presentation?.bars[1].label ?? 'Surgery Qty'}</span>
                   <span className={`text-sm font-bold ${hover3D.type === 'sur' ? 'text-emerald-300' : 'text-white'}`}>{Number(hover3D.sur).toLocaleString('id-ID')}</span>
                 </div>
                 <div className="border-t border-cyan-400/20 pt-3">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="flex items-center gap-2 text-xs text-slate-300"><span className="h-0.5 w-3 bg-[#fb923c]" />Revenue</span>
-                    <span className={`text-sm font-bold ${hover3D.type === 'rev' ? 'text-amber-200' : 'text-orange-300'}`}>{Number(hover3D.rev).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Mio</span>
+                    <span className="flex items-center gap-2 text-xs text-slate-300"><span className="h-0.5 w-3 bg-[#fb923c]" style={{background:presentation?.line.color}} />{presentation?.line.label ?? 'Revenue'}</span>
+                    <span className={`text-sm font-bold ${hover3D.type === 'rev' ? 'text-amber-200' : 'text-orange-300'}`}>{Number(hover3D.rev).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} {presentation?.unit ?? 'Mio'}</span>
                   </div>
                 </div>
               </div>

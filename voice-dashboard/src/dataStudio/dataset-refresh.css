@@ -1,0 +1,38 @@
+.ca-scheduler fieldset.ds-schedule-time {margin:0;padding:0;border:0;min-width:0;}
+.ds-pull-summary,.ds-pull,.ds-pull-keys {
+  padding: 14px 16px;
+  border: 1px solid var(--ds-border,color-mix(in srgb,currentColor 20%,transparent));
+  border-radius: 12px;
+  background: color-mix(in srgb,currentColor 4%,transparent);
+  min-width: 0;
+}
+.ds-pull-summary,.ds-pull-tabs,.ds-pull-counts,.ds-pull-counts>div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ds-pull-summary {margin-bottom: 14px;}
+.ds-pull-summary>div,.ds-pull,.ds-pull-editor {display:grid;gap:6px;overflow-wrap:anywhere;}
+.ds-pull-summary>div {flex:1;min-width:min(200px,100%);}
+.ds-pull-summary small,.ds-pull small,.ds-pull-period small,.ds-pull-counts span {font-size:11px;opacity:.8;}
+.ds-pull-summary strong,.ds-pull strong,.ds-pull-summary svg,.ds-pull-counts svg {color:var(--ds-accent,currentColor);font-size:13px;}
+.ds-pull-tabs {margin:4px 0 16px;gap:5px;border-bottom:1px solid color-mix(in srgb,currentColor 20%,transparent);padding-bottom:10px;}
+.ca-scheduler .ds-pull-tabs button[aria-pressed=true] {
+  border-color:var(--ds-accent,currentColor);
+  background:color-mix(in srgb,var(--ds-accent,currentColor) 15%,transparent);
+}
+.ds-pull-editor .ds-pull-summary {margin:0;}
+.ds-pull-editor p,.ds-pull-error {font-size:12px;line-height:1.6;margin:6px 0;}
+.ds-pull-keys {margin:0;}
+.ds-pull-keys legend {font-size:12px;font-weight:650;}
+.ds-pull-keys>div {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));max-height:175px;overflow:auto;gap:4px;}
+.ds-pull-keys label {display:flex;align-items:center;gap:6px;font-size:12px;overflow-wrap:anywhere;min-width:0;padding:4px;cursor:pointer;}
+.ds-pull-keys input[type=checkbox] {width:16px;height:16px;min-height:0;flex:none;accent-color:var(--ds-accent,auto);}
+.ds-pull {margin:12px 0;font-size:12px;gap:10px;}
+.ds-pull-counts>div {flex:1;gap:5px;min-width:88px;}
+.ds-pull-counts b {flex-basis:100%;font-variant-numeric:tabular-nums;font-size:18px;}
+.ds-pull-period {display:grid;gap:3px;min-width:170px;font-size:12px;}
+.ds-pull-period small {white-space:nowrap;}
+.dataset-history .studio-dense-table-wrap {overflow:auto;}
+.ds-pull progress {display:block;width:100%;margin-bottom:5px;accent-color:var(--ds-accent,auto);}

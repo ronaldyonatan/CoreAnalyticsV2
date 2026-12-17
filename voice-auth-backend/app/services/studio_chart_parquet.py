@@ -67,6 +67,8 @@ def execute_parquet_chart(owner, record, spec, *, row_access=None, store=None, r
                     raise ChartQueryError('CHART_PARQUET_READER_UPGRADE_REQUIRED',501)
                 if response.status_code==409 and expected_output is not None:
                     raise ChartQueryError('CHART_PARQUET_VERSION_MISMATCH',409)
+                if response.status_code==400 and 'panel' in spec:
+                    raise ChartQueryError('CHART_PANEL_INVALID',400)
                 if response.status_code==400 and calculated:
                     raise ChartQueryError('CHART_CUSTOM_SQL_INVALID',400)
                 if response.status_code!=200:

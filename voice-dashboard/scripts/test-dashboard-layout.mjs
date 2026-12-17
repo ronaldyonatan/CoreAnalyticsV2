@@ -8,7 +8,8 @@ for (const preset of FRAME_PRESETS) {
   for (let i = 1; i < result.length; i++) assert.equal(result[i].x, result[i-1].x + result[i-1].w);
 }
 assert.throws(() => makeFrames([6, 5], [], 5, () => 'x'), /INVALID_LAYOUT_PRESET/);
-assert.throws(() => makeFrames([12], [], 2, () => 'x'), /INVALID_LAYOUT_PRESET/);
+assert.throws(() => makeFrames([12], [], 1, () => 'x'), /INVALID_LAYOUT_PRESET/);
+assert.equal(insertFrameRow([12], [], 2, 0, () => 'header').frames[0].h, 2);
 const occupied = [{id:'a',x:0,y:0,w:6,h:5}, {id:'b',x:6,y:0,w:6,h:7}, {id:'c',x:0,y:7,w:12,h:4}];
 const inserted = insertFrameRow([6,6], occupied, 3, 3, () => crypto.randomUUID());
 assert.equal(inserted.y, 7);

@@ -1,6 +1,8 @@
 import { useStudioRuns } from './StudioRunStatus';
 import { activeRun, currentRun } from './studioRunState';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import DatasetRefresh, {datasetRefreshEnabled} from './DatasetRefresh';
+import {isNativeStoredDataset} from './datasetCatalog';
 import type { CatalogDataset } from './datasetCatalog';
 import Scheduler, { schedulerApi } from './Scheduler';
 import type { Schedule } from './Scheduler';
@@ -20,7 +22,10 @@ function frequency(schedule: Schedule) {
   const weekly = days.filter((_, i) => ((schedule.week_days_mask ?? (1 << ((schedule.week_day || 1) - 1))) & (1 << i)) !== 0).join(', ');
   return `${schedule.frequency === 'DAILY' ? 'Harian' : schedule.frequency === 'WEEKLY' ? weekly : `Tanggal ${schedule.month_day}`} · ${schedule.time_of_day} WIB${schedule.repeat_minutes ? ` · ulang ${schedule.repeat_minutes} menit` : ''}`;
 }
-export default function DatasetHistory({ dataset }: { dataset: CatalogDataset }) {
+export default function DatasetHistory({ dataset, onNativeRefresh, refreshBusy }: { dataset: CatalogDataset; onNativeRefresh?:()=>Promise<void>; refreshBusy?:boolean }) {
+  const native=datasetRefreshEnabled && isNativeStoredDataset(dataset);
+  const [refreshTab,setRefreshTab]=useState(false);
+  const [configRevision,setConfigRevision]=useState(0);
   const target = useMemo(() => datasetRunTarget(dataset), [dataset]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [events, setEvents] = useState<SchedulerDispatchEvent[]>([]);
@@ -54,6 +59,12 @@ export default function DatasetHistory({ dataset }: { dataset: CatalogDataset })
     submitting.current = true; setBusy(true); setError(''); setNotice('');
     const controller = new AbortController(); mutation.current = controller;
     try {
+      if(native){
+        if(!onNativeRefresh || refreshBusy)return;
+        await onNativeRefresh();
+        if(!controller.signal.aborted){setNotice('Penarikan masuk antrean.');setRevision(value=>value+1);}
+        return;
+      }
       const result = await enqueueDatasetRun(target, controller.signal);
       if (!controller.signal.aborted) { setNotice(`Job masuk antrean ${target.type === 'STORED' ? 'worker STORED' : 'dispatcher ETL'}.${result.run_id ? ` Run ID: ${result.run_id}` : ''}`); setRevision(value => value + 1); }
     } catch (failure) { if (!controller.signal.aborted) setError(failure instanceof Error && failure.message === 'INGEST_ALREADY_PENDING' ? 'Dataset ini sudah memiliki job dalam antrean atau sedang berjalan.' : `Run belum berhasil: ${failure instanceof Error ? failure.message : 'DATASET_RUN_UNAVAILABLE'}`); }
@@ -64,7 +75,7 @@ export default function DatasetHistory({ dataset }: { dataset: CatalogDataset })
     submitting.current = true; setBusy(true); setError(''); setNotice('');
     const controller = new AbortController(); mutation.current = controller;
     try {
-      await schedulerApi(`/${encodeURIComponent(schedule.schedule_id)}/toggle`, { enabled: !schedule.enabled }, controller.signal);
+      await schedulerApi(`/${encodeURIComponent(schedule.schedule_id)}/toggle`, { enabled: !schedule.enabled }, controller.signal,schedule.provider==='native');
       if (!controller.signal.aborted) { setNotice(schedule.enabled ? 'Jadwal dijeda.' : 'Jadwal diaktifkan.'); setRevision(value => value + 1); }
     } catch (failure) { if (!controller.signal.aborted) setError(`Jadwal belum dapat diperbarui: ${failure instanceof Error ? failure.message : 'SCHEDULER_UPDATE_FAILED'}`); }
     finally { submitting.current = false; if (!controller.signal.aborted) setBusy(false); }
@@ -73,11 +84,17 @@ export default function DatasetHistory({ dataset }: { dataset: CatalogDataset })
   return <section className="dataset-history dataset-history-compact" aria-label="Riwayat dataset">
     {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {scheduleError&&<p role="status">{scheduleError}</p>}{eventError&&<p role="status">{eventError}</p>}
+    {native&&<DatasetRefresh key={dataset.dataset_id+configRevision} id={dataset.dataset_id} name={dataset.dataset_name}
+      onEdit={()=>{setRefreshTab(true);setEditing(true);}}/>}
+    {native&&schedules[0]&&<p className="dataset-history-note">
+      <strong>{schedules[0].enabled?'Jadwal aktif':'Jadwal dijeda'}</strong> · {frequency(schedules[0])}
+      {schedules[0].enabled&&schedules[0].next_run_at&&<> · Berikutnya {date(schedules[0].next_run_at)} WIB</>}
+    </p>}
     <SchedulerJobMonitor schedules={schedules} events={events} selected={target} targetOnly refreshKey={revision} actions={<>
-      <button type="button" disabled={busy||running} onClick={()=>void run()}>{running?'◷ Job aktif':busy?'Mengirim…':'▶ Run now'}</button>
-      <button type="button" disabled={loading||busy||!!scheduleError} title={schedules[0]?`${frequency(schedules[0])} · Berikutnya ${date(schedules[0].next_run_at)}`:'Belum ada jadwal'} onClick={()=>setEditing(true)}>{schedules.length?'Edit jadwal':'+ Jadwal'}</button>
+      <button type="button" disabled={busy||running||(native&&(!onNativeRefresh||refreshBusy))} onClick={()=>void run()}>{running?'◷ Job aktif':busy?'Mengirim…':'▶ Run now'}</button>
+      <button type="button" disabled={loading||busy||!!scheduleError} title={schedules[0]?`${frequency(schedules[0])} · Berikutnya ${date(schedules[0].next_run_at)}`:'Belum ada jadwal'} onClick={()=>{setRefreshTab(false);setEditing(true);}}>{schedules.length?'Edit jadwal':'+ Jadwal'}</button>
       {schedules[0]&&<button type="button" disabled={busy} onClick={()=>void toggle(schedules[0])}>{schedules[0].enabled?'Jeda jadwal':'Aktifkan jadwal'}</button>}
     </>}/>
-    {editing&&<div className="datasets-schedule-overlay" onClick={event=>{if(event.target===event.currentTarget)setEditing(false);}}><div className="datasets-schedule-dialog" role="dialog" aria-modal="true" aria-label="Pengaturan jadwal dataset"><Scheduler target={target} onClose={()=>setEditing(false)} onSaved={()=>{setRevision(value=>value+1);setNotice('Jadwal tersimpan.');}}/></div></div>}
+    {editing&&<div className="datasets-schedule-overlay" onClick={event=>{if(event.target===event.currentTarget)setEditing(false);}}><div className="datasets-schedule-dialog" role="dialog" aria-modal="true" aria-label="Pengaturan jadwal dataset"><Scheduler target={target} initialRefresh={refreshTab} onRefreshSaved={()=>setConfigRevision(n=>n+1)} onClose={()=>setEditing(false)} onSaved={()=>{setRevision(value=>value+1);setNotice('Jadwal tersimpan.');}}/></div></div>}
   </section>;
 }

@@ -13,7 +13,7 @@ from uuid import UUID
 
 
 def _connect(*, write: bool = False):
-    import psycopg
+    from app.services.core_pg_pool import connect as pg_connect
     from psycopg.rows import dict_row
 
     host = os.getenv("CORE_IDENTITY_PG_HOST", "127.0.0.1")
@@ -27,7 +27,7 @@ def _connect(*, write: bool = False):
     password = os.getenv('CORE_IDENTITY_PG_PASSWORD')
     if not password:
         raise RuntimeError('CORE_IDENTITY_PG_PASSWORD is required')
-    return psycopg.connect(
+    return pg_connect(
         host=host,
         **transport,
         port=int(os.getenv('CORE_IDENTITY_PG_PORT', '5433')),

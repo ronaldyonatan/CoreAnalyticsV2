@@ -484,10 +484,7 @@
 }
 
 
-/* Data Universe / orbital stagger: intentionally asymmetric card positions inspired
-   by the original 4-left / 3-right command center. Six distinct modules remain;
-   Data Explorer and Job History are already accessible inside their respective modules.
-   Static geometry only (no floating/jumping animation). Does not touch dataset dialogs. */
+/* Shared positioning for Lobby and Data Studio. */
 .studio-command-stage.studio-command-stage--left3-right3 {
   position: relative;
   min-height: 560px;
@@ -586,11 +583,54 @@
   }
 }
 
+/* Data Studio has a centered Connections card, including when Forensics is disabled. */
 @media (min-width: 1081px) {
-  .studio-command-stage--left3-right3.has-forensics .studio-command-card--connections { top: 12% !important; }
-  .studio-command-stage--left3-right3.has-forensics .studio-command-card--datasets { top: 36% !important; }
-  .studio-command-stage--left3-right3.has-forensics .studio-command-card--pipelines { top: 62% !important; }
-  .studio-command-stage--left3-right3.has-forensics .studio-command-card--forensics {
-    left: 3% !important; top: 88% !important; width: 26% !important;
+  .studio-module-stage.studio-command-stage--left3-right3 { min-height: 490px; }
+  .studio-module-stage .studio-command-card { max-width: none; }
+  .studio-module-stage.studio-command-stage--left3-right3 .studio-orb-area {
+    top: 58% !important;
+    width: min(32%, 350px, 46cqh);
   }
+  .studio-module-stage.studio-command-stage--left3-right3 .studio-command-card--connections {
+    left: 50% !important; top: 2% !important; width: min(36%, 360px) !important;
+    transform: translateX(-50%) !important;
+    background: radial-gradient(ellipse at center, color-mix(in srgb, var(--core-panel) 72%, transparent), transparent 90%);
+  }
+  .studio-module-stage .studio-command-card--connections::before {
+    top: auto; bottom: 0; left: 15%; right: 15%; width: auto; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--core-primary-strong), transparent);
+  }
+  .studio-module-stage.studio-command-stage--left3-right3 .studio-command-card--datasets {
+    left: 4% !important; top: 18% !important; width: 24% !important;
+  }
+  .studio-module-stage.studio-command-stage--left3-right3 .studio-command-card--pipelines {
+    left: 5% !important; top: 50% !important; width: 25% !important;
+  }
+  .studio-module-stage .studio-command-card--forensics {
+    left: 2% !important; top: 82% !important; width: 26% !important;
+  }
+  .studio-module-stage.studio-command-stage--left3-right3 .studio-command-card--charts { top: 18% !important; }
+  .studio-module-stage.studio-command-stage--left3-right3 .studio-command-card--designer { top: 50% !important; }
+  .studio-module-stage.studio-command-stage--left3-right3 .studio-command-card--scheduler { top: 82% !important; }
+  .studio-module-stage:not(.has-forensics) .studio-command-card--datasets { top: 30% !important; }
+  .studio-module-stage:not(.has-forensics) .studio-command-card--pipelines { top: 70% !important; }
+}
+@media (max-width: 1080px) {
+  .studio-module-stage.studio-command-stage--left3-right3 { flex: none; grid-template-rows: auto; }
+  .studio-module-stage .studio-command-card { grid-column: auto; grid-row: auto; align-self: stretch; }
+  .studio-module-stage .studio-command-card--connections { grid-column: 1/-1; max-width: 420px; justify-self: center; }
+  .studio-module-stage.studio-command-stage--left3-right3 .studio-orb-area { width: min(70%, 260px); margin-bottom: 12px; }
+}
+@media (max-width: 900px) {
+  .studio-universe-workspace > .studio-workspace-header {
+    position: relative;
+    inset: auto;
+    flex: none;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 4px;
+    padding: 6px;
+  }
+  .studio-universe-workspace .studio-header-button { white-space: nowrap; padding-inline: 8px; }
+  .studio-universe-workspace .studio-command-heading { padding: 0; }
 }

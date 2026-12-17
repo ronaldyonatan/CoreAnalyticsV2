@@ -46,7 +46,7 @@ export default function DashboardPublication({ id, version, dirty, disabled }: {
   return <section className="u-dataset-inspector dashboard-publication" aria-label="Publikasi dashboard">
     <h3>Publikasi</h3>
     <p role="status">{published === undefined ? 'Memuat status publikasi…'
-      : published === null ? 'Belum diterbitkan' : `Versi ${published} terbit di folder Dashboards`}</p>
+      : published === null ? 'Belum diterbitkan' : published !== version ? `Versi ${published} tampil di menu Dashboard. Versi ${version} sudah tersimpan; terbitkan versi terbaru agar perubahan muncul di menu Dashboard.` : `Versi ${published} terbit di folder Dashboards`}</p>
     {error && <p role="alert">{error}</p>}
     <div className="u-dataset-inspector-actions dashboard-publication-actions">
     <button type="button" className="u-dataset-action is-primary" disabled={disabled || busy || dirty || published === undefined || published === version} onClick={() => void change(true)}>

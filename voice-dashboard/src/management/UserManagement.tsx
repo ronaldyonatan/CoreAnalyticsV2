@@ -1,3 +1,5 @@
+import {createPortal} from 'react-dom';
+import UserAvatarEditor from './UserAvatarEditor';
 import { managementCsrfHeaders } from './managementCsrf';
 import React, {
   useCallback,
@@ -515,6 +517,7 @@ export default function UserManagement(
       null
     );
 
+  const [actionMenuPosition,setActionMenuPosition] = useState({left:0,top:0});
   const [userDetailTab, setUserDetailTab] = useState<UserDetailTab>('profile');
   const userDetailId = useId();
 
@@ -771,6 +774,8 @@ export default function UserManagement(
         'click',
         close
       );
+      window.addEventListener('scroll', close, true);
+      window.addEventListener('resize', close);
     }
 
     return () => {
@@ -778,6 +783,8 @@ export default function UserManagement(
         'click',
         close
       );
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
     };
   }, [actionMenuId]);
 
@@ -1670,6 +1677,8 @@ export default function UserManagement(
                                 event
                               ) => {
                                 event.stopPropagation();
+                                const rect=event.currentTarget.getBoundingClientRect();
+                                setActionMenuPosition({left:Math.max(8,Math.min(rect.right-176,window.innerWidth-184)),top:Math.max(8,Math.min(rect.bottom+4,window.innerHeight-150))});
                                 setActionMenuId(
                                   (prev) =>
                                     prev ===
@@ -1686,14 +1695,16 @@ export default function UserManagement(
                             </button>
 
                             {actionMenuId ===
-                              user.user_id && (
+                              user.user_id && createPortal(
                               <div
                                 onClick={(
                                   event
                                 ) =>
                                   event.stopPropagation()
                                 }
-                                className="management-floating-surface absolute right-8 top-9 z-30 w-44 overflow-hidden rounded-xl border border-cyan-400/20 bg-[#020b17]/98 p-1.5 text-left shadow-[0_16px_45px_rgba(0,0,0,.62)] backdrop-blur-xl"
+                                style={{left:actionMenuPosition.left,top:actionMenuPosition.top,zIndex:2147483001}}
+                                role="menu"
+                                className="management-themed-root user-management-root management-floating-surface fixed w-44 overflow-hidden rounded-xl border border-cyan-400/20 bg-[#020b17]/98 p-1.5 text-left shadow-[0_16px_45px_rgba(0,0,0,.62)] backdrop-blur-xl"
                               >
                                 <button
                                   type="button"
@@ -1754,7 +1765,7 @@ export default function UserManagement(
                                     Unlock Account
                                   </button>
                                 )}
-                              </div>
+                              </div>, document.fullscreenElement ?? document.body
                             )}
                           </td>
                         </tr>
@@ -2114,6 +2125,7 @@ export default function UserManagement(
               >
                 {userDetailTab === 'profile' && (
                   <>
+                    <UserAvatarEditor key={selectedUser.user_id} userId={selectedUser.user_id}/>
                     <div className="rounded-xl border border-sky-500/15 bg-[#061322]/45 p-3">
                       <div className="flex items-center justify-between gap-3">
                         <div>

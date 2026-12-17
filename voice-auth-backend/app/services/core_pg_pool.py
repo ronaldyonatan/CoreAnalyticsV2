@@ -1,0 +1,130 @@
+"""One bounded, lazy pool per local CoreAnalytics process, never for source databases."""
+import atexit
+from contextlib import contextmanager
+import logging
+import os
+import threading
+
+# A single instance of each service uses at most 22 connections (12 worker).
+# Keep pools disabled outside the explicit local Compose overlay.
+LIMITS = {
+    "voice-auth": 8,
+    "studio-worker": 6,
+    "studio-scheduler": 2,
+    "historical-validation-worker": 4,
+    "ea-invitation-worker": 2,
+}
+_WORKER_SERVICES = {"studio-worker", "studio-scheduler", "historical-validation-worker"}
+_lock = threading.Lock()
+_pool = None
+_pid = None
+_log = logging.getLogger(__name__)
+
+
+def close_pool():
+    global _pool
+    with _lock:
+        pool, _pool = _pool, None
+    if pool is not None and _pid == os.getpid():
+        pool.close(timeout=3)
+
+
+atexit.register(close_pool)
+
+
+def _reset(conn):
+    # psycopg_pool rolls back unfinished transactions before this callback.
+    # Discard temporary tables, advisory locks, role and all session settings.
+    from psycopg.rows import tuple_row
+
+    conn.row_factory = tuple_row
+    conn.autocommit = True
+    conn.execute("DISCARD ALL")
+    conn.autocommit = False
+
+
+def _get_pool(service, params):
+    global _pool, _pid
+    from psycopg_pool import ConnectionPool
+
+    if service not in LIMITS:
+        raise ValueError("PG_POOL_SERVICE_INVALID")
+    role = "coreanalytics_pipeline_worker" if service in _WORKER_SERVICES else "coreanalytics_app"
+    if (params.get("host") != "postgres-db" or params.get("port") != 5432
+            or params.get("dbname") != "coreanalytics" or params.get("user") != role
+            or params.get("hostaddr") or not params.get("password")):
+        raise ValueError("PG_POOL_LOCAL_PROFILE_REQUIRED")
+
+    params = dict(params, application_name="ca_pool:" + service, prepare_threshold=None)
+    with _lock:
+        if _pool is not None:
+            if _pid != os.getpid() or _pool.kwargs != params:
+                raise RuntimeError("PG_POOL_PROFILE_CHANGED")
+            return _pool
+
+        limit = LIMITS[service]
+        pool = ConnectionPool(
+            name=service, kwargs=params, min_size=0, max_size=limit,
+            timeout=10, max_waiting=20, max_lifetime=1800,
+            # The library shrinks by one connection per idle interval.
+            # Even a completely full, unused pool should drain in ~5 min.
+            max_idle=300 / (limit + 1), reconnect_timeout=30,
+            check=ConnectionPool.check_connection, reset=_reset, open=False,
+        )
+        pool.open()
+        _pid, _pool = os.getpid(), pool
+        _log.info("PostgreSQL pool started service=%s max=%d", service, limit)
+        return pool
+
+
+def _settings(options):
+    # Only the existing, server-side application profiles are accepted. Do not
+    # create a pool for every route, or interpolate GUCs supplied by a request.
+    fields = (options or "").split()
+    settings = {}
+    for i in range(0, len(fields), 2):
+        if fields[i] != "-c" or i + 1 == len(fields):
+            raise ValueError("PG_POOL_OPTIONS_INVALID")
+        key, _, value = fields[i + 1].partition("=")
+        if key not in ("default_transaction_read_only", "TimeZone", "statement_timeout") or not value:
+            raise ValueError("PG_POOL_OPTIONS_INVALID")
+        settings[key] = value
+    return settings
+
+
+@contextmanager
+def _checkout(service, params):
+    from psycopg.rows import tuple_row
+    from psycopg_pool import PoolTimeout, TooManyRequests
+
+    row_factory = params.pop("row_factory", tuple_row)
+    label = params.pop("application_name", None)
+    settings = _settings(params.pop("options", ""))
+    pool = _get_pool(service, params)
+    if label:
+        settings["application_name"] = label
+    try:
+        with pool.connection() as conn:
+            # Apply each caller's profile outside the business transaction.
+            # Many gateways must issue SET TRANSACTION READ WRITE first.
+            if settings:
+                conn.autocommit = True
+                sql = "SELECT " + ", ".join(["set_config(%s,%s,false)"] * len(settings))
+                conn.execute(sql, tuple(v for item in settings.items() for v in item))
+                conn.autocommit = False
+            conn.row_factory = row_factory
+            yield conn
+            # pool.connection commits on success and rolls back on exceptions.
+            # Never retry a business statement after a lost or ambiguous commit.
+    except (PoolTimeout, TooManyRequests):
+        _log.warning("PostgreSQL checkout unavailable service=%s stats=%s", service, pool.get_stats())
+        raise
+
+
+def connect(**params):
+    """Existing callers always use 'with connect(...) as conn'."""
+    service = os.getenv("CORE_PG_POOL_SERVICE")
+    if service:
+        return _checkout(service, params)
+    import psycopg
+    return psycopg.connect(**params)

@@ -15,6 +15,9 @@ from app.services.studio_batch_bindings import bind_run
 
 # Only fixed public codes are retained. Never log raw exceptions, JDBC traces, or source bindings.
 PUBLIC_FAILURE_CODES=frozenset((
+    'WINDOW_EMPTY_REQUIRES_REVIEW','WINDOW_DUPLICATE_KEY','WINDOW_REMOVALS_REQUIRE_REVIEW',
+    'WINDOW_SCHEMA_MISMATCH','WINDOW_KEY_MOVED_ACROSS_BOUNDARY','WINDOW_READ_FAILED',
+    'WINDOW_BASELINE_CHANGED','WINDOW_UNSUPPORTED','WINDOW_ROW_COUNT_MISMATCH','WINDOW_NULL_KEY_OR_DATE','WINDOW_OUT_OF_RANGE',
     'BATCH_DESTINATION_DRIVER_MISSING','BATCH_DESTINATION_IDENTIFIER_INVALID','BATCH_DESTINATION_TLS_REQUIRED','BATCH_DESTINATION_TABLE_NOT_FOUND',
     'BATCH_DESTINATION_TABLE_INVALID','BATCH_DESTINATION_TRANSACTIONAL_TABLE_REQUIRED','BATCH_DESTINATION_MAPPING_INVALID',
     'BATCH_DESTINATION_PRIMARY_KEY_REQUIRED','BATCH_DESTINATION_KEY_INVALID','BATCH_DESTINATION_DUPLICATE_KEY',
@@ -164,8 +167,11 @@ class Dispatcher:
         self.authorize=authorize_owner;self.authorize_pipeline=authorize_pipeline;self.worker_id=str(uuid.uuid4());self.stopping=False
         self.bind=binder or (lambda owner,run_id,graph:bind(owner,run_id,graph,lambda:self.store.heartbeat(self.worker_id,run_id)))
         self.timeout=max(1,min(int(timeout),86400));self.heartbeat_seconds=heartbeat_seconds
+        self.window_ingest = None
 
     def once(self):
+        if self.window_ingest is not None:
+            self.window_ingest.tick()
         job=self.store.claim(self.worker_id)
         if not job.get('has_job'):return False
         run_id=str(uuid.UUID(job['run_id']));process=None;lease=True;phase='VALIDATE'
@@ -196,6 +202,8 @@ class Dispatcher:
             if job.get('is_recovery'):raise ValueError('BATCH_RECOVERY_REQUIRED')
             phase='BIND_SOURCE'
             request=self.bind(job['requested_by'],run_id,graph)
+            if self.window_ingest is not None and self.window_ingest.process(request, graph, job):
+                return True
             payload=(json.dumps(request,ensure_ascii=False,allow_nan=False)+'\n').encode()
             # Up to four native inputs can carry private, validated PDP values.
             request_limit=8*1024*1024 if any('row_access' in source for source in request.get('sources',[])) else 1024*1024

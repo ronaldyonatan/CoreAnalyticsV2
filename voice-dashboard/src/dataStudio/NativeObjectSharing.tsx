@@ -9,7 +9,7 @@ import './dataset-overview.css';
 type Kind = 'USER' | 'GROUP';
 type Recipient = { id: string; kind: Kind; name: string };
 type Share = Recipient & { access_role: 'VIEWER' | 'EDITOR' };
-type Sharing = { owner_name: string; effective_role: string; can_manage: boolean; shares: Share[] };
+type Sharing = { owner_user_id?: string; owner_name: string; effective_role: string; can_manage: boolean; shares: Share[] };
 
 async function readSharing<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, { credentials: 'include', cache: 'no-store', signal });
@@ -116,7 +116,7 @@ export default function NativeObjectSharing({ kind, id, compact = false, fallbac
   const content = <div className="native-ownership-content">
     {error && <p className="ownership-error" role="alert">{error} <button type="button" disabled={busy} onClick={() => {setError(''); setRevision(value => value + 1);}}>Muat ulang</button></p>}
     {sharing ? <>
-      <div className="ownership-entry"><Avatar id={sharing.owner_name || 'owner'} name={sharing.owner_name || 'Owner'}/><span className="ownership-person"><strong>{sharing.owner_name || '—'}</strong><small>Primary owner</small></span><span className="ownership-role">OWNER</span></div>
+      <div className="ownership-entry"><Avatar id={sharing.owner_user_id || sharing.owner_name || 'owner'} name={sharing.owner_name || 'Owner'}/><span className="ownership-person"><strong>{sharing.owner_name || '—'}</strong><small>Primary owner</small></span><span className="ownership-role">OWNER</span></div>
       <div className="ownership-label">YOUR ACCESS · {sharing.effective_role}</div>
       {kind === 'DASHBOARD' && <p className="ownership-note">Editor dapat mengubah draft jika memiliki akses ke chart dan dataset terkait. Viewer dapat melihat dashboard setelah diterbitkan.</p>}
       {metadataOnly && <p className="ownership-note">Stored sharing records only. Recipient snapshot access still requires the existing backend policy; sharing alone does not unlock data.</p>}
@@ -124,7 +124,7 @@ export default function NativeObjectSharing({ kind, id, compact = false, fallbac
         <div className="ownership-label">SHARED ACCESS · {sharing.shares.length}</div>
         {!sharing.shares.length && <p className="ownership-note">No direct shares</p>}
         {sharing.shares.map(share => <div className="ownership-entry" key={`${share.kind}:${share.id}`}>
-          <Avatar id={share.id} name={share.name}/><span className="ownership-person" title={share.name}><strong>{share.name}</strong><small>{share.kind === 'GROUP' ? 'Group' : 'User'}</small></span>
+          <Avatar id={share.id} name={share.name} kind={share.kind}/><span className="ownership-person" title={share.name}><strong>{share.name}</strong><small>{share.kind === 'GROUP' ? 'Group' : 'User'}</small></span>
           <select aria-label={`Access role for ${share.name}`} value={share.access_role} disabled={busy} onChange={e=>void change(share,'SHARE',e.target.value as 'VIEWER'|'EDITOR')}><option value="VIEWER">Viewer</option><option value="EDITOR">Editor</option></select>
           <button type="button" className="ownership-remove" title={`Revoke access: ${share.name}`} aria-label={`Revoke access: ${share.name}`} disabled={busy} onClick={()=>void change(share,'REVOKE')}>×</button>
         </div>)}
@@ -137,7 +137,7 @@ export default function NativeObjectSharing({ kind, id, compact = false, fallbac
         {searchError && <p className="ownership-error" role="alert">{searchError}</p>}
         <div className="ownership-people">{recipients.map(recipient=>{
           const existing=sharing.shares.find(share=>share.kind===recipient.kind && share.id===recipient.id);
-          return <div className="ownership-entry" key={`${recipient.kind}:${recipient.id}`}><Avatar id={recipient.id} name={recipient.name}/><span className="ownership-person" title={recipient.name}><strong>{recipient.name}</strong></span>{existing?<span className="ownership-role">Shared</span>:<button type="button" className="ownership-share-icon-button" aria-label={`Share with ${recipient.name}`} title={`Share with ${recipient.name}`} disabled={busy} onClick={()=>void change(recipient,'SHARE')}><ShareIcon/></button>}</div>;
+          return <div className="ownership-entry" key={`${recipient.kind}:${recipient.id}`}><Avatar id={recipient.id} name={recipient.name} kind={recipient.kind}/><span className="ownership-person" title={recipient.name}><strong>{recipient.name}</strong></span>{existing?<span className="ownership-role">Shared</span>:<button type="button" className="ownership-share-icon-button" aria-label={`Share with ${recipient.name}`} title={`Share with ${recipient.name}`} disabled={busy} onClick={()=>void change(recipient,'SHARE')}><ShareIcon/></button>}</div>;
         })}</div>
         <p className="ownership-note">Access is verified by the native backend. Ownership transfer is not available in this panel yet.</p>
       </> : <p className="ownership-note">Share list is restricted to Owner / Administrator.</p>}
@@ -149,7 +149,7 @@ export default function NativeObjectSharing({ kind, id, compact = false, fallbac
   const summary=error ? 'Access unavailable — click to retry' : !sharing ? 'Loading access' : sharing.can_manage ? `${owner} · Owner; ${shares.map(v=>`${v.name} (${v.access_role})`).join('; ') || 'No direct shares'}` : `${owner} · Owner; Your access: ${sharing.effective_role}; Share list restricted`;
   return <span className="ownership-control native-access-grid">
     <button ref={trigger} type="button" className="ownership-trigger" aria-expanded={open} aria-label={summary} title={summary} onClick={()=>{if(!open) window.dispatchEvent(new CustomEvent('coreanalytics:ownership-picker-open',{detail:instance.current}));setOpen(v=>!v);}}>
-      <span className="ownership-stack"><Avatar id={owner} name={owner}/>{shares.slice(0,2).map(v=><Avatar key={`${v.kind}:${v.id}`} id={v.id} name={v.name}/>)}</span>{shares.length>2 && <span className="ownership-count">+{shares.length-2}</span>}{error && <span aria-label="Unavailable">!</span>}
+      <span className="ownership-stack"><Avatar id={sharing?.owner_user_id || owner} name={owner}/>{shares.slice(0,2).map(v=><Avatar key={`${v.kind}:${v.id}`} id={v.id} name={v.name} kind={v.kind}/>)}</span>{shares.length>2 && <span className="ownership-count">+{shares.length-2}</span>}{error && <span aria-label="Unavailable">!</span>}
     </button>
     {open && createPortal(<div ref={dialog} className="ownership-popover ownership-popover-portal native-access-popup" style={position} role="dialog" aria-label="Ownership and sharing"><div className="ownership-popover-header"><strong>Ownership &amp; Sharing</strong><button type="button" aria-label="Close" onClick={()=>{setOpen(false);trigger.current?.focus();}}>×</button></div>{content}</div>,document.body)}
   </span>;

@@ -28,3 +28,7 @@
 .forensics-metrics button:nth-child(3) { color:#83e1be; border-color:color-mix(in srgb,#63d9aa 48%,transparent); }
 .forensics-metrics button[data-tone=failed] { background:color-mix(in srgb,#d63459 15%,transparent); border-color:#e87d96; }
 .forensics-metrics button[data-tone=review] { background:color-mix(in srgb,#dc9d29 15%,transparent); border-color:#edbb65; }
+.forensics-status:is([data-state=setup_queued],[data-state=setup_checking],[data-state=checking]) { display:inline-flex; align-items:center; gap:.4rem; }
+.forensics-status:is([data-state=setup_queued],[data-state=setup_checking],[data-state=checking])::before { content:''; width:.72rem; height:.72rem; border:2px solid color-mix(in srgb,currentColor 24%,transparent); border-top-color:currentColor; border-radius:50%; animation:forensics-status-spin .85s linear infinite; }
+@keyframes forensics-status-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .forensics-status::before { animation:none!important; } }

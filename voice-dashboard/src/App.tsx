@@ -1,3 +1,5 @@
+import { CompanySourceContext } from './dataStudio/companySource';
+import type { CompanyMode } from './dataStudio/companyPanels';
 import { getCoraLanguage, rememberCoraLanguage, resetCoraLanguage } from './voiceCommand/coraLanguage';
 import type { CoraLanguage } from './voiceCommand/coraLanguage';
 import { coraGreeting, speakLocalCoraGreeting } from './voiceCommand/coraGateway';
@@ -21,6 +23,7 @@ import { ComponentStyles } from './design-system/ComponentStyles';
 import { DashboardEnvironment } from './design-system/DashboardEnvironment';
 import { getShellComposition, getSurfaceFamily } from './theme/themes';
 import MyAccount from './components/MyAccount';
+import AppReleaseNotes from './components/AppReleaseNotes';
 import VoiceCommandGuide from './components/VoiceCommandGuide';
 import VoiceCommandToggle, { VoiceControlContext } from './components/VoiceCommandToggle';
 import { isCoraWakePhrase, isCoraWakeOnly, isArchive101Command, isIncompleteArchiveCommand } from './voiceCommand/specialArchive';
@@ -460,6 +463,20 @@ function readStoredAuthenticatedUser(): AuthenticatedUser | null {
   }
 }
 
+function readCompanyReport(mode:CompanyMode,site = '',signal?:AbortSignal) {
+  return fetch('https://beam.jec.co.id/v1/alb/Dashboard', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-connection': 'domo',
+          'x-token': 'e2e6457d15727d578130f0fc7db54708',
+          'Cache-Control': 'no-cache',
+        },
+        body: JSON.stringify({ Mode: mode, ...(site ? {HealthcareID:site} : {}) }),
+        signal,
+      });
+}
+
 // Session API uses the same-origin nginx /voice-api/ proxy.
 const SESSION_API_BASE = '/voice-api/api/auth';
 
@@ -493,11 +510,13 @@ function orbTravelGeometry(source: HTMLElement, target: HTMLElement, themeId: st
   const to = visibleSphere ? target.querySelector<HTMLElement>(visibleSphere)?.getBoundingClientRect() || target.getBoundingClientRect() : target.getBoundingClientRect();
   if (!wrapper.width || !from.width || !from.height || !to.width || !to.height) return null;
   const scale = to.width / from.width;
+  // Viewport rectangles include the presentation zoom. Keyframe offsets use local CSS pixels.
+  const zoom = source.currentCSSZoom || Number(getComputedStyle(source.closest('.studio-content, .ea-main') ?? source).zoom) || 1;
   const wrapperX = wrapper.left + wrapper.width / 2, wrapperY = wrapper.top + wrapper.height / 2;
   return {
     scale,
-    dx: to.left + to.width / 2 - (wrapperX + (from.left + from.width / 2 - wrapperX) * scale),
-    dy: to.top + to.height / 2 - (wrapperY + (from.top + from.height / 2 - wrapperY) * scale),
+    dx: (to.left + to.width / 2 - (wrapperX + (from.left + from.width / 2 - wrapperX) * scale)) / zoom,
+    dy: (to.top + to.height / 2 - (wrapperY + (from.top + from.height / 2 - wrapperY) * scale)) / zoom,
   };
 }
 
@@ -560,6 +579,10 @@ function AppContent() {
   const authorizedMenus = HARDCODED_MENU
     .map(category => ({ ...category, children: category.children?.filter(menu => canAccess(menu.id)) }))
     .filter(category => category.children ? category.children.length > 0 : canAccess(category.id));
+  const lobbyDashboards = authorizedMenus.flatMap(group => group.children || []).map(item => ({id:item.id,label:item.label}));
+  if (canAccess('executive_briefing') && !lobbyDashboards.some(item => item.id === 'executive_briefing')) {
+    lobbyDashboards.unshift({id:'executive_briefing',label:'Executive Briefing'});
+  }
   const firstAuthorizedRoute = SCREEN_ORDER.find(canAccess) ?? '';
   const [expandedGroups, setExpandedGroups] = useState<
     Record<string, boolean>
@@ -1376,16 +1399,7 @@ function AppContent() {
     setHealthcareError(null);
 
     try {
-      const res = await fetch('https://beam.jec.co.id/v1/alb/Dashboard', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-connection': 'domo',
-          'x-token': 'e2e6457d15727d578130f0fc7db54708',
-          'Cache-Control': 'no-cache',
-        },
-        body: JSON.stringify({ Mode: 'healthcare' }),
-      });
+      const res = await readCompanyReport('healthcare');
 
       if (!res.ok) {
         throw new Error(`BEAM healthcare request failed (${res.status})`);
@@ -1586,6 +1600,9 @@ function AppContent() {
   // =======================================================
 
   return (
+    <CompanySourceContext.Provider value={canAccess('company_performance') ? {
+      sites:healthcareList,loading:healthcareLoading,error:healthcareError,refresh:fetchHealthcareMaster,read:readCompanyReport
+    } : null}>
     <VoiceControlContext.Provider value={{ isListening, isEnabled, toggleListening: toggleVoice, status: voiceStatus, coraWake }}>
       {archiveVoiceFeedback}
       {showWorkspace && createPortal(
@@ -1623,6 +1640,7 @@ function AppContent() {
             transition={studioReturning || studioEntering}
             onExit={returnFromStudio}
           />}
+          <AppReleaseNotes workspace />
         </div>, document.body
       )}
       {universeWarp && createPortal(<div className="universe-warp" style={lobbyPage === 'architecture' ? { zIndex: 12001 } : undefined} aria-hidden="true"><div className="universe-warp-rays"/><div className="universe-warp-core"/></div>, document.body)}
@@ -2150,7 +2168,7 @@ function AppContent() {
               className={`core-dashboard-route relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden transition-all duration-300${legacyDashboardView ? ' lobby-legacy-view' : ''}`}
             >
               {legacyDashboardView && effectiveRoute !== 'executive_briefing' && <div className="lobby-legacy-toolbar"><button type="button" className="lobby-home-button" onClick={() => {setDashboardFolderOrigin(null); setLobbyPage('dashboards'); setIsSidebarExpanded(false);}}>← Daftar dashboard</button><VoiceCommandToggle /></div>}
-              {!isWidgetMode && lobbyPage === 'dashboards' ? <DashboardFolder userId={authenticatedUser?.user_id} origin={dashboardFolderOrigin} onClose={() => {setLobbyPage('home');}} legacy={authorizedMenus.flatMap(group => group.children || []).map(item => ({id:item.id,label:item.label}))} onOpenLegacy={navigateTo} canStudio={canAccess('data_studio')} onEdit={(id, native) => {setDesignerTarget(id); setDesignerTargetNative(native === true); transitionUniverse(() => navigateTo('data_studio'));}}/> : effectiveRoute === 'executive_briefing' && !isWidgetMode && canAccess('executive_briefing') ? createPortal(<div className="ebi5-cinematic-shell" data-active-theme={themeId} data-surface-family={getSurfaceFamily(theme)} data-performance={theme.performance} data-theme-appearance={isLight ? 'light' : 'dark'}><ExecutiveBriefing onExit={() => {setDashboardFolderOrigin(null); setLobbyPage('dashboards'); resumeListening();}} /></div>, document.body) : ActiveDashboardComponent ? (
+              {!isWidgetMode && lobbyPage === 'dashboards' ? <DashboardFolder userId={authenticatedUser?.user_id} origin={dashboardFolderOrigin} onClose={() => {setLobbyPage('home');}} legacy={lobbyDashboards} onOpenLegacy={navigateTo} canStudio={canAccess('data_studio')} onEdit={(id, native) => {setDesignerTarget(id); setDesignerTargetNative(native === true); transitionUniverse(() => navigateTo('data_studio'));}}/> : effectiveRoute === 'executive_briefing' && !isWidgetMode && canAccess('executive_briefing') ? createPortal(<div className="ebi5-cinematic-shell" data-active-theme={themeId} data-surface-family={getSurfaceFamily(theme)} data-performance={theme.performance} data-theme-appearance={isLight ? 'light' : 'dark'}><ExecutiveBriefing onExit={() => {setDashboardFolderOrigin(null); setLobbyPage('dashboards'); resumeListening();}} /></div>, document.body) : ActiveDashboardComponent ? (
                 <ActiveDashboardComponent
                   selectedHealthcareId={selectedHealthcareId}
                   healthcareList={healthcareList}
@@ -2178,6 +2196,7 @@ function AppContent() {
         </div>
       </div>}
     </VoiceControlContext.Provider>
+    </CompanySourceContext.Provider>
   );
 }
 

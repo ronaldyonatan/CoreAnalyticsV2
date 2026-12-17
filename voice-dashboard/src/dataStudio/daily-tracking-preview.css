@@ -1,0 +1,89 @@
+.dd-shell.dd-daily-preview,
+.studio-dashboard-viewer .dd-shell.dd-daily-preview {
+  padding: 8px 6px;
+}
+
+.dd-daily-preview .dd-canvas-title[hidden],
+.dd-daily-preview .dd-pages[hidden] {
+  display: none;
+}
+
+.dd-daily-preview .daily-tracking-root {
+  color: var(--core-primary);
+}
+
+.dd-daily-preview .daily-themed-card {
+  text-align: center;
+}
+
+.dd-daily-preview .dd-canvas-tools select {
+  font-size: 12px;
+  padding: 7px;
+  cursor: pointer;
+}
+
+.dd-daily-toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.dd-daily-actions {
+  position: relative;
+  z-index: 300;
+  margin-right: .75rem;
+}
+
+.dd-daily-actions summary {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  height: 32px;
+  list-style: none;
+  cursor: pointer;
+  border-radius: 8px;
+  letter-spacing: .1em;
+  color: var(--core-text-secondary);
+}
+
+.dd-daily-actions summary::-webkit-details-marker { display: none; }
+.dd-daily-actions[open] summary,
+.dd-daily-actions summary:hover { background: var(--core-control); }
+
+.dd-daily-actions .dd-header-actions {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  display: grid;
+  width: max-content;
+  max-width: 80vw;
+  padding: 8px;
+  gap: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--core-border-strong);
+  color: var(--core-text);
+  background: var(--core-bg);
+  box-shadow: var(--core-frame-shadow);
+}
+
+.dd-daily-actions .dd-header-actions button { text-align: left; }
+
+.dd-grid .dd-replace-target::after {
+  content: 'Lepas untuk mengganti';
+  position:absolute;
+  inset: 0;
+  display:grid;
+  place-items:center;
+  color:var(--studio-text, white);
+  background:color-mix(in srgb, var(--studio-panel, #102333) 90%, transparent);
+  border: 2px dashed var(--studio-info, #6cdcf8);
+  border-radius: 10px;
+  font-weight: bold;
+  font-size: 13px;
+  pointer-events:none;
+  z-index: 30;
+}
+.dd-source-option { display:flex; align-items:center; gap:4px; margin:6px 0; font-size:11px; }
+.dd-inspector .dd-source-option button { padding:4px 6px; font-size:11px; }
+.dd-source-option button:first-child { flex:1; text-align:left; overflow-wrap:anywhere; }

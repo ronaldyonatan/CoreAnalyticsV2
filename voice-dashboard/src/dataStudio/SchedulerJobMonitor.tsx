@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { pipelineApi } from './pipelineMetadata';
 import { storedJobsPath } from './studioRunState';
+import { PullDetails, pullMode, pullPeriod, amount, datasetRefreshEnabled } from './DatasetRefresh';
+import type { Pull } from './DatasetRefresh';
 import type { ScheduleTarget } from './Scheduler';
 import './scheduler-job-monitor.css';
 import './studio-dense-tables.css';
@@ -23,7 +25,7 @@ type Execution = {
   finished_at?: string | null; error_code?: string | null;
   trigger_type?: string; trigger?: string; source?: string;
   provider?: 'native' | 'legacy' | 'snapshot';
-  version?: number; output_count?: number; row_count?: number; outputs_json?: string; storage_relative_path?: string;
+  refresh?: Pull; version?: number; output_count?: number; row_count?: number; outputs_json?: string; storage_relative_path?: string;
 };
 type TimelineItem = {
   id: string; kind: 'STORED' | 'PIPELINE' | 'SCHEDULER_EVENT';
@@ -147,6 +149,11 @@ export default function SchedulerJobMonitor({ schedules, events, selected, onSel
     return ()=>controller.abort();
   },[selectedRun]);
   useEffect(()=>{if(!selectedRun)return;const close=(event:KeyboardEvent)=>{if(event.key==='Escape')setSelectedRun(null);};document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close);},[selectedRun]);
+  const showPull=datasetRefreshEnabled && selected?.type==='STORED' && (targetOnly || filtered.some(job=>job.raw?.refresh));
+  const columns=showPull?9:11;
+  // The live list keeps updating after the detail dialog has opened.
+  const shownRun=(showPull && selectedRun && timeline.find(item=>item.id===selectedRun.id)) || selectedRun;
+  const shownPull=showPull ? shownRun?.raw?.refresh ?? detail?.refresh : detail?.refresh;
   return <UniverseInspector className="ca-job-monitor" aria-label="Execution history">
     <UniverseToolbar className="ca-job-monitor-filters">
       <input value={filter} onChange={e=>setFilter(e.target.value)} aria-label="Cari run" placeholder="Cari job / Run ID…" />
@@ -163,35 +170,52 @@ export default function SchedulerJobMonitor({ schedules, events, selected, onSel
       <button type="button" disabled={loading} onClick={()=>{storedLive.refresh();pipelineLive.refresh();}} aria-label="Muat ulang riwayat">↻</button>
     </UniverseToolbar>
     {sourceErrors.length>0 && <p className="ca-job-monitor-warning" role="status">{sourceErrors.join(' ')}</p>}
-    <div className="studio-dense-table-wrap"><table className="studio-dense-table" aria-label="Riwayat eksekusi"><thead><tr><th>Target</th><th>Jenis</th><th>Run ID</th><th>Pemicu</th><th>Antre</th><th>Mulai</th><th>Selesai</th><th>Durasi</th><th>Status</th><th>Error</th><th>Aksi</th></tr></thead><tbody>
-      {loading&&<tr><td colSpan={11}>Memuat riwayat…</td></tr>}
-      {!loading&&!filtered.length&&<tr><td colSpan={11}>Belum ada eksekusi pada filter ini.</td></tr>}
-      {!loading&&filtered.map(job=><tr key={job.id} className={selectedRun?.id===job.id?'is-selected':''}>
-        <td title={job.name}>{job.name}</td><td>{job.kind==='STORED'?'Dataset':job.kind==='PIPELINE'?'ETL':'Scheduler'}</td>
-        <td className="dense-run-id" title={job.runId||''}>{job.runId||'—'}</td><td title="Manual / API berarti backend tidak menyediakan pembeda pemicu yang pasti">{job.trigger}</td>
-        <td>{displayTime(job.createdAt)}</td><td>{displayTime(job.startedAt)}</td><td>{displayTime(job.finishedAt)}</td><td>{job.duration}</td>
-        <td><span className={`ca-job-monitor-status ca-state-${job.status.toLowerCase()}`}>{statuses[job.status]||job.status}</span></td>
-        <td title={job.errorCode||''}>{job.errorCode||'—'}</td><td><button type="button" onClick={()=>setSelectedRun(job)}>Detail</button></td>
-      </tr>)}
+    <div className="studio-dense-table-wrap"><table className="studio-dense-table" aria-label="Riwayat eksekusi"><thead><tr>
+      {showPull?<><th>Aksi</th><th>Mode / Periode</th><th>Baris sumber</th><th>Baris Parquet</th><th>Status</th><th>Pemicu</th><th>Mulai</th><th>Durasi</th><th>Error</th></>:
+        <><th>Target</th><th>Jenis</th><th>Run ID</th><th>Pemicu</th><th>Antre</th><th>Mulai</th><th>Selesai</th><th>Durasi</th><th>Status</th><th>Error</th><th>Aksi</th></>}
+    </tr></thead><tbody>
+      {loading&&<tr><td colSpan={columns}>Memuat riwayat…</td></tr>}
+      {!loading&&!filtered.length&&<tr><td colSpan={columns}>Belum ada eksekusi pada filter ini.</td></tr>}
+      {!loading&&filtered.map(job=>{
+        const pull=job.raw?.refresh;
+        const action=<td><button type="button" onClick={()=>setSelectedRun(job)}>Detail</button></td>;
+        const state=<td><span className={`ca-job-monitor-status ca-state-${job.status.toLowerCase()}`}>{statuses[job.status]||job.status}</span></td>;
+        const trigger=<td title="Manual / API berarti backend tidak menyediakan pembeda pemicu yang pasti">{job.trigger}</td>;
+        const error=<td title={job.errorCode||''}>{job.errorCode||'—'}</td>;
+        return <tr key={job.id} className={selectedRun?.id===job.id?'is-selected':''}>
+          {showPull?<>{action}
+            <td>{pull?<div className="ds-pull-period">{pullMode(pull)}<small>{pullPeriod(pull)}</small></div>:'—'}</td>
+            <td>{amount(pull?.source_rows)}</td><td>{amount(pull?.parquet_rows)}</td>
+            {state}{trigger}<td>{displayTime(job.startedAt)}</td><td>{job.duration}</td>{error}
+          </>:<>
+            <td title={job.name}>{job.name}</td><td>{job.kind==='STORED'?'Dataset':job.kind==='PIPELINE'?'ETL':'Scheduler'}</td>
+            <td className="dense-run-id" title={job.runId||''}>{job.runId||'—'}</td>{trigger}
+            <td>{displayTime(job.createdAt)}</td><td>{displayTime(job.startedAt)}</td><td>{displayTime(job.finishedAt)}</td><td>{job.duration}</td>
+            {state}{error}{action}
+          </>}
+        </tr>;
+      })}
     </tbody></table></div>
-    {selectedRun && <div className="studio-dense-overlay" onClick={event=>{if(event.target===event.currentTarget)setSelectedRun(null);}}><section className="ca-job-monitor-detail studio-dense-dialog" role="dialog" aria-modal="true" aria-label="Detail eksekusi">
+    {shownRun && <div className="studio-dense-overlay" onClick={event=>{if(event.target===event.currentTarget)setSelectedRun(null);}}><section className="ca-job-monitor-detail studio-dense-dialog" role="dialog" aria-modal="true" aria-label="Detail eksekusi">
       <div className="ca-job-monitor-head"><h3>Run Detail</h3><button type="button" onClick={()=>setSelectedRun(null)}>Tutup</button></div>
       <dl>
-        <dt>Target</dt><dd>{selectedRun.name}</dd>
-        <dt>Status</dt><dd>{statuses[selectedRun.status]||selectedRun.status}</dd>
-        <dt>Pemicu</dt><dd>{selectedRun.trigger}</dd>
-        <dt>Run ID</dt><dd className="ca-job-monitor-run">{selectedRun.runId||'—'}</dd>
-        <dt>Mulai</dt><dd>{displayTime(selectedRun.startedAt)}</dd>
-        <dt>Selesai</dt><dd>{displayTime(selectedRun.finishedAt)}</dd>
-        <dt>Durasi</dt><dd>{selectedRun.duration}</dd>
+        <dt>Target</dt><dd>{shownRun.name}</dd>
+        <dt>Status</dt><dd>{statuses[shownRun.status]||shownRun.status}</dd>
+        <dt>Pemicu</dt><dd>{shownRun.trigger}</dd>
+        <dt>Run ID</dt><dd className="ca-job-monitor-run">{shownRun.runId||'—'}</dd>
+        {showPull&&<><dt>Antre</dt><dd>{displayTime(shownRun.createdAt)}</dd></>}
+        <dt>Mulai</dt><dd>{displayTime(shownRun.startedAt)}</dd>
+        <dt>Selesai</dt><dd>{displayTime(shownRun.finishedAt)}</dd>
+        <dt>Durasi</dt><dd>{shownRun.duration}</dd>
       </dl>
       {detailBusy && <p>Memuat detail eksekusi…</p>}
       {detailError && <p className="ca-job-monitor-warning" role="alert">{detailError}</p>}
       {detail && <>
+        {datasetRefreshEnabled&&shownPull&&<PullDetails pull={shownPull} running={shownRun.status==='RUNNING'}/>}
         {typeof detail.version === 'number' && <p>Versi pipeline: v{detail.version}</p>}
         {typeof detail.output_count === 'number' && <p>Output: {detail.output_count}</p>}
         {typeof detail.row_count === 'number' && <p>Rows: {detail.row_count.toLocaleString('id-ID')}</p>}
-        {detail.error_code && <p className="ca-job-monitor-error">Error: {detail.error_code}</p>}
+        {(detail.error_code||shownRun.errorCode) && <p className="ca-job-monitor-error">Error: {detail.error_code||shownRun.errorCode}</p>}
         {detail.outputs_json && (()=>{
           let outputs: {output_version_id?:string;output_name?:string;row_count?:number;schema_json?:string}[]=[];
           try {const parsed:unknown=JSON.parse(detail.outputs_json);if(Array.isArray(parsed))outputs=parsed.filter(o=>o!==null&&typeof o==='object');} catch { /* metadata may not be available */ }
@@ -202,7 +226,7 @@ export default function SchedulerJobMonitor({ schedules, events, selected, onSel
           </div>)}</div>;
         })()}
       </>}
-      {selectedRun.kind === 'SCHEDULER_EVENT' && <p>Ini adalah kejadian dispatcher Scheduler, bukan detail job worker.</p>}
+      {shownRun.kind === 'SCHEDULER_EVENT' && <p>Ini adalah kejadian dispatcher Scheduler, bukan detail job worker.</p>}
     </section></div>}
   </UniverseInspector>;
 }

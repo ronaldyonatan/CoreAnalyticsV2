@@ -49,6 +49,30 @@ def control(actor, dataset_id, action, *, fields=None):
     return row[0]
 
 
+def windows_enabled():
+    return (os.getenv('STUDIO_FORENSIC_WINDOWS') == 'YES_LOCAL_ONLY'
+            and os.getenv('STUDIO_HISTORICAL_VALIDATION_LOCAL') == 'YES_LOCAL_ONLY'
+            and os.getenv('STUDIO_PARQUET_STORAGE') == 'local')
+
+
+def window_control(actor, dataset_id, action):
+    if not windows_enabled() or action not in ('view', 'enable', 'pause', 'weekly'):
+        raise ValueError('VALIDATION_INPUT_INVALID')
+    actor, dataset_id = uuid.UUID(str(actor)), uuid.UUID(str(dataset_id))
+    epoch, nonce = int(time.time()), uuid.uuid4()
+    message = f'forensic-window-v1|{actor}|DATASET|{dataset_id}|{epoch}|{nonce}|{action}'
+    signature = hmac.new(_key(), message.encode(), hashlib.sha256).hexdigest()
+    with identity_connect(application_name='forensic_windows') as conn:
+        if action != 'view':
+            conn.execute('SET TRANSACTION READ WRITE')
+        row = conn.execute(
+            'SELECT ca_studio.forensic_window_control(%s::uuid,%s::uuid,%s::bigint,%s::uuid,%s,%s)',
+            (actor, dataset_id, epoch, nonce, action, signature)).fetchone()
+    if not row or not isinstance(row[0], dict):
+        raise RuntimeError('VALIDATION_SERVICE_UNAVAILABLE')
+    return row[0]
+
+
 def history_page(actor, dataset_id, *, before=0):
     if type(before) is not int or not 0 <= before <= 9223372036854775807:
         raise ValueError('VALIDATION_PAGE_INVALID')

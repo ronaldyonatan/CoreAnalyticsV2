@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { managementCsrfHeaders } from '../management/managementCsrf';
+import UserAvatarEditor from '../management/UserAvatarEditor';
+import { Avatar } from '../dataStudio/OwnershipPicker';
 
 const API_BASE =
   import.meta.env.VITE_VOICE_API_URL ||
@@ -40,7 +42,7 @@ interface MyAccountProps {
   onBusyChange?: (busy: boolean) => void;
 }
 
-type AccountTab = 'security' | 'voice';
+type AccountTab = 'security' | 'voice' | 'avatar';
 
 const VOICE_PHRASES = [
   'Core Analytics, buka Daily Tracking.',
@@ -117,7 +119,7 @@ export default function MyAccount({
   embedded = false,
   onBusyChange,
 }: MyAccountProps) {
-  const [tab, setTab] = useState<AccountTab>('security');
+  const [tab, setTab] = useState<AccountTab>('avatar');
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -195,7 +197,7 @@ export default function MyAccount({
     if (!open) {
       resetPassword();
       resetVoice();
-      setTab('security');
+      setTab('avatar');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -453,9 +455,9 @@ export default function MyAccount({
     <div className={embedded ? "my-account-embedded" : "my-account-overlay"} role={embedded ? undefined : "dialog"} aria-modal={embedded ? undefined : true} aria-label="My Account">
       {!embedded && <button type="button" className="my-account-backdrop" onClick={close} aria-label="Close My Account" />}
 
-      <section className="my-account-shell">
+      <section className="my-account-shell is-refined-account">
         <header className="my-account-header">
-          <div className="my-account-avatar"><UserIcon /></div>
+          <div className="my-account-avatar"><Avatar id={user.user_id} name={user.display_name || user.username}/></div>
           <div className="my-account-identity">
             <div className="my-account-eyebrow">COREANALYTICS · MY ACCOUNT</div>
             <h2>{user.display_name || user.username}</h2>
@@ -465,6 +467,9 @@ export default function MyAccount({
         </header>
 
         <nav className="my-account-tabs" aria-label="My Account sections">
+          <button type="button" className={tab === 'avatar' ? 'active' : ''} onClick={() => setTab('avatar')} disabled={passwordBusy || voiceBusy || recording} aria-current={tab === 'avatar' ? 'page' : undefined}>
+            <UserIcon /><span>Profile</span>
+          </button>
           <button type="button" className={tab === 'security' ? 'active' : ''} onClick={() => setTab('security')} disabled={passwordBusy || voiceBusy || recording} aria-current={tab === 'security' ? 'page' : undefined}>
             <LockIcon />
             <span>Account Security</span>
@@ -509,6 +514,8 @@ export default function MyAccount({
                 <button type="submit" className="primary" disabled={passwordBusy || Boolean(passwordSuccess)}>{passwordBusy ? 'Changing...' : 'Change Password'}</button>
               </div>
             </form>
+          ) : tab === 'avatar' ? (
+            <div className="my-account-panel"><div className="my-account-panel-intro"><div className="my-account-section-title">MY ACCOUNT</div><h3>Profile</h3><p>Atur foto atau warna default untuk identitas Anda.</p></div><UserAvatarEditor key={user.user_id} userId={user.user_id} variant="account" userName={user.display_name || user.username}/></div>
           ) : (
             <div className="my-account-panel">
               <div className="my-account-panel-intro"><div className="my-account-section-title">VOICE IDENTITY</div><h3>Identitas suara</h3><p>Verifikasi password untuk melihat atau mendaftarkan profil suara pada akun Anda.</p></div>

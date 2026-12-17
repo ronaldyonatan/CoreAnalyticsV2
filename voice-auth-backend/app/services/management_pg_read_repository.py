@@ -28,9 +28,9 @@ def pg_management_reads_enabled():
 def _conn():
     if not pg_management_reads_enabled():
         raise RuntimeError('PG management reads not enabled for local test')
-    import psycopg
+    from app.services.core_pg_pool import connect as pg_connect
     from psycopg.rows import dict_row
-    with psycopg.connect(
+    with pg_connect(
         host=os.environ['CORE_IDENTITY_PG_HOST'],
         **postgres_transport(os.environ, 'CORE_IDENTITY_PG', os.environ['CORE_IDENTITY_PG_HOST']),
         port=int(os.getenv('CORE_IDENTITY_PG_PORT', '5433')),

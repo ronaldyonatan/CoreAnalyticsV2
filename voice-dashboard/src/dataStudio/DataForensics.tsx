@@ -28,6 +28,7 @@ export default function DataForensics({ en, onExplore }: { en: boolean; onExplor
   const [selected, setSelected] = useState('');
   const [query, setQuery] = useState('');
   const reload = () => setRefresh(value => value + 1);
+  const hasActiveChecks = overview?.datasets.some(dataset => ['setup_queued','setup_checking','checking'].includes(dataset.state)) ?? false;
 
   useEffect(() => {
     const abort = new AbortController();
@@ -52,9 +53,9 @@ export default function DataForensics({ en, onExplore }: { en: boolean; onExplor
     void load();
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void load(true);
-    }, 60000);
+    }, hasActiveChecks ? 5000 : 60000);
     return () => { abort.abort(); window.clearInterval(timer); };
-  }, [refresh]);
+  }, [refresh, hasActiveChecks]);
 
   const datasets = overview?.datasets ?? [];
   const outputs = overview?.etl_outputs ?? [];

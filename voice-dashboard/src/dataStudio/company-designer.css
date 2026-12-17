@@ -1,0 +1,56 @@
+.dd-shell.dd-daily-preview:has(> .dd-company) {
+  display:flex; flex-direction:column; height:calc(100dvh - 120px); min-height:480px; padding:6px;
+}
+.dd-shell.dd-daily-preview:fullscreen:has(> .dd-company),
+.studio-dashboard-viewer .dd-shell.dd-daily-preview:has(> .dd-company) {
+  height:100dvh; min-height:0;
+}
+.dd-company .company-page-controls > button,.dd-company .dd-cp-picker button,.dd-company .dd-cp-mobile {
+  border:1px solid var(--company-border); color:var(--company-primary-soft); border-radius:6px;
+  padding:5px 9px; min-height:30px; display:inline-flex; align-items:center; gap:6px;
+  font:600 11px var(--font-mono,monospace); background:var(--company-control);
+}
+.dd-company .company-page-controls > button:hover,.dd-company .dd-cp-picker button[aria-pressed=true] {
+  background:var(--company-control-hover); border-color:var(--company-primary);
+}
+.dd-company .dd-cp-mobile {display:none}
+.dd-company .dd-cp-picker {display:flex;flex-wrap:wrap;gap:6px;padding:8px;margin-bottom:8px;border-radius:8px}
+.dd-company .company-healthcare-filter-wrap {max-width:min(380px,35vw)}
+.dd-company .company-healthcare-filter-wrap > div {min-width:0;max-width:100%}
+.dd-company .company-top-grid > * {min-width:0}
+.dd-company .dd-cp-sides.flex-col > .company-view-shell {min-height:0}
+.dd-company .dd-cp-preview {
+  inset:0; width:100vw; height:100dvh; max-width:none; max-height:none; margin:0;
+  border:0; padding:0; color:var(--company-text); background:var(--core-bg); overflow:hidden;
+}
+.dd-company .dd-cp-preview[open] {display:flex;flex-direction:column}
+.dd-company .dd-cp-preview::backdrop {background:var(--core-bg)}
+.dd-company-card {height:calc(100% - 36px);overflow:auto;position:relative;min-height:0}
+.dd-company-filter {padding:8px}
+.dd-company-filter select {width:min(100%,380px)}
+.dd-company [role=status] {padding:4px 10px;color:var(--company-primary-soft)}
+@media (max-width:1023px) {
+  .dd-company .company-top-grid > .company-panel-frame {height:435px}
+  .dd-company .company-healthcare-filter-wrap {max-width:100%}
+}
+@media (max-width:767px){
+  .dd-company .dd-cp-mobile {display:inline-flex}
+  .dd-company .company-page-controls:not(.company-page-controls--mobile-open) {display:none!important}
+  .dd-company .company-page-controls.company-page-controls--mobile-open {width:100%;display:flex;justify-content:flex-start}
+  .dd-company .dd-cp-sides {flex-direction:column}
+  .dd-company .dd-cp-sides > .company-view-shell {min-height:0}
+  .dd-company .company-top-grid > .company-panel-frame {grid-column:auto!important;grid-row:auto!important}
+  .dd-company .company-top-grid:not(.company-top-grid--three) {grid-template-columns:minmax(0,1fr)!important}
+}
+@media (max-width:767px) and (orientation:portrait) {
+  .dd-company .company-top-grid {grid-template-columns:minmax(0,1fr)!important}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .dd-company .dd-cp-fade {animation:dd-cp-in .32s ease-out}
+  @keyframes dd-cp-in {from{opacity:.82;transform:translateY(4px)}to{opacity:1;transform:none}}
+}
+.dd-company .company-healthcare-filter-wrap .ds-clinic-daily-control {max-width:100%}
+.dd-company .company-node-header {background:color-mix(in srgb,var(--company-primary) 10%,transparent)}
+.dd-company .company-panel-frame > .company-panel > .company-panel-header {padding-right:36px}
+.dd-company .company-panel-frame > .company-panel .company-panel-header {flex-wrap:wrap;row-gap:4px}
+.dd-company .company-panel-frame > .company-panel .company-tabs {flex-shrink:0}

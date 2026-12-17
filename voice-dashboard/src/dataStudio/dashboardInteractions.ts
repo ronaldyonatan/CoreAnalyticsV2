@@ -6,6 +6,17 @@ export type Interaction = { sourceCardId: string; mappings: FieldMapping[] };
 export type Selection = { sourceCardId: string; value: string } | { sourceCardId: string; from?: string; to?: string };
 export type DrillStep = { column: string; value: string };
 
+/** Only a single mapped, complete month can be temporarily replaced in fullscreen. */
+export function mappedMonth(cardId:string, interactions:readonly Interaction[], selections:readonly Selection[]) {
+  const dates=selections.filter(s=>!('value' in s) && interactions.some(i=>
+    i.sourceCardId===s.sourceCardId && i.mappings.some(m=>m.targetCardId===cardId)));
+  const selection=dates[0];
+  if (dates.length!==1 || !selection || 'value' in selection || !selection.from?.endsWith('-01') || !selection.to) return;
+  const month=selection.from.slice(0,7);
+  if (selection.to.slice(0,7)!==month || new Date(Date.parse(selection.to+'T00:00:00Z')+86400000).getUTCDate()!==1) return;
+  return {month,source:selection.sourceCardId};
+}
+
 /** Build a query without changing the reusable Chart Library definition. */
 export function dashboardQuery(
   config: ChartConfig,
@@ -17,6 +28,7 @@ export function dashboardQuery(
   drillSteps: readonly DrillStep[],
 ): ChartConfig {
   const columns = new Set(availableColumns);
+  let panel = config.panel;
   const filters: ChartFilter[] = config.filters.map(filter => ({ ...filter }));
   const selectionMap = new Map<string, Selection>();
   for (const selection of selections) {
@@ -36,6 +48,15 @@ export function dashboardQuery(
         if (selection.from && selection.to && selection.from > selection.to) throw new Error('INVALID_DATE_RANGE');
         for (const value of [selection.from, selection.to]) {
           if (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)) || new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value)) throw new Error('INVALID_DATE_RANGE');
+        }
+        // A calendar panel needs the whole YTD for its summary. Only consume a
+        // full dashboard month here. Saved chart filters always remain in effect.
+        if (panel?.type === 'calendar_combo' && config.dimension === mapping.targetColumn &&
+            selection.from?.endsWith('-01') && selection.to &&
+            new Date(Date.parse(selection.to+'T00:00:00Z')+86400000).getUTCDate() === 1 &&
+            selection.from.slice(0,7) === selection.to.slice(0,7)) {
+          panel = {...panel, period: selection.from.slice(0,7)};
+          continue;
         }
         if (selection.from) filters.push({ column: mapping.targetColumn, operator: 'gte', value: selection.from });
         if (selection.to) {
@@ -58,5 +79,5 @@ export function dashboardQuery(
     filters.push({ column: step.column, operator: 'eq', value: step.value });
   }
   if (filters.length > 8) throw new Error('TOO_MANY_FILTERS');
-  return { ...config, dimension: drillPath[drillSteps.length] ?? config.dimension, filters };
+  return { ...config, ...(panel ? {panel} : {}), dimension: drillPath[drillSteps.length] ?? config.dimension, filters };
 }

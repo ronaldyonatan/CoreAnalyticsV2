@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { readNavigation, writeNavigation } from '../navigationSession';
 import DashboardDesigner from './DashboardDesigner';
+import DashboardBuildNotice from './DashboardBuildNotice';
 import DashboardPublication from './DashboardPublication';
 import NativeObjectSharing from './NativeObjectSharing';
 import { nativeProviderTrial } from './datasetCatalog';
@@ -23,15 +24,16 @@ type RemoteDashboard = {dashboard_id:string;dashboard_name:string;version:number
 type DraftEditorProps = {
   draft: Draft;
   active: boolean;
+  startInEditor: boolean;
   onBack: () => void;
   onChange: (id: string, update: Partial<Pick<Draft, 'name' | 'dirty'>>) => void;
   onSave: (draft: Draft, name: string, document: DashboardDocument) => Promise<void>;
 };
 
-function DraftEditor({ draft, active, onBack, onChange, onSave }: DraftEditorProps) {
+function DraftEditor({ draft, active, startInEditor, onBack, onChange, onSave }: DraftEditorProps) {
   const updateDirty = useCallback((dirty: boolean) => onChange(draft.id, { dirty }), [draft.id, onChange]);
   const updateName = useCallback((name: string) => onChange(draft.id, { name }), [draft.id, onChange]);
-  return <div hidden={!active}><DashboardDesigner nativeDraft={draft.native} initial={draft.initial} onSave={(name,document) => onSave(draft,name,document)} onBack={onBack} onDirtyChange={updateDirty} onNameChange={updateName} /></div>;
+  return <div hidden={!active}><DashboardDesigner startInEditor={startInEditor} dashboardId={draft.remoteId} nativeDraft={draft.native} initial={draft.initial} onSave={(name,document) => onSave(draft,name,document)} onBack={onBack} onDirtyChange={updateDirty} onNameChange={updateName} /></div>;
 }
 
 function DashboardMark() {
@@ -140,6 +142,7 @@ export default function DashboardCatalog({ onDirtyChange, initialDashboardId, in
   const filtered = drafts.filter(draft => (draft.name.trim() || 'Dashboard baru').toLowerCase().includes(search.toLowerCase().trim()));
   const selected = drafts.find(draft => draft.id === selectedId);
   return <>
+    <DashboardBuildNotice active={active} dirty={dirty}/>
     {active === null && <section className="datasets-page datasets-page-catalog dashboard-catalog" aria-label="Daftar dashboard">
       <div className="datasets-catalog">
         <UniverseToolbar className="datasets-catalog-heading datasets-catalog-heading-compact">
@@ -198,6 +201,6 @@ export default function DashboardCatalog({ onDirtyChange, initialDashboardId, in
           </div>}
       </div>
     </section>}
-    {drafts.filter(draft => draft.editorCreated).map(draft => <DraftEditor key={draft.id} draft={draft} active={active === draft.id} onBack={back} onChange={changeDraft} onSave={saveDraft} />)}
+    {drafts.filter(draft => draft.editorCreated).map(draft => <DraftEditor key={draft.id} draft={draft} startInEditor={draft.id === initialDashboardId} active={active === draft.id} onBack={back} onChange={changeDraft} onSave={saveDraft} />)}
   </>;
 }

@@ -201,6 +201,15 @@ export const APP_RELEASE: ReleaseNote = {
       'Pilih Minggu di Gantt portofolio atau Task & Timeline untuk melihat rentang Senin sampai Minggu.',
       'Klik ganda pada slot kosong untuk membuka form meeting. Klik kanan untuk membuat meeting atau blok sementara. Pembuatan ID juga berfungsi di browser tanpa randomUUID.',
     ] },
+    { title: 'Pengalaman aplikasi', items: [
+      'Profile menyediakan foto, warna inisial, dan koleksi avatar kosmik untuk identitas pengguna.',
+      'Lobby menampilkan Workspace sebagai menu Coming Soon untuk rencana pengelolaan proyek dan tugas.',
+      'Nomor versi dapat dibuka dari Lobby, Data Studio, dan Enterprise Architecture untuk melihat catatan pembaruan.',
+    ] },
+    { title: 'Data Studio', items: [
+      'Dashboard Designer mendukung template HTML, pengaturan komponen, dan nilai awal filter saat dashboard dibuka.',
+      'Chart Library menyediakan grafik gabungan, tampilan demografi, serta pilihan fullscreen 3D untuk chart yang didukung.',
+    ] },
   ],
   evidence: { label: 'Catatan versi', references: ['CoreAnalytics 1.3.4'], description: 'Pembaruan Project Management di Enterprise Architecture.' },
 };

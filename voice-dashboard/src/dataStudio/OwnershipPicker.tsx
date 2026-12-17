@@ -15,7 +15,23 @@ async function request(url: string, body?: Record<string, string>, signal?: Abor
 }
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(s => s[0]?.toUpperCase()).join('') || '?';
 const badgeColor = (id: string) => { let value = 0; for (const ch of id) value = (value * 33 + ch.charCodeAt(0)) >>> 0; return `hsl(${value % 360} 48% 37%)`; };
-export function Avatar({ name, id }: { name: string; id: string }) { return <span className="ownership-avatar" style={{ backgroundColor: badgeColor(id) }} title={name} aria-label={name}>{initials(name)}</span>; }
+type AvatarAppearance = {color:string;image:string|null};
+const avatarCache = new Map<string,Promise<AvatarAppearance|null>>();
+function avatarAppearance(id:string) {
+  const key=id.toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(key)) return Promise.resolve(null);
+  if (!avatarCache.has(key)) avatarCache.set(key,fetch(`/voice-api/api/user-appearance/${encodeURIComponent(key)}`,{credentials:'include',cache:'no-store'}).then(async response=>{const result=await response.json();if(!response.ok || !result.success) throw Error();return result.data as AvatarAppearance|null;}).catch(()=>null));
+  return avatarCache.get(key)!;
+}
+export function Avatar({ name, id, className='', kind='USER' }: { name:string; id:string; className?:string; kind?:'USER'|'GROUP' }) {
+  const [appearance,setAppearance]=useState<AvatarAppearance|null>(null);
+  useEffect(()=>{let active=true;setAppearance(null);const load=()=>{if(kind==='USER') void avatarAppearance(id).then(result=>{if(active)setAppearance(result);});};load();
+    const refresh=(event:Event)=>{if((event as CustomEvent<string>).detail?.toLowerCase()===id.toLowerCase()){avatarCache.delete(id.toLowerCase());load();}};
+    const storage=(event:StorageEvent)=>{if(event.key==='coreanalytics-avatar-updated' && event.newValue){try{const updated=JSON.parse(event.newValue);if(updated.id?.toLowerCase()===id.toLowerCase()){avatarCache.delete(id.toLowerCase());load();}}catch{}}};
+    window.addEventListener('coreanalytics:avatar-changed',refresh);window.addEventListener('storage',storage);return ()=>{active=false;window.removeEventListener('coreanalytics:avatar-changed',refresh);window.removeEventListener('storage',storage);};
+  },[id,kind]);
+  return <span className={`ownership-avatar ${className}`} style={{backgroundColor:appearance?.color || badgeColor(id.toLowerCase())}} title={name} aria-label={name}>{appearance?.image ? <img src={`data:image/png;base64,${appearance.image}`} alt="" onError={()=>setAppearance(current=>current?{...current,image:null}:null)}/> : initials(name)}</span>;
+}
 export function ShareIcon() {
   return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M20 8v6m-3-3h6"/></svg>;
 }
@@ -137,7 +153,7 @@ export default function OwnershipPicker({ objectType, objectId, fallbackOwner }:
       {info ? <>
         <div className="ownership-entry"><Avatar id={info.owner_user_id} name={ownerName}/><span className="ownership-person" title={`${ownerName} · Primary owner`}><strong>{ownerName}</strong></span><span className="ownership-role">OWNER</span></div>
         <div className="ownership-label">SHARED ACCESS · {shares.length}</div>
-        {shares.map((s, i) => <div className="ownership-entry" key={`${s.principal_type}-${s.principal_id}-${i}`}><Avatar id={s.principal_id || `${i}`} name={userName(s.principal_id || '', s.display_name || s.username || s.principal_type)}/><span className="ownership-person"><strong>{s.principal_type?.toUpperCase() === 'GROUP' ? `Group · ${s.display_name || (s.principal_id || '').slice(0, 8)}` : userName(s.principal_id || '', s.display_name || s.username)}</strong></span><span className="ownership-role">Shared</span>{editable && <button type="button" className="ownership-remove" title="Revoke access" disabled={saving} onClick={() => void removeShare(s)}>×</button>}</div>)}
+        {shares.map((s, i) => <div className="ownership-entry" key={`${s.principal_type}-${s.principal_id}-${i}`}><Avatar id={s.principal_id || `${i}`} name={userName(s.principal_id || '', s.display_name || s.username || s.principal_type)} kind={s.principal_type?.toUpperCase()==='GROUP'?'GROUP':'USER'}/><span className="ownership-person"><strong>{s.principal_type?.toUpperCase() === 'GROUP' ? `Group · ${s.display_name || (s.principal_id || '').slice(0, 8)}` : userName(s.principal_id || '', s.display_name || s.username)}</strong></span><span className="ownership-role">Shared</span>{editable && <button type="button" className="ownership-remove" title="Revoke access" disabled={saving} onClick={() => void removeShare(s)}>×</button>}</div>)}
         {editable && <><div className="ownership-label">ADD PEOPLE</div><input className="ownership-search" placeholder="Cari nama user…" value={search} onChange={e => setSearch(e.target.value)} />{directoryError && <small className="ownership-error">{directoryError}</small>}{loading && <small>Memuat user…</small>}<div className="ownership-people">{people.filter(p => p.user_id.toLowerCase() !== info.owner_user_id.toLowerCase()).map(p => { const existing = userShares.find(s => s.principal_id?.toLowerCase() === p.user_id.toLowerCase()); return <div className="ownership-entry" key={p.user_id}><Avatar id={p.user_id} name={p.display_name || p.username}/><span className="ownership-person" title={`${p.display_name || p.username} · ${p.username}`}><strong>{p.display_name || p.username}</strong></span>{existing ? <span className="ownership-role">Shared</span> : <button type="button" className="ownership-share-icon-button" aria-label={`Berikan akses kepada ${p.display_name || p.username}`} title={`Bagikan akses kepada ${p.display_name || p.username}`} disabled={saving} onClick={() => void changeShare(p, 'GRANT')}><ShareIcon /></button>}</div>; })}</div></>}
         {!editable && <p className="ownership-note">Hanya Owner utama yang dapat memberi atau mencabut akses.</p>}
         <p className="ownership-note">Hak akses diverifikasi oleh backend. Transfer Owner belum tersedia.</p>

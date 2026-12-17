@@ -15,7 +15,14 @@ interface DemographicDataModel {
   IsNewPatient?: boolean | number | string | null;
 }
 
+type ProfilePresentation = {
+  title:string; controls?:React.ReactNode; subtitle:string; distribution:string;
+  groups:{label:string; first:string; second:string; shortA:string; shortB:string; colorA:string; colorB:string}[];
+  bands:{label:string; male:number; female:number; newPatient:number; returningPatient:number}[];
+};
+
 interface DemographyChartProps {
+  presentation?: ProfilePresentation;
   isLoaded: boolean;
   demographicData?: DemographicDataModel[];
   onExpand: (key: string) => void;
@@ -53,7 +60,20 @@ type AgeGroup = {
 type DemographyDonutMode = 'gender' | 'patient_type';
 type Hover3D = { title: string; value: number; percentage: number; color: string; type: 'gender' | 'patient_type' | 'age' };
 
-function getAgeBreakdown(group: AgeGroup, mode: DemographyDonutMode) {
+function groupLabels(mode:DemographyDonutMode, presentation?:ProfilePresentation) {
+  const gender=mode==='gender';
+  const group=presentation?.groups[gender?0:1];
+  return {
+    firstLabel:group?.first ?? (gender?'Male':'New Patient'),
+    secondLabel:group?.second ?? (gender?'Female':'Returning Patient'),
+    firstShortLabel:group?.shortA ?? (gender?'M':'NEW'),
+    secondShortLabel:group?.shortB ?? (gender?'F':'RETURN'),
+    firstColor:group?.colorA ?? (gender?'#818cf8':'#22d3ee'),
+    secondColor:group?.colorB ?? (gender?'#ec4899':'#34d399'),
+  };
+}
+
+function getAgeBreakdown(group: AgeGroup, mode: DemographyDonutMode, presentation?:ProfilePresentation) {
   const gender = mode === 'gender';
   const firstValue = gender ? group.male : group.newPatient;
   const secondValue = gender ? group.female : group.returningPatient;
@@ -63,16 +83,12 @@ function getAgeBreakdown(group: AgeGroup, mode: DemographyDonutMode) {
     firstValue,
     secondValue,
     total,
-    firstLabel: gender ? 'Male' : 'New Patient',
-    secondLabel: gender ? 'Female' : 'Returning Patient',
-    firstShortLabel: gender ? 'M' : 'NEW',
-    secondShortLabel: gender ? 'F' : 'RETURN',
-    firstColor: gender ? '#818cf8' : '#22d3ee',
-    secondColor: gender ? '#ec4899' : '#34d399',
+    ...groupLabels(mode, presentation),
   };
 }
 
 function Demography3DScene({
+  presentation,
   male,
   female,
   newPatient,
@@ -85,6 +101,7 @@ function Demography3DScene({
   sceneTheme,
   isLight,
 }: {
+  presentation?:ProfilePresentation;
   male: number;
   female: number;
   newPatient: number;
@@ -105,12 +122,7 @@ function Demography3DScene({
     return {
       firstValue: a,
       secondValue: b,
-      firstLabel: gender ? 'Male' : 'New Patient',
-      secondLabel: gender ? 'Female' : 'Returning Patient',
-      firstShortLabel: gender ? 'M' : 'NEW',
-      secondShortLabel: gender ? 'F' : 'RETURN',
-      firstColor: gender ? '#818cf8' : '#22d3ee',
-      secondColor: gender ? '#ec4899' : '#34d399',
+      ...groupLabels(mode, presentation),
       firstEmissive: gender ? '#4f46e5' : '#0891b2',
       secondEmissive: gender ? '#be185d' : '#059669',
       hoverType: (gender ? 'gender' : 'patient_type') as Hover3D['type'],
@@ -164,11 +176,11 @@ function Demography3DScene({
 
   const activeAgeBars = ageGroups.map((group) => ({
     group,
-    breakdown: getAgeBreakdown(group, displayedMode),
+    breakdown: getAgeBreakdown(group, displayedMode, presentation),
   }));
   const maxAge = Math.max(1, ...activeAgeBars.map(({ breakdown }) => breakdown.total));
   const activeAgeTotal = activeAgeBars.reduce((sum, { breakdown }) => sum + breakdown.total, 0);
-  const ageModePalette = displayedMode === 'gender'
+  const ageModePalette = presentation ? groupLabels(displayedMode,presentation) : displayedMode === 'gender'
     ? { firstColor: '#818cf8', secondColor: '#ec4899', firstLabel: 'MALE', secondLabel: 'FEMALE' }
     : { firstColor: '#22d3ee', secondColor: '#34d399', firstLabel: 'NEW PATIENT', secondLabel: 'RETURNING' };
 
@@ -291,11 +303,11 @@ function Demography3DScene({
 
     const currentAgeBreakdowns = ageGroups.map((group) => ({
       group,
-      breakdown: getAgeBreakdown(group, currentDisplayed),
+      breakdown: getAgeBreakdown(group, currentDisplayed, presentation),
     }));
     const targetAgeBreakdowns = ageGroups.map((group) => ({
       group,
-      breakdown: getAgeBreakdown(group, targetMode),
+      breakdown: getAgeBreakdown(group, targetMode, presentation),
     }));
     const currentAgeMax = Math.max(
       1,
@@ -900,14 +912,16 @@ function Demography3DScene({
               whiteSpace: 'nowrap',
             }}
           >
-            PATIENT MIX
+            {presentation?.subtitle.toUpperCase() ?? 'PATIENT MIX'}
           </div>
         </div>
       </Html>
 
-      <Text key={`title-${displayedMode}-${transitionPulse}`} position={[-3.35, 4.88, -0.15]} fontSize={0.25} color="#a5f3fc" anchorX="center">
+      {presentation ? <Html position={[-3.35,4.88,-0.15]} center style={{pointerEvents:'none'}}>
+        <strong className="cl-scene-label">{presentation.groups[isGender ? 0 : 1].label}</strong>
+      </Html> : <Text key={`title-${displayedMode}-${transitionPulse}`} position={[-3.35, 4.88, -0.15]} fontSize={0.25} color="#a5f3fc" anchorX="center">
         {isGender ? 'GENDER DISTRIBUTION' : 'PATIENT TYPE DISTRIBUTION'}
-      </Text>
+      </Text>}
 
       {/* holographic 3D age bars — physically segmented so the incoming
           perspective is reconstructed only behind the scanner, just like donut. */}
@@ -1010,6 +1024,7 @@ function Demography3DScene({
               >
                 <div
                   style={{
+                    ...(presentation && { background:'rgba(2,12,27,.74)', padding:'2px 5px', borderRadius:4 }),
                     width: 58,
                     color: '#a5f3fc',
                     fontSize: 10,
@@ -1030,7 +1045,8 @@ function Demography3DScene({
               >
                 <div
                   style={{
-                    minWidth: 118,
+                    ...(presentation && { background:'rgba(2,12,27,.74)', padding:'2px 5px', borderRadius:4 }),
+                    minWidth: presentation ? undefined : 118,
                     color: '#e6fbff',
                     fontSize: 10,
                     fontWeight: 800,
@@ -1093,7 +1109,9 @@ function Demography3DScene({
         </div>
       </Html>
 
-      <Text position={[3.25, 4.72, -0.15]} fontSize={0.25} color="#a5f3fc" anchorX="center">AGE DISTRIBUTION</Text>
+      {presentation ? <Html position={[3.25,4.72,-0.15]} center style={{pointerEvents:'none'}}>
+        <strong className="cl-scene-label">{presentation.distribution}</strong>
+      </Html> : <Text position={[3.25, 4.72, -0.15]} fontSize={0.25} color="#a5f3fc" anchorX="center">AGE DISTRIBUTION</Text>}
       <mesh position={[0, 2.45, -0.15]}>
         <boxGeometry args={[0.012, 4.65, 0.012]} />
         <meshBasicMaterial color="#0e7490" transparent opacity={0.55} />
@@ -1124,6 +1142,7 @@ export default function DemographyChart({
   demographicData = [],
   onExpand,
   isFullscreen = false,
+  presentation,
   selectedMonth = 12,
   ytdActive = false,
   selectedYear = '2026',
@@ -1138,7 +1157,7 @@ export default function DemographyChart({
   const sceneIsLight = visual.lightMaterials;
   const [hover3D, setHover3D] = useState<Hover3D | null>(null);
   const [tooltipPosition, setTooltipPosition] = useState({ x: 0, y: 0 });
-  const [autoRotate, setAutoRotate] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(() => !presentation || (!isStaticTheme && !window.matchMedia('(prefers-reduced-motion: reduce)').matches));
   const [showPeriodFilter, setShowPeriodFilter] = useState(false);
   const [internalDonutMode, setInternalDonutMode] = useState<DemographyDonutMode>('gender');
   const [ageTransitionToken, setAgeTransitionToken] = useState(0);
@@ -1197,6 +1216,17 @@ export default function DemographyChart({
   }, [donutMode, isStaticTheme]);
 
   const { genderData, patientTypeData, ageGroups } = useMemo(() => {
+    // Library panels provide aggregate counts only, including both perspectives per band.
+    if (presentation) {
+      const sum=(key:'male'|'female'|'newPatient'|'returningPatient')=>presentation.bands.reduce((n,b)=>n+b[key],0);
+      const count=sum('male')+sum('female');
+      return {
+        genderData:[{name:'M',value:sum('male'),color:presentation.groups[0].colorA},{name:'F',value:sum('female'),color:presentation.groups[0].colorB}],
+        patientTypeData:[{name:'New',value:sum('newPatient'),color:presentation.groups[1].colorA},{name:'Returning',value:sum('returningPatient'),color:presentation.groups[1].colorB}],
+        ageGroups:presentation.bands.map((band,i)=>({...band,count:band.male+band.female,
+          percentage:count ? (band.male+band.female)*100/count : 0,color:['#22d3ee','#38bdf8','#818cf8','#ec4899'][i]})),
+      };
+    }
     const raw = demographicData || [];
     let maleCount = 0;
     let femaleCount = 0;
@@ -1265,7 +1295,7 @@ export default function DemographyChart({
         { label: '< 25', count: countUnder25, percentage: totalAge > 0 ? (countUnder25 / totalAge) * 100 : 0, color: '#ec4899', ...(hasData ? ageSplitCounts['< 25'] : { male: 0, female: 0, newPatient: 0, returningPatient: 0 }) },
       ] as AgeGroup[],
     };
-  }, [demographicData, isLoaded]);
+  }, [demographicData, isLoaded, presentation]);
 
   const totalMale = genderData.find(x => x.name === 'M')?.value || 0;
   const totalFemale = genderData.find(x => x.name === 'F')?.value || 0;
@@ -1300,7 +1330,7 @@ export default function DemographyChart({
   const activeDonutData = donutMode === 'gender' ? genderData : patientTypeData;
   const activeDonutTotal = activeDonutData.reduce((sum, item) => sum + item.value, 0);
 
-  const hasDemographyData = isLoaded && demographicData.length > 0;
+  const hasDemographyData = isLoaded && (presentation ? activeDonutTotal > 0 : demographicData.length > 0);
 
   const safeSelectedMonth = Math.min(12, Math.max(1, selectedMonth));
 
@@ -1312,7 +1342,7 @@ export default function DemographyChart({
     return `${MONTHS[safeSelectedMonth - 1]} ${selectedYear}`;
   }, [safeSelectedMonth, selectedYear, ytdActive]);
 
-  if (isFullscreen && !isStaticTheme) {
+  if (isFullscreen && (!isStaticTheme || presentation)) {
     return (
       <div
         className="daily-3d-shell w-full h-full min-h-0 min-w-0 flex flex-col border rounded-xl overflow-hidden relative"
@@ -1340,14 +1370,14 @@ export default function DemographyChart({
               <div className="flex items-center gap-2">
                 <span className="h-2 w-2 shrink-0 rounded-full bg-cyan-300 shadow-[0_0_12px_rgba(34,211,238,1)] animate-pulse" />
                 <span className="truncate text-xs md:text-sm font-bold tracking-[0.22em] text-cyan-100 uppercase leading-none">
-                  Demography
+                  {presentation?.title ?? 'Demography'}
                 </span>
               </div>
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
               <div className="rounded-lg border border-cyan-400/25 bg-[#041426]/70 px-3 py-1.5 text-[10px] font-black tracking-[0.18em] text-cyan-100 shadow-[0_0_12px_rgba(34,211,238,.08)]">
-                {selectedYear}
+                {selectedYear || 'Sesuai filter'}
               </div>
 
               <button
@@ -1374,7 +1404,8 @@ export default function DemographyChart({
                 <span>{autoRotate ? 'ON' : 'OFF'}</span>
               </button>
 
-              <button
+              {presentation?.controls}
+              {onMonthChange && <button
                 type="button"
                 onClick={() => setShowPeriodFilter((prev) => !prev)}
                 className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[8px] font-black uppercase tracking-[0.12em] transition-all ${
@@ -1398,9 +1429,10 @@ export default function DemographyChart({
                 >
                   <path d="M6 9l6 6 6-6" />
                 </svg>
-              </button>
+              </button>}
 
               <button
+                type="button"
                 onClick={() => onExpand('demography')}
                 className="flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-400/40 text-cyan-200 transition-all hover:bg-cyan-400/10 hover:text-white"
                 title="Close fullscreen"
@@ -1413,7 +1445,7 @@ export default function DemographyChart({
           </div>
 
           {/* PERIOD FILTER - collapsed by default to save 3D canvas space */}
-          {!showPeriodFilter && (
+          {onMonthChange && !showPeriodFilter && (
             <div className="mt-2 flex items-center justify-center">
               <button
                 type="button"
@@ -1430,7 +1462,7 @@ export default function DemographyChart({
             </div>
           )}
 
-          {showPeriodFilter && (
+          {onMonthChange && showPeriodFilter && (
             <div className="demography-filter-panel mt-2 rounded-lg border border-cyan-400/15 bg-[#03111f]/45 px-2.5 py-2 backdrop-blur-md">
               <div className="flex flex-wrap items-center justify-center gap-1 md:gap-1.5">
                 <button
@@ -1523,7 +1555,7 @@ export default function DemographyChart({
                     : 'border border-transparent text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Gender
+                {presentation?.groups[0].label ?? 'Gender'}
               </button>
               <button
                 type="button"
@@ -1534,7 +1566,7 @@ export default function DemographyChart({
                     : 'border border-transparent text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Patient Type
+                {presentation?.groups[1].label ?? 'Patient Type'}
               </button>
             </div>
           </div>
@@ -1558,6 +1590,7 @@ export default function DemographyChart({
                 onPointerMissed={() => setHover3D(null)}
               >
                 <Demography3DScene
+                  presentation={presentation}
                   male={totalMale}
                   female={totalFemale}
                   newPatient={totalNewPatient}
@@ -1579,7 +1612,7 @@ export default function DemographyChart({
                   No Data
                 </div>
                 <div className="mt-2 text-[10px] tracking-wider text-slate-600">
-                  No demographic data for selected period
+                  {presentation ? 'Tidak ada data untuk periode ini' : 'No demographic data for selected period'}
                 </div>
               </div>
             </div>
@@ -1598,7 +1631,7 @@ export default function DemographyChart({
             >
               <div className="flex items-center justify-between border-b border-cyan-300/20 pb-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-cyan-200">
-                  {hover3D.type === 'gender'
+                  {presentation ? (hover3D.type==='age' ? presentation.distribution : presentation.groups[donutMode==='gender'?0:1].label) : hover3D.type === 'gender'
                     ? 'Gender'
                     : hover3D.type === 'patient_type'
                     ? 'Patient Type'

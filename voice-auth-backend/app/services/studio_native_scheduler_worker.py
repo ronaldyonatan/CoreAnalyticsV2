@@ -4,7 +4,7 @@ import os
 import signal
 import sys
 import time
-import psycopg
+from app.services.core_pg_pool import connect as pg_connect
 
 from app.services.studio_native_pipeline_worker_main import configuration,check_privileges
 
@@ -41,7 +41,7 @@ def main():
     if os.getenv('C1_SCHEDULER_ENABLED')!='YES_LOCAL_ONLY':
         raise RuntimeError('SCHEDULER_NATIVE_DISABLED')
     options,_=configuration(os.environ)
-    connect=lambda:psycopg.connect(**options)
+    connect=lambda:pg_connect(**options)
     preflight(connect)
     if args.mode=='check':
         print('PASS_NATIVE_SCHEDULER_WORKER_PREFLIGHT',flush=True);return 0

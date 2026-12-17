@@ -43,3 +43,5 @@
 
 @import './components/data-datasets.css';
 @import './components/dashboard-new-themes.css';
+@import './components/presentation.css';
+@import './components/dashboard-presentation.css';

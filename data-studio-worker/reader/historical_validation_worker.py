@@ -4,17 +4,42 @@ This module deliberately neither claims permissions nor publishes snapshots by
 itself. The store must atomically claim work, pin both artifacts, verify their
 manifests, and compare-and-swap the policy generation on completion.
 """
+import logging
+
 from historical_diff import compare_historical
+
+
+log = logging.getLogger('historical_validation')
+_SETUP_CODES = {
+    'VALIDATION_KEY_INVALID', 'VALIDATION_COLUMN_INVALID', 'VALIDATION_CUTOFF_INVALID',
+    'VALIDATION_SNAPSHOT_INCOMPLETE', 'VALIDATION_SCHEMA_CHANGED',
+    'VALIDATION_DATE_TYPE_INVALID', 'VALIDATION_NULL_KEY_OR_DATE', 'VALIDATION_DUPLICATE_KEY',
+    'VALIDATION_VERSION_MISMATCH', 'VALIDATION_OUTPUT_INVALID', 'VALIDATION_LOCK_INVALID',
+    'PARQUET_ARTIFACT_INVALID', 'PARQUET_OUTPUT_NOT_FOUND', 'PARQUET_REQUEST_INVALID',
+}
+
+
 def process_one(store):
     job = store.claim()
     if job is None:
         return False
     if job.get('mode') == 'setup':
+        stage = 'snapshot'
         try:
             with store.pinned_artifacts(job) as (active, candidate):
+                stage = 'baseline'
                 compare_historical(active,candidate,job['keys'],job['date_column'],job['cutoff'],limit=1)
-                store.setup_finish(job,True)
-        except Exception:
+                stage = 'activation'
+                if not store.setup_finish(job,True):
+                    log.warning('Setup rejected dataset=%s generation=%s stage=%s',
+                                job.get('dataset_id'), job['generation'], stage)
+        except Exception as exc:
+            # Raw DuckDB, OSS and PostgreSQL errors may include rows, SQL or credentials.
+            code = exc.args[0] if isinstance(exc, ValueError) and exc.args else None
+            if not isinstance(code, str) or code not in _SETUP_CODES:
+                code = type(exc).__name__
+            log.error('Setup failed dataset=%s generation=%s stage=%s code=%s',
+                      job.get('dataset_id'), job['generation'], stage, code)
             store.setup_finish(job,False)
         return True
     review = None

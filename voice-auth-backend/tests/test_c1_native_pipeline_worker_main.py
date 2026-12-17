@@ -38,8 +38,11 @@ class WorkerConfigurationTests(unittest.TestCase):
         def exercise(rows):
             conn.execute.side_effect = [Mock(fetchone=Mock(return_value=row)) for row in rows]
             check_privileges(conn,direct_sources=True)
-        exercise([good] + [(False,)]*7 + [(True,)]*(len(FUNCTIONS)+4) + [(False,)])
+        # Membership plus five protected tables and both lease snapshots.
+        restricted = [good] + [(False,)]*8
+        exercise(restricted + [(True,)]*(len(FUNCTIONS)+5) + [(False,)])
         with self.assertRaisesRegex(RuntimeError,'PIPELINE_WORKER_FUNCTION_GRANT_MISSING'):
-            exercise([good] + [(False,)]*7 + [(True,)]*len(FUNCTIONS) + [(False,)])
-        with self.assertRaisesRegex(RuntimeError,'PIPELINE_WORKER_TABLE_PRIVILEGE_INVALID'):
-            exercise([good] + [(False,)]*6 + [(True,)])
+            exercise(restricted + [(True,)]*len(FUNCTIONS) + [(False,)])
+        for index in (6, 7):
+            with self.subTest(index=index), self.assertRaisesRegex(RuntimeError,'PIPELINE_WORKER_TABLE_PRIVILEGE_INVALID'):
+                exercise([good] + [(False,)]*index + [(True,)])

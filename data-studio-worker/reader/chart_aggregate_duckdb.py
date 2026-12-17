@@ -6,6 +6,7 @@ using the same reader-side resolution as /internal/output-page. Never use a
 path from request JSON. Requires duckdb installed in the reader environment.
 """
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import duckdb
 from chart_calculated_columns import calculated_projection
 
@@ -23,7 +24,11 @@ def aggregate_parquet(artifact_dir:Path, spec:dict, row_access=None):
     if not files or len(files)>10000: raise ValueError('CHART_ARTIFACT_INVALID')
     # Reader-side path is trusted, never taken from browser input.
     con=duckdb.connect(':memory:',config={'threads':'2'})
+    scratch = TemporaryDirectory(prefix='chart-aggregate-')
     try:
+        # DuckDB may spill DISTINCT groups for an unfiltered chart. Never write
+        # into the reader application directory or share files across requests.
+        con.execute("SET temp_directory = ?", [scratch.name])
         con.execute("SET memory_limit='512MB'")
         con.execute("SET max_temp_directory_size='1GB'")
         trusted_files='['+','.join("'"+str(f).replace("'","''")+"'" for f in files)+']'
@@ -89,7 +94,12 @@ def aggregate_parquet(artifact_dir:Path, spec:dict, row_access=None):
         sql=prefix+'SELECT '+', '.join(selects)+' FROM '+table
         if where:sql+=' WHERE '+' AND '.join(where)
         if group:sql+=' GROUP BY '+group
-        sql+=' ORDER BY '+order+f' LIMIT {limit+1}'
+        if 'panel' in spec or spec.get('chart_type') in ('calendar_combo', 'profile_mix'):
+            from chart_panels import panel_query
+            sql = panel_query(spec, cols, q, prefix, table, where, params, NUMERIC)
+        else:
+            sql+=' ORDER BY '+order
+        sql+=f' LIMIT {limit+1}'
         try:
             result=con.execute(sql,params).fetchall()
         except (duckdb.BinderException, duckdb.ParserException, duckdb.ConversionException, duckdb.OutOfRangeException):
@@ -101,4 +111,6 @@ def aggregate_parquet(artifact_dir:Path, spec:dict, row_access=None):
                          'value':float(x[2]) if x[2] is not None else None}
                         for x in result[:limit]],
                 'truncated':len(result)>limit,'source_kind':'PARQUET','is_sample':False}
-    finally:con.close()
+    finally:
+        con.close()
+        scratch.cleanup()

@@ -15,7 +15,7 @@ TEXT_TYPES = frozenset({'char','varchar','nchar','nvarchar','uniqueidentifier'})
 DATE_TYPES = frozenset({'date','datetime','datetime2','smalldatetime','datetimeoffset'})
 ALLOWED_TYPES = NUMERIC_TYPES | TEXT_TYPES | DATE_TYPES
 AGGREGATIONS = frozenset({'count', 'sum', 'avg', 'min', 'max'})
-CHART_TYPES = frozenset({'filter_dropdown','filter_date','bar','column','line','area','pie','donut','table','kpi','stacked','grouped','composed','treemap','radial','lollipop','waterfall','waffle','funnel','bullet','stacked100','area100','heatmap','radar','pareto','step','cumulative_line','cumulative_bar','variance','slope','combo','progress'})
+CHART_TYPES = frozenset({'filter_dropdown','filter_date','bar','column','line','area','pie','donut','table','kpi','stacked','grouped','composed','treemap','radial','lollipop','waterfall','waffle','funnel','bullet','stacked100','area100','heatmap','radar','pareto','step','cumulative_line','cumulative_bar','variance','slope','combo','progress','calendar_combo','profile_mix'})
 ORDERED_CHART_TYPES = frozenset({'cumulative_line','cumulative_bar','variance','slope'})
 FILTER_OPERATORS = frozenset({'eq','neq','contains','gt','gte','lt','lte'})
 
@@ -28,7 +28,7 @@ class ChartQueryError(ValueError):
 def parse_chart_spec(value, *, allow_stored=False):
     if not isinstance(value, dict) or set(value) - {
         'dataset_id','dataset_kind','dimension','measure','series','aggregation',
-        'filters','sort','limit','chart_type','properties','custom_columns'
+        'filters','sort','limit','chart_type','properties','custom_columns','panel'
     } or not {'dataset_id','dataset_kind','dimension','aggregation','chart_type'} <= set(value):
         raise ChartQueryError('CHART_QUERY_INVALID')
     for field in ('dataset_id','dataset_kind','dimension','aggregation','chart_type'):
@@ -69,6 +69,10 @@ def parse_chart_spec(value, *, allow_stored=False):
         raise ChartQueryError('CHART_SERIES_UNSUPPORTED')
     if value['chart_type'] in ('stacked','grouped','stacked100','area100','heatmap','combo') and not value.get('series'):
         raise ChartQueryError('CHART_SERIES_REQUIRED')
+    if 'panel' in value or value['chart_type'] in ('calendar_combo', 'profile_mix'):
+        from app.services.studio_chart_panels import validate_panel
+        if not allow_stored or not validate_panel(value):
+            raise ChartQueryError('CHART_PANEL_INVALID')
     limit = value.get('limit', 30)
     if type(limit) is not int or not 1 <= limit <= MAX_RESULTS:
         raise ChartQueryError('CHART_LIMIT_INVALID')
@@ -91,16 +95,20 @@ def parse_chart_spec(value, *, allow_stored=False):
         clean.append(f)
     properties=value.get('properties')
     if properties is not None:
-        allowed={'showXAxis','showYAxis','showGrid','showLegend','showTooltip','showDataLabels','showTitle','xAxisLabel','yAxisLabel','legendPosition','numberFormat','tableTextAlign','currencySymbol','decimals','divideBy','negativeParentheses','fontSize','chartHeight','noDataMessage','colorDirection','gaugeTarget','fullscreen3d','orientation','trendStyle','trendMarkers','varianceMode','comboLineSeries','slopeStart','slopeEnd','dateMode'}
+        allowed={'showXAxis','showYAxis','showGrid','showLegend','showTooltip','showDataLabels','showTitle','xAxisLabel','yAxisLabel','legendPosition','numberFormat','tableTextAlign','currencySymbol','decimals','divideBy','negativeParentheses','fontSize','chartHeight','noDataMessage','colorDirection','gaugeTarget','fullscreen3d','orientation','trendStyle','trendMarkers','varianceMode','comboLineSeries','slopeStart','slopeEnd','dateMode',
+                 'calendarGrain','columnStyle','columnColor','pie3dStyle'}
         if not isinstance(properties,dict) or len(properties)>len(allowed) or set(properties)-allowed:
             raise ChartQueryError('CHART_PROPERTIES_INVALID')
         enums={'orientation':{'vertical','horizontal'},'trendStyle':{'linear','smooth','step'},
-               'varianceMode':{'absolute','percent'},'tableTextAlign':{'left','center','right'},'dateMode':{'range','month'}}
+               'varianceMode':{'absolute','percent'},'tableTextAlign':{'left','center','right'},'dateMode':{'range','month'},
+               'calendarGrain':{'day','week','month'},'columnStyle':{'standard','compact'},'pie3dStyle':{'bars','pie'}}
         for key,val in properties.items():
             if key.startswith('show') or key in ('negativeParentheses','fullscreen3d','trendMarkers'):
                 valid=type(val) is bool
             elif key in ('decimals','fontSize','chartHeight','divideBy','gaugeTarget'):
                 valid=type(val) is int and 0<=val<=1000000000
+            elif key == 'columnColor':
+                valid=isinstance(val,str) and re.fullmatch(r'#[0-9a-fA-F]{6}',val) is not None
             elif key in enums:
                 valid=isinstance(val,str) and val in enums[key]
             elif key in ('comboLineSeries','slopeStart','slopeEnd'):

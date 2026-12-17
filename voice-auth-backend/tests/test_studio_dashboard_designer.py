@@ -24,6 +24,103 @@ DOCUMENT_V2 = {'version':2,'pages':[{'id':PAGE,'name':'Overview'}],
 
 
 class DashboardTests(unittest.TestCase):
+    def test_company_reports_are_local_panel_references_not_query_definitions(self):
+        doc = copy.deepcopy(DOCUMENT_V2)
+        panel = doc['cards'].pop()
+        del panel['chart_id']
+        panel['report'] = 'quarterly'
+        source = dict(panel, id=USER, title='Healthcare', report='healthcare', y=8,
+                      mappings=[{'target_card_id':CARD, 'target_column':'HealthcareID'}])
+        doc['company_panels'] = [source, panel]
+        doc['presentation'] = [dict(page_id=PAGE, voice=True, layout=True, fade=True,
+            compare_id=USER, sync_period=True, direction='columns',
+            charts=[dict(card_id=CARD, enabled=True, alias='Pendapatan')])]
+        self.assertEqual(service.validate_document(copy.deepcopy(doc)), doc)
+        for change in [dict(report='unknown'), dict(chart_id=CHART), dict(id=USER),
+                       dict(endpoint='untrusted'), dict(drill_path=['Amount']), dict(page_id=FRAME)]:
+            with self.subTest(change=change), self.assertRaises(service.DashboardError):
+                service.validate_document(dict(doc, company_panels=[source,dict(panel,**change)]))
+        with self.assertRaises(service.DashboardError):
+            service.validate_document(dict(doc,cards=[panel],company_panels=[source]))
+
+    def test_presentation_is_optional_and_scoped_to_its_page(self):
+        doc = copy.deepcopy(DOCUMENT_V2)
+        self.assertNotIn('presentation', service.validate_document(doc))
+        source = dict(doc['cards'][0], id=USER, title='Cabang', y=8,
+                      mappings=[{'target_card_id':CARD, 'target_column':'Branch'}])
+        doc['cards'].append(source)
+        doc['global_filters'] = []
+        page = dict(page_id=PAGE, voice=True, layout=True, fade=False, compare_id=USER,
+                    sync_period=True, direction='columns',
+                    charts=[dict(card_id=CARD, enabled=True, alias='Pendapatan')])
+        doc['presentation'] = [page]
+        self.assertEqual(service.validate_document(json.loads(json.dumps(doc))), doc)
+        for change in [dict(voice='true'), dict(direction='bad'), dict(compare_id=CARD),
+                       dict(compare_id=FRAME), dict(page_id=BLOCK), dict(transcript='private'),
+                       dict(charts=page['charts'] * 2),
+                       dict(charts=[dict(page['charts'][0], alias='a' * 81)]),
+                       dict(charts=[dict(page['charts'][0], card_id=BLOCK)])]:
+            with self.subTest(change=change), self.assertRaises(service.DashboardError):
+                service.validate_document(dict(doc, presentation=[dict(page, **change)]))
+        doc['pages'].append({'id':CHART,'name':'Second'})
+        source['page_id']=CHART
+        with self.assertRaises(service.DashboardError):
+            service.validate_document(doc)
+
+    def test_card_background_mode_preserves_existing_documents(self):
+        doc = copy.deepcopy(DOCUMENT_V2)
+        self.assertNotIn('background_mode', service.validate_document(doc)['cards'][0])
+        for mode in ('theme', 'custom'):
+            doc['cards'][0]['background_mode'] = mode
+            self.assertEqual(service.validate_document(doc)['cards'][0]['background_mode'], mode)
+        doc['cards'][0]['background_mode'] = 'invalid'
+        with self.assertRaises(service.DashboardError):
+            service.validate_document(doc)
+
+    def test_theme_background_round_trip_and_invalid_color(self):
+        doc = copy.deepcopy(DOCUMENT_V2)
+        doc['style']['background'] = 'theme'
+        self.assertEqual(service.validate_document(doc)['style']['background'], 'theme')
+        doc['style']['background'] = 'url(https://example.com)'
+        with self.assertRaises(service.DashboardError):
+            service.validate_document(doc)
+
+    def test_html_slot_bindings_and_filter_controls(self):
+        doc = copy.deepcopy(DOCUMENT_V2)
+        block = doc['blocks'][0]
+        block.update(kind='html', text='<header><div data-slot="period"></div></header>', slots={'period':CARD})
+        for mode in ('month','year','healthcare'):
+            doc['cards'][0]['control'] = mode
+            self.assertEqual(service.validate_document(doc), doc)
+        for invalid in ({'slots':{'period':FRAME}}, {'slots':{'missing':CARD}},
+                        {'text':block['text']*2}, {'text':block['text']+'<script>run()</script>'},
+                        {'text':'<div data-slot="period" onclick="run()"></div>'}):
+            broken = copy.deepcopy(doc)
+            broken['blocks'][0].update(invalid)
+            with self.assertRaises(service.DashboardError):
+                service.validate_document(broken)
+        doc['cards'][0]['control']='other'
+        with self.assertRaises(service.DashboardError):
+            service.validate_document(doc)
+
+    def test_dashboard_components_bind_cards_on_the_same_page_once(self):
+        doc = copy.deepcopy(DOCUMENT_V2)
+        block = doc['blocks'][0]
+        block.update(kind='daily-header', sources=[CARD])
+        self.assertEqual(service.validate_document(doc), doc)
+        block.update(kind='daily-kpis', metrics=['LASER','ADM'])
+        self.assertEqual(service.validate_document(doc), doc)
+        for invalid in ({'metrics':[]}, {'metrics':['ADM','ADM']}, {'metrics':['OTHER']},
+                        {'sources':[CARD,CARD]}, {'sources':[FRAME]}, {'sources':'invalid'}):
+            broken = copy.deepcopy(doc)
+            broken['blocks'][0].update(invalid)
+            with self.assertRaises(service.DashboardError):
+                service.validate_document(broken)
+        doc['pages'].append({'id':USER,'name':'Other'})
+        block['page_id'] = USER
+        with self.assertRaises(service.DashboardError):
+            service.validate_document(doc)
+
     def setUp(self):
         app = Flask(__name__)
         app.register_blueprint(routes.studio_dashboard_designer_bp)

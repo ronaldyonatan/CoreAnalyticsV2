@@ -10,7 +10,7 @@ export const FRAME_PRESETS = [
   { id: 'right', label: '2/3 + 1/3', widths: [8, 4] },
 ] as const;
 export function makeFrames(widths: readonly number[], occupied: readonly Pick<Frame, 'y' | 'h'>[], height: number, makeId: () => string): Frame[] {
-  if (!widths.length || widths.reduce((a, b) => a + b, 0) !== 12 || widths.some(w => !Number.isInteger(w) || w < 2) || !Number.isInteger(height) || height < 3 || height > 20) throw new Error('INVALID_LAYOUT_PRESET');
+  if (!widths.length || widths.reduce((a, b) => a + b, 0) !== 12 || widths.some(w => !Number.isInteger(w) || w < 2) || !Number.isInteger(height) || height < 2 || height > 20) throw new Error('INVALID_LAYOUT_PRESET');
   const y = occupied.reduce((bottom, item) => Math.max(bottom, item.y + item.h), 0);
   let x = 0;
   return widths.map(w => { const frame = { id: makeId(), x, y, w, h: height }; x += w; return frame; });

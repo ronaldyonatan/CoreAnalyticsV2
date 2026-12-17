@@ -5921,7 +5921,7 @@ export default function LoginPortal({
               ${
                 phase === 'charging' || phase === 'portal' || phase === 'flash'
                   ? 'translate-x-0'
-                  : 'lg:translate-x-[23vw]'
+                  : 'lg:translate-x-[var(--login-orb-offset,23vw)]'
               }
             `}
           />
@@ -5938,7 +5938,7 @@ export default function LoginPortal({
                   ? 'duration-1000 scale-[1.40] opacity-100 translate-x-0'
                   : phase === 'flash'
                   ? 'duration-200 scale-[3.60] opacity-0 translate-x-0'
-                  : 'duration-700 scale-100 opacity-100 lg:translate-x-[23vw]'
+                  : 'duration-700 scale-100 opacity-100 lg:translate-x-[var(--login-orb-offset,23vw)]'
               }`}
             >
               {themeId === 'lunar-dawn' ? <SolarEmberCore /> : themeId === 'jec-skywave' ? <SupernovaCore /> : themeId === 'saturn-veil' ? <SaturnCore /> : <div className="login-solaris-core">
@@ -5979,7 +5979,7 @@ export default function LoginPortal({
                   ? 'duration-1000 scale-[1.42] opacity-100 translate-x-0'
                   : phase === 'flash'
                   ? 'duration-200 scale-[3.65] opacity-0 translate-x-0'
-                  : 'duration-700 scale-100 opacity-100 lg:translate-x-[23vw]'
+                  : 'duration-700 scale-100 opacity-100 lg:translate-x-[var(--login-orb-offset,23vw)]'
               }`}
             >
               <AuroraOrbVisual
@@ -6002,7 +6002,7 @@ export default function LoginPortal({
                   ? 'duration-1000 scale-[1.38] opacity-100 translate-x-0'
                   : phase === 'flash'
                   ? 'duration-200 scale-[3.45] opacity-0 translate-x-0'
-                  : 'duration-700 scale-100 opacity-100 lg:translate-x-[23vw]'
+                  : 'duration-700 scale-100 opacity-100 lg:translate-x-[var(--login-orb-offset,23vw)]'
               }`}
             >
               <JecBrandOrb
@@ -6023,7 +6023,7 @@ export default function LoginPortal({
                   ? 'scale-[1.30] opacity-100 translate-x-0'
                   : phase === 'flash'
                   ? 'scale-[3.20] opacity-0 translate-x-0'
-                  : 'scale-100 opacity-100 lg:translate-x-[23vw]'
+                  : 'scale-100 opacity-100 lg:translate-x-[var(--login-orb-offset,23vw)]'
               }`}
             >
               <div className="login-static-core">
@@ -6089,7 +6089,7 @@ export default function LoginPortal({
                   phase === 'portal' ||
                   phase === 'flash'
                     ? 'opacity-0 translate-x-0'
-                    : 'opacity-100 lg:translate-x-[23vw]'
+                    : 'opacity-100 lg:translate-x-[var(--login-orb-offset,23vw)]'
                 }
               `}
             >
@@ -6126,7 +6126,7 @@ export default function LoginPortal({
               ${
                 phase === 'charging' || phase === 'portal' || phase === 'flash'
                   ? 'translate-x-0 translate-y-5 opacity-0'
-                  : 'opacity-100 lg:translate-x-[23vw]'
+                  : 'opacity-100 lg:translate-x-[var(--login-orb-offset,23vw)]'
               }
             `}
           >

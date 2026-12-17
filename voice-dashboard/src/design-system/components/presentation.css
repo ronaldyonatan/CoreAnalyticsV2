@@ -1,0 +1,97 @@
+/* Preserve the desktop composition as a unit. The atmosphere, tours, dialogs
+   and working screens stay in viewport coordinates. */
+@supports (zoom: tan(atan2(100vw, 1px))) {
+  @media (min-width: 1081px) {
+    .studio-workspace.is-full-page:is(.studio-universe-workspace, .lobby-command-workspace),
+    .ea-shell > .ea-main:has(> .ea-atlas),
+    .core-universe-scene > .ds-release-badge--workspace,
+    .login-portal-root {
+      --scene-width: 1346px;
+      --scene-height: 720px;
+      /* atan2 followed by tan gives a unitless ratio on browsers that
+         support zoom but cannot yet divide two CSS lengths directly. */
+      --scene-scale: min(tan(atan2(100vw, var(--scene-width))), tan(atan2(100dvh, var(--scene-height))));
+    }
+
+    .studio-workspace.is-full-page:is(.studio-universe-workspace, .lobby-command-workspace) > .studio-content,
+    .ea-shell > .ea-main:has(> .ea-atlas),
+    .login-portal-root > .login-main-layout {
+      zoom: var(--scene-scale);
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      width: var(--scene-width);
+      height: var(--scene-height);
+    }
+
+    .studio-workspace.is-full-page:is(.studio-universe-workspace, .lobby-command-workspace) > .studio-content {
+      overflow: visible;
+    }
+    .studio-workspace.is-full-page:is(.studio-universe-workspace, .lobby-command-workspace) .studio-command {
+      padding-inline: calc(var(--scene-width) * .03);
+    }
+    .studio-workspace.is-full-page:is(.studio-universe-workspace, .lobby-command-workspace) .studio-command-heading h1 {
+      font-size: calc(var(--scene-width) * .022);
+    }
+    .studio-workspace.is-full-page .lobby-command {
+      padding-top: calc(var(--scene-width) * .023);
+    }
+    .lobby-command-workspace.is-full-page .lobby-command-tools {
+      top: calc(var(--scene-width) * .02);
+      right: calc(var(--scene-width) * .03);
+    }
+    .studio-universe-workspace.is-full-page > .studio-workspace-header {
+      zoom: var(--scene-scale);
+      top: calc(50% - var(--scene-height) / 2 + 26px);
+      right: calc(50% - var(--scene-width) * .47);
+    }
+    .core-universe-scene:has(.studio-universe-workspace, .lobby-command-workspace, .ea-atlas) > .ds-release-badge--workspace {
+      zoom: var(--scene-scale);
+    }
+    :is(.studio-universe-workspace, .lobby-command-workspace, .ea-atlas, .login-portal-root) .login-static-core {
+      width: calc(var(--scene-width) * .25);
+    }
+
+    /* Only the Strategy Atlas uses presentation sizing, never its editors. */
+    .ea-shell > .ea-main:has(> .ea-atlas) {
+      --scene-width: 1440px;
+      --scene-height: 848px; /* Leave room for the version button below the summary. */
+      padding: 18px 48px;
+      overflow-x: hidden;
+    }
+    .ea-main:has(> .ea-atlas) .ea-intro { margin-bottom: 10px; }
+    .ea-main:has(> .ea-atlas) .ea-intro h1 { font-size: 49px; }
+    .ea-main > .ea-atlas { height: 370px; }
+    .ea-main > .ea-atlas::before { inset-inline: -48px; }
+    .ea-main > .ea-atlas .ea-orb { width: 302px; }
+    .ea-main > .ea-atlas .ea-node { min-width: max-content; max-width: 10rem; }
+    .ea-main > .ea-atlas .ea-node-full { display: inline; }
+    .ea-main > .ea-atlas .ea-node-short { display: none; }
+    .ea-main > .ea-atlas .ea-node small { display: block; }
+
+    /* Keep the compact login layout when the physical monitor is much taller. */
+    .login-portal-root > :is(.login-top-hud, .login-hud-divider) {
+      zoom: var(--scene-scale);
+      left: calc(50% - var(--scene-width) / 2 + 2.5rem);
+      right: calc(50% - var(--scene-width) / 2 + 2.5rem);
+      top: calc(50% - var(--scene-height) / 2 + 1.25rem);
+    }
+    .login-portal-root > .login-hud-divider {
+      top: calc(50% - var(--scene-height) / 2 + 70px);
+    }
+    .login-portal-root > .login-main-layout {
+      --login-orb-offset: calc(var(--scene-width) * .23);
+      overflow-y: auto;
+    }
+    .login-portal-root .login-left-panel { padding: 78px 40px 10px !important; }
+    .login-portal-root .login-left-content { max-width: 450px !important; }
+    .login-portal-root .login-brand-logo { width: 190px !important; }
+    .login-portal-root .login-brand-subtitle { font-size: 10px !important; margin-top: 2px !important; line-height: 1.25 !important; }
+    .login-portal-root .login-hud-surface { margin-top: 7px !important; }
+    .login-portal-root .login-solaris-core-stage .login-solaris-core { width: 410px; }
+    .login-portal-root .login-jec-orb-stage .jec-brand-orb { width: calc(var(--scene-width) * .27); }
+    .login-portal-root .login-aurora-orb-stage { transform: scale(.76); }
+    .login-portal-root .login-core-layer > .w-screen { width: 100%; height: 100%; }
+    .login-portal-root .login-tour-replay { zoom: var(--scene-scale); }
+  }
+}

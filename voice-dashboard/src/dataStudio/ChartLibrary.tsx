@@ -1,6 +1,5 @@
 import OwnershipGrid from './OwnershipGrid';
 import './ownership-all-modules.css';
-import OwnershipPicker from './OwnershipPicker';
 import { UniverseRefreshButton } from '../design-system/components/universe/UniverseRefreshButton';
 import { UniverseTable, UniverseInspector, UniverseToolbar, UniverseField, UniverseFormSection, UniverseCatalogHeader } from '../design-system/components/universe';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -9,10 +8,13 @@ import type { DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { loadDatasetCatalog, parquetPreviewUrl, isNativeDataset, isNativeStoredDataset, isNativePipelineOutput, nativeDatasetUrl, nativeProviderTrial } from './datasetCatalog';
 import type { CatalogDataset } from './datasetCatalog';
+import { blankPanel, panelIssue, piePanel, supportsPanel3D } from './visualization/panelConfig';
+import { PanelEditor } from './visualization/PanelEditor';
 import { SharedChart } from './visualization/SharedChart';
+import { useTheme } from '../theme/ThemeContext';
 import { Chart3DFullscreen, isChart3DSupported } from './chart3d/Chart3DFullscreen';
 import ChartCalculatedColumns from './ChartCalculatedColumns';
-import { CHART_KINDS, emptyConfig, defaultChartProperties, chartColumns } from './visualization/chartTypes';
+import { CHART_KINDS, emptyConfig, defaultChartProperties, chartColumns, chartQuerySpec } from './visualization/chartTypes';
 import type {
   ChartConfig,
   ChartProperties,
@@ -40,6 +42,7 @@ const OPERATORS: Array<{ value: ChartFilterOperator; label: string }> = [
 
 const CHART_GROUPS: Array<{ name: string; kinds: ChartKind[] }> = [
   { name: 'Filter Cards', kinds: ['filter_dropdown', 'filter_date'] },
+  { name: 'Grafik gabungan', kinds: ['calendar_combo', 'profile_mix'] },
   { name: 'Besaran & Peringkat', kinds: ['column', 'bar', 'grouped', 'lollipop', 'pareto'] },
   { name: 'Perjalanan Nilai', kinds: ['line', 'step', 'area', 'cumulative_line', 'cumulative_bar', 'variance', 'waterfall'] },
   { name: 'Profil & Perbandingan', kinds: ['radar', 'slope', 'combo', 'composed'] },
@@ -151,7 +154,8 @@ function ChartThumbnail({ kind }: { kind: ChartKind }) {
           {kind === 'donut' && <circle cx="32" cy="21" r="9" className="ca-chart-thumb-hole" />}
         </>
       )}
-      {kind === 'composed' && <>
+      {kind === 'profile_mix' && <><circle cx="17" cy="21" r="11" stroke="#818cf8" strokeWidth="5" fill="none"/><path d="M17 10a11 11 0 0 0 0 22M35 12h21M35 21h15M35 30h19" stroke="#ec4899" strokeWidth="5" fill="none"/></>}
+      {(kind === 'composed' || kind === 'calendar_combo') && <>
         <path d="M4 37H60" stroke="currentColor" opacity=".22" />
         {[8,21,34,47].map((x,i)=><rect key={x} x={x} y={22-i*4} width="8" height={15+i*4} rx="1" fill="#53B7DC" opacity=".8"/>)}
         <path d="M7 19 24 25 37 10 51 15" stroke="#E5B35A" strokeWidth="2.7" strokeLinejoin="round" strokeLinecap="round"/>
@@ -230,7 +234,7 @@ function ImportedChartPreview({ chart, onClose }: { chart: SavedChart; onClose: 
     </header>
     {error && <p role="alert">Pratinjau lokal tidak tersedia ({error}).</p>}
     {!result && !error && <p role="status">Menghitung hasil dari Parquet lokal…</p>}
-    {result && <SharedChart kind={chart.config.chart_type} rows={result.rows} title={chart.name}
+    {result && <SharedChart truncated={result.truncated} panel={chart.config.panel} kind={chart.config.chart_type} rows={result.rows} title={chart.name}
       height={Math.min(properties.chartHeight, 540)} properties={properties}/>}
     {result?.truncated && <p role="status">Tampilan mengikuti batas Top N chart.</p>}
   </dialog>;
@@ -270,9 +274,11 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
   const [typeSearch, setTypeSearch] = useState('');
   const [openTypeGroups, setOpenTypeGroups] = useState<string[]>([CHART_GROUPS[0].name]);
   const [closedSearchGroups, setClosedSearchGroups] = useState<string[]>([]);
-  const [showTable, setShowTable] = useState(true);
-  const [showSettings, setShowSettings] = useState(true);
+  const [showTable, setShowTable] = useState(false);
+  const [showSettingsFields, setShowSettingsFields] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [showChartTypes, setShowChartTypes] = useState(true);
+  const [showDataset, setShowDataset] = useState(true);
   const [fullCanvas, setFullCanvas] = useState(false);
   const [fullscreenView, setFullscreenView] = useState<'2d' | '3d'>('2d');
   const [dragged, setDragged] = useState('');
@@ -283,17 +289,12 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
   const monthFilter = config.chart_type === 'filter_date' && props.dateMode === 'month';
   const selectedDataset = catalog.find(item => item.dataset_id === config.dataset_id);
   const nativeSource = nativeProviderTrial || Boolean(isNativeDataset(selectedDataset) || isNativePipelineOutput(selectedDataset) || config.dataset_kind === 'STORED');
-  // Progress requires its explicit target during query validation.
-  const querySpec = useMemo(() => {
-    const { properties, ...query } = config;
-    return config.chart_type === 'progress'
-      ? { ...query, properties: { gaugeTarget: properties?.gaugeTarget ?? 0 } }
-      : query;
-  }, [config]);
+  const querySpec = useMemo(() => chartQuerySpec(config), [config]);
   const signature = JSON.stringify(querySpec);
   const isFilterCard = config.chart_type === 'filter_dropdown' || config.chart_type === 'filter_date';
   const isDateColumn = (type: string) => /^(date|datetime|datetime2|smalldatetime|datetimeoffset|timestamp)(?:\b|\()/i.test(type);
-  const ready = Boolean(config.dataset_id && (config.chart_type === 'kpi' || config.dimension)
+  const issue = panelIssue(config,columns);
+  const ready = Boolean(!issue && config.dataset_id && (config.chart_type === 'kpi' || config.dimension)
     && (config.aggregation === 'count' || config.measure)
     && (!['grouped','stacked','stacked100','area100','heatmap','combo'].includes(config.chart_type) || config.series)
     && (!['pie','donut','kpi','pareto','progress'].includes(config.chart_type) || !config.series)
@@ -307,6 +308,16 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
     && (!config.measure || columns.some(c => c.name === config.measure))
     && (!config.series || columns.some(c => c.name === config.series)));
   const validResults = ready && querySignature === signature ? results : null;
+  const seriesLabel = (series:string|null) => {
+    const p=config.panel;
+    if (!series) return '—';
+    if (p?.type==='pie'||p?.type==='donut') return p.metrics[Number(series.slice(1))]?.label ?? series;
+    if (p?.type==='calendar_combo') {
+      if (series==='line') return p.line.label;
+      if (series.startsWith('bar')) return p.bars[Number(series.slice(3))]?.label ?? series;
+    }
+    return series;
+  };
   const resultSeries = Array.from(new Set(validResults?.rows.map(row => row.series).filter((value): value is string => Boolean(value))));
   const resultCategories = Array.from(new Set(validResults?.rows.map(row => row.dimension)));
   const updateProp = <K extends keyof ChartProperties>(key: K, value: ChartProperties[K]) => {
@@ -319,14 +330,15 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
   const toggle = (key: keyof ChartProperties, label: string) => <label className="ca-chart-prop-check"><span>{label}</span><input type="checkbox" checked={Boolean(props[key])} onChange={e => updateProp(key, e.target.checked as never)} /></label>;
   const textField = (key: keyof ChartProperties, label: string) => <UniverseField className="ca-chart-setting-control"><span>{label}</span><input maxLength={100} value={String(props[key])} onChange={e => updateProp(key, e.target.value as never)} /></UniverseField>;
   const numberField = (key: keyof ChartProperties, label: string, min: number, max: number) => <UniverseField className="ca-chart-setting-control"><span>{label}</span><input type="number" min={min} max={max} value={Number(props[key])} onChange={e => updateProp(key, Math.round(Math.max(min,Math.min(max,Number(e.target.value)||min))) as never)} /></UniverseField>;
-  const choice = (key: keyof ChartProperties, label: string, choices: Array<[string | number,string]>) => <UniverseField className="ca-chart-setting-control"><span>{label}</span><select value={String(props[key] ?? (key === 'dateMode' ? 'range' : ''))} onChange={e => updateProp(key, (typeof choices[0][0] === 'number' ? Number(e.target.value) : e.target.value) as never)}>{choices.map(([value,name]) => <option key={value} value={value}>{name}</option>)}</select></UniverseField>;
-  const chart3DReady = isChart3DSupported(config.chart_type);
-  useEffect(() => {
-    if (!fullCanvas) return;
-    setFullscreenView(props.fullscreen3d && chart3DReady ? '3d' : '2d');
-  }, [fullCanvas, props.fullscreen3d, chart3DReady]);
+  const choice = (key: keyof ChartProperties, label: string, choices: Array<[string | number,string]>) => <UniverseField className="ca-chart-setting-control"><span>{label}</span><select value={String(props[key] ?? choices[0][0])} onChange={e => updateProp(key, (typeof choices[0][0] === 'number' ? Number(e.target.value) : e.target.value) as never)}>{choices.map(([value,name]) => <option key={value} value={value}>{name}</option>)}</select></UniverseField>;
+  const { isStaticTheme } = useTheme();
+  const panel3DReady = supportsPanel3D(config.panel,props);
+  const chart3DReady = config.panel ? panel3DReady : isChart3DSupported(config.chart_type);
+  const openFullscreen = () => {
+    setFullscreenView(props.fullscreen3d && chart3DReady && !(panel3DReady && isStaticTheme) ? '3d' : '2d');
+    setFullCanvas(true);
+  };
   const chartRef = useRef<HTMLDivElement>(null);
-  const tableRef = useRef<HTMLDivElement>(null);
   const datasetPickerRef = useRef<HTMLSelectElement>(null);
 
   const reload = useCallback(async (signal?: AbortSignal) => {
@@ -416,10 +428,30 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
       || (CHART_KINDS.find(item => item.value === kind)?.name || kind).toLocaleLowerCase().includes(typeSearchTerm)),
   })).filter(group => group.kinds.length > 0);
 
+  const comparePie = () => {
+    const kind=config.chart_type;
+    if (kind!=='pie' && kind!=='donut') return;
+    setConfig({...config, panel:piePanel(kind,config), aggregation:'count', measure:'', series:'', limit:250, sort:'dimension_asc'});
+    setActiveTools('properties'); setShowSettings(true); setResults(null); setMessage('');
+  };
+
   const setChartType = (kind: ChartKind) => {
+    if (kind === config.chart_type && config.panel) {
+      setActiveTools('properties'); setShowSettings(true); return;
+    }
+    if ((kind==='pie'||kind==='donut') && (config.panel?.type==='pie'||config.panel?.type==='donut')) {
+      setConfig({...config,chart_type:kind,panel:{...config.panel,type:kind}});
+      return;
+    }
+    const panel = blankPanel(kind);
+    if (panel) {
+      setConfig(previous=>({...previous, panel,chart_type:kind, dimension:'',measure:'',series:'',
+        sort:'dimension_asc',aggregation:'count',limit:250}));
+      setActiveTools('properties'); setShowSettings(true); setResults(null); setMessage(''); return;
+    }
     setConfig(previous => ({
       ...previous,
-      chart_type: kind,
+      chart_type: kind, panel:undefined,
       dimension: kind === 'kpi' || (kind === 'filter_date' && !columns.some(c => c.name === previous.dimension && isDateColumn(c.type))) ? '' : previous.dimension,
       measure: kind.startsWith('filter_') ? '' : previous.measure,
       aggregation: kind.startsWith('filter_') ? 'count' : previous.aggregation,
@@ -447,6 +479,7 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
     const row = catalog.find(dataset => dataset.dataset_id === id);
     setConfig({
       ...emptyConfig(),
+      ...(config.panel ? { chart_type:config.chart_type, panel:config.chart_type==='pie'||config.chart_type==='donut' ? piePanel(config.chart_type) : blankPanel(config.chart_type), limit:250, sort:'dimension_asc' as const } : {}),
       ...(isFilterCard ? { chart_type: config.chart_type, sort: 'dimension_asc' as const } : {}),
       dataset_id: id,
       dataset_kind: isNativeStoredDataset(row) ? 'STORED' : row?.access_mode === 'PARQUET' ? 'PARQUET' : 'DIRECT',
@@ -539,6 +572,8 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
       setVersion(chart.version);
       setName(chart.name);
       setConfig(chart.config);
+      if(chart.config.panel) setActiveTools('properties');
+      setShowSettings(false);
       setBaseline(JSON.stringify({name:chart.name,config:chart.config}));
       writeNavigation('studio-chart',userId,{chartId:chart.chart_id});
       setResults(null);
@@ -657,7 +692,7 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
     event.preventDefault();
     const label = event.dataTransfer.getData('text/plain') || dragged;
     if (!columns.some(column => column.name === label)) return;
-    if (isFilterCard && field !== 'dimension') return;
+    if ((isFilterCard || config.panel) && field !== 'dimension') return;
     if (config.chart_type === 'filter_date' && !columns.some(c => c.name === label && isDateColumn(c.type))) return;
     if (field === 'measure' && !isNumeric(label)) return;
     if (field === 'series' && ['pie', 'donut', 'kpi', 'pareto', 'progress'].includes(config.chart_type)) return;
@@ -667,7 +702,7 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
 
   const dropAggregation = (event: DragEvent) => {
     event.preventDefault();
-    if (isFilterCard) return;
+    if (isFilterCard || config.panel) return;
     const label = event.dataTransfer.getData('text/plain') || dragged;
     if (!isNumeric(label)) return;
     setConfig(previous => ({
@@ -682,7 +717,6 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
 
   const focusTable = () => {
     setShowTable(true);
-    window.requestAnimationFrame(() => tableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
   };
 
   const plotPanel = (
@@ -708,7 +742,7 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
               type="button"
               className="ca-chart-maximize"
               aria-label="Layar penuh grafik"
-              onClick={() => setFullCanvas(true)}
+              onClick={openFullscreen}
             >
               ⛶ Fullscreen
             </button>
@@ -734,10 +768,10 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
         </div>
       )}
       <div className="ca-chart-canvas ca-chart-preview-container" aria-busy={queryBusy}>
-        {validResults && (isFilterCard ? <div className="ca-filter-card-preview"><label><span>{config.dimension}</span>{config.chart_type === 'filter_dropdown' ? <select key={signature} defaultValue=""><option value="">Pilih {config.dimension}</option>{validResults.rows.map((row, index) => <option key={index} value={row.dimension}>{row.dimension}</option>)}</select> : monthFilter ? <input type="month" aria-label="Bulan" /> : <div className="ca-filter-date-fields"><input type="date" aria-label="Tanggal awal" /><span>hingga</span><input type="date" aria-label="Tanggal akhir" /></div>}</label><small>Preview saja. Target filter diatur di Dashboard Designer.{config.chart_type === 'filter_dropdown' && validResults.truncated ? ' Daftar preview dibatasi.' : ''}</small></div> : fullCanvas && fullscreenView === '3d' && chart3DReady
+        {validResults && (isFilterCard ? <div className="ca-filter-card-preview"><label><span>{config.dimension}</span>{config.chart_type === 'filter_dropdown' ? <select key={signature} defaultValue=""><option value="">Pilih {config.dimension}</option>{validResults.rows.map((row, index) => <option key={index} value={row.dimension}>{row.dimension}</option>)}</select> : monthFilter ? <input type="month" aria-label="Bulan" /> : <div className="ca-filter-date-fields"><input type="date" aria-label="Tanggal awal" /><span>hingga</span><input type="date" aria-label="Tanggal akhir" /></div>}</label><small>Preview saja. Target filter diatur di Dashboard Designer.{config.chart_type === 'filter_dropdown' && validResults.truncated ? ' Daftar preview dibatasi.' : ''}</small></div> : fullCanvas && fullscreenView === '3d' && chart3DReady && !panel3DReady
           ? <Chart3DFullscreen kind={config.chart_type} rows={validResults.rows} title={name} height={Math.max(540, props.chartHeight)} properties={props} />
-          : <SharedChart kind={config.chart_type} rows={validResults.rows} title={name} height={fullCanvas ? Math.max(540, props.chartHeight) : props.chartHeight} properties={props} />)}
-        {!validResults && !queryBusy && <div className="chart-empty">{error ? 'Preview belum tersedia. Periksa pesan di atas.' : ready ? 'Menyiapkan preview otomatis…' : 'Pilih dataset dan lengkapi field grafik.'}</div>}
+          : <SharedChart panelViewer={fullCanvas && panel3DReady ? {mode:fullscreenView,close:()=>setFullCanvas(false)} : undefined} truncated={validResults.truncated} panel={config.panel} kind={config.chart_type} rows={validResults.rows} title={name} height={fullCanvas ? Math.max(540, props.chartHeight) : props.chartHeight} properties={props} />)}
+        {!validResults && !queryBusy && <div className="chart-empty">{error ? 'Preview belum tersedia. Periksa pesan di atas.' : ready ? 'Menyiapkan preview otomatis…' : issue || 'Pilih dataset dan lengkapi field grafik.'}</div>}
         {queryBusy && <div className="ca-chart-loading-overlay" role="status"><span className="ca-chart-spinner ca-chart-spinner-large" /><strong>Memproses data grafik</strong><small>Agregasi seluruh dataset sedang berjalan…</small></div>}
       </div>
       <div className="ca-chart-plot-foot">
@@ -779,12 +813,12 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
               <p>Mengambil chart tersimpan dan katalog dataset.</p>
             </div>
           ) : visibleCharts.length ? (
-            <div className="ca-chart-list u-thumbnail-gallery">
+            <div className="ca-chart-list">
               {visibleCharts.map(chart => (
-                <article key={chart.chart_id} className="ca-chart-card u-thumbnail-card">
+                <article key={chart.chart_id} className="ca-chart-card">
                   <div className="ca-chart-card-icon"><ChartThumbnail kind={chart.config.chart_type} /></div>
                   <div className="ca-chart-card-copy">
-                    <strong>{chart.name}</strong>
+                    <strong title={chart.name}>{chart.name}</strong>
                     <small>{CHART_KINDS.find(kind => kind.value === chart.config.chart_type)?.name || chart.config.chart_type} · {chart.config.dataset_kind} · V{chart.version}</small>
                   </div>
                   <div className="studio-ownership-chart">{chart.provider!=='native' && <OwnershipGrid objectType="CHART" objectId={chart.chart_id}/>}</div>
@@ -810,7 +844,7 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
         <div className="ca-chart-analyzer-shell">
           <UniverseToolbar className="ca-chart-commandbar" role="toolbar" aria-label="Toolbar Chart Analyzer">
             <div className="ca-chart-command-group">
-              <button type="button" className="ca-chart-command" onClick={() => datasetPickerRef.current?.focus()}>
+              <button type="button" className="ca-chart-command" aria-pressed={showDataset} onClick={() => setShowDataset(value => !value)}>
                 <span className="ca-chart-command-icon">▤</span><span>DATASET</span>
               </button>
               <button type="button" className="ca-chart-command" onClick={focusTable}>
@@ -841,13 +875,16 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
               <input value={name} maxLength={150} onChange={event => setName(event.target.value)} aria-label="Nama chart" />
             </label>
             <label className={`ca-chart-data-slot${config.dimension ? ' is-filled' : ''}`} onDragOver={event => event.preventDefault()} onDrop={dropField('dimension')}>
-              <span>{isFilterCard ? 'FILTER FIELD' : 'CATEGORY / X'}</span>
+              <span>{config.panel ? (config.panel.type==='calendar_combo'?'TANGGAL':config.panel.type==='profile_mix'?'DISTRIBUSI':'KATEGORI') : isFilterCard ? 'FILTER FIELD' : 'CATEGORY / X'}</span>
               <select value={config.dimension} onChange={event => setField('dimension', event.target.value)} aria-label="Dimension">
                 <option value="">{config.chart_type === 'kpi' ? 'Opsional' : 'Seret kolom di sini'}</option>
                 {columns.filter(column => config.chart_type !== 'filter_date' || isDateColumn(column.type)).map(column => <option key={column.name} value={column.name}>{column.name}</option>)}
               </select>
             </label>
-            {!isFilterCard && <><label className={`ca-chart-data-slot is-measure${config.measure ? ' is-filled' : ''}`} onDragOver={event => event.preventDefault()} onDrop={dropField('measure')}>
+            {config.panel && <button type="button" className="ca-chart-command cl-series" onClick={()=>{setActiveTools('properties');setShowSettings(true);}}>
+              {config.panel.type==='calendar_combo'?'Atur batang & garis':config.panel.type==='profile_mix'?'Atur donut & distribusi':'Atur metrik'} ↗
+            </button>}
+            {!config.panel && !isFilterCard && <><label className={`ca-chart-data-slot is-measure${config.measure ? ' is-filled' : ''}`} onDragOver={event => event.preventDefault()} onDrop={dropField('measure')}>
               <span>VALUE / Y</span>
               <select value={config.measure} onChange={event => setField('measure', event.target.value)} aria-label="Measure">
                 <option value="">{config.aggregation === 'count' ? 'Hitung baris' : 'Seret kolom di sini'}</option>
@@ -860,7 +897,9 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
                 {AGGREGATIONS.map(agg => <option key={agg} value={agg}>{agg.toUpperCase()}</option>)}
               </select>
             </label>
-            <label className={`ca-chart-data-slot${config.series ? ' is-filled' : ''}`} onDragOver={event => event.preventDefault()} onDrop={dropField('series')}>
+            {config.chart_type==='pie'||config.chart_type==='donut'
+              ? <button type="button" className="ca-chart-command" onClick={comparePie}>Gabungkan metrik</button>
+              : <label className={`ca-chart-data-slot${config.series ? ' is-filled' : ''}`} onDragOver={event => event.preventDefault()} onDrop={dropField('series')}>
               <span>SERIES</span>
               <select value={config.series} disabled={['pie', 'donut', 'kpi', 'pareto', 'progress'].includes(config.chart_type)} onChange={event => setField('series', event.target.value)} aria-label="Series">
                 <option value="">{['grouped', 'stacked', 'stacked100', 'area100', 'heatmap', 'combo'].includes(config.chart_type) ? 'Pilih series (wajib)' : 'Tanpa series'}</option>
@@ -868,7 +907,7 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
                   <option key={column.name} value={column.name}>{column.name}</option>
                 ))}
               </select>
-            </label>
+            </label>}
             </>}
             <div className="ca-chart-shelf-type" title="Jenis visualisasi aktif">
               <span>CHART</span>
@@ -877,8 +916,8 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
           </div>
 
           {CHART_HINTS[config.chart_type] && <p className="ca-chart-kind-hint">{CHART_HINTS[config.chart_type]}</p>}
-          <div className={`ca-chart-body${showSettings ? '' : ' hide-settings'}${showChartTypes ? '' : ' hide-types'}`}>
-            <UniverseInspector className="ca-chart-fields" aria-label="Daftar kolom dataset">
+          <div className={`ca-chart-body hide-settings${showChartTypes ? '' : ' hide-types'}${showDataset ? '' : ' hide-dataset'}`}>
+            {showDataset && <UniverseInspector className="ca-chart-fields" aria-label="Daftar kolom dataset">
               <div className="ca-chart-pane-heading">
                 <strong>DataSet</strong>
                 <span>{config.dataset_kind}</span>
@@ -948,13 +987,23 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
                 {!visibleColumns.length && <p className="ca-chart-field-empty">{columns.length ? 'Kolom tidak ditemukan.' : 'Pilih dataset untuk memuat kolom.'}</p>}
               </div>
               <div className="ca-chart-fields-foot">Drag & drop kolom ke bar konfigurasi di atas.</div>
-            </UniverseInspector>
+            </UniverseInspector>}
 
-            {showSettings && (
+            {showSettings && createPortal(
+              <div className="ca-chart-library ca-chart-settings-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setShowSettings(false);}} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();setShowSettings(false);}}}>
+              <div className="ca-chart-settings-modal" role="dialog" aria-modal="true" aria-label={activeTools === 'filter' ? 'Filter & Sort' : 'Chart Properties'}>
+              <header className="ca-chart-settings-folder"><strong>Pengaturan chart</strong><button type="button" aria-label="Tutup pengaturan" onClick={() => setShowSettings(false)}>×</button></header>
+              <div className="ca-chart-settings-modal-tabs" role="tablist" aria-label="Pengaturan chart">
+                <button type="button" role="tab" aria-selected={activeTools==='filter'} onClick={()=>setActiveTools('filter')}>Filter & Sort</button>
+                <button type="button" role="tab" aria-selected={activeTools==='properties'} onClick={()=>setActiveTools('properties')}>Properties</button>
+                <button type="button" className="ca-chart-settings-fields-toggle" aria-pressed={showSettingsFields} onClick={()=>setShowSettingsFields(v=>!v)}>{showSettingsFields ? 'Sembunyikan kolom' : 'Tampilkan kolom'}</button>
+              </div>
+              <div className={`ca-chart-settings-modal-content${showSettingsFields ? ' has-fields' : ''}`}>
+              {showSettingsFields && <aside className="ca-chart-settings-fields"><strong>Kolom dataset</strong><small>Tarik kolom ke pengaturan yang sesuai.</small>{columns.map(column=><button key={column.name} type="button" draggable onDragStart={event=>event.dataTransfer.setData('text/plain',column.name)} title={column.name}>{column.name}</button>)}</aside>}
               <UniverseInspector className="ca-chart-settings" aria-label="Pengaturan chart">
                 <div className="ca-chart-pane-heading">
                   <strong>{activeTools === 'filter' ? 'Filters & Sort' : 'Chart Properties'}</strong>
-                  <button type="button" className="ca-chart-pane-close" aria-label="Sembunyikan pengaturan" onClick={() => setShowSettings(false)}>×</button>
+                  <button type="button" autoFocus className="ca-chart-pane-close" aria-label="Sembunyikan pengaturan" onClick={() => setShowSettings(false)}>×</button>
                 </div>
                 {activeTools === 'filter' ? (
                   <div className="ca-chart-settings-scroll">
@@ -993,6 +1042,7 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
                       <button type="button" className="ca-chart-add-filter" disabled={!dateColumn || (!dateFrom && !dateTo) || Boolean(dateFrom && dateTo && dateFrom > dateTo)} onClick={applyDateRange}>Terapkan rentang tanggal</button>
                       <small>Rentang tanggal menjadi filter dataset dan memicu refresh otomatis.</small>
                     </UniverseFormSection>}
+                    {!config.panel && <>
                     <UniverseFormSection className="ca-chart-setting-section">
                       <div className="ca-chart-setting-heading"><strong>Sorting</strong></div>
                       <UniverseField className="ca-chart-setting-control">
@@ -1009,6 +1059,7 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
                         <input type="number" min={1} max={250} value={config.limit} onChange={event => setField('limit', Math.min(250, Math.max(1, Number(event.target.value) || 1)))} />
                       </UniverseField>
                     </UniverseFormSection>
+                    </>}
                   </div>
                 ) : (
                   <div className="ca-chart-settings-scroll">
@@ -1016,9 +1067,46 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
                       <div className="ca-chart-setting-heading"><strong>General</strong></div>
                       <UniverseField className="ca-chart-setting-control"><span>Judul chart</span><input value={name} onChange={event => setName(event.target.value)} maxLength={150} /></UniverseField>
                     </UniverseFormSection>
+                    {config.panel ? <>
+                      {config.panel.type==='calendar_combo' && <UniverseFormSection className="ca-chart-setting-section">
+                        {choice('calendarGrain','Interval waktu',[['day','Harian'],['week','Mingguan · W1–W5'],['month','Bulanan · Jan–Des + YTD']])}
+                        {props.calendarGrain==='week' && <small>W1 dimulai tanggal 1, W2 tanggal 8, W3 tanggal 15, W4 tanggal 22, dan W5 tanggal 29.</small>}
+                      </UniverseFormSection>}
+                      {(config.panel.type==='pie'||config.panel.type==='donut') && <UniverseFormSection className="ca-chart-setting-section">
+                        <label className="ca-chart-setting-control">Bentuk<select aria-label="Bentuk" value={config.chart_type} onChange={e=>setChartType(e.target.value as ChartKind)}>
+                          <option value="pie">Pie</option><option value="donut">Donut</option>
+                        </select></label>
+                        <small>Mode standar menghapus pengaturan gabungan dari draf.</small>
+                        <button type="button" className="ca-chart-command" onClick={()=>setField('panel',undefined)}>Kembali ke mode standar</button>
+                      </UniverseFormSection>}
+                      {panel3DReady && <UniverseFormSection className="ca-chart-setting-section ca-chart-3d-settings">
+                        <div className="ca-chart-setting-heading"><strong>Tampilan fullscreen 3D</strong></div>
+                        {toggle('fullscreen3d','Buka fullscreen dalam 3D')}
+                        {(config.panel.type==='pie'||config.panel.type==='donut') && choice('pie3dStyle','Bentuk 3D',[['bars','Batang per kategori'],['pie','Pie / donut 3D']])}
+                        <small>Nonaktifkan untuk membuka fullscreen dalam 2D. Pilihan 2D dan 3D tetap tersedia saat fullscreen.</small>
+                      </UniverseFormSection>}
+                      <PanelEditor monthly={props.calendarGrain==='month'} panel={config.panel} columns={columns} issue={issue} change={panel=>setField('panel',panel)}/>
+                      <UniverseFormSection className="ca-chart-setting-section">
+                        {toggle('showTitle','Judul')}{toggle('showLegend','Legenda')}{toggle('showTooltip','Tooltip')}
+                        {config.panel.type==='calendar_combo' && <>
+                          {toggle('showGrid','Garis kisi')}{toggle('showXAxis','Sumbu X')}{toggle('showYAxis','Sumbu Y')}
+                        </>}
+                        {numberField('chartHeight','Tinggi pratinjau',260,960)}
+                      </UniverseFormSection>
+                    </> : <>
                     <UniverseFormSection className="ca-chart-setting-section">
                       <div className="ca-chart-setting-heading"><strong>Data mapping</strong></div>
                       <UniverseField className="ca-chart-setting-control"><span>Jenis grafik</span><select value={config.chart_type} onChange={event => setChartType(event.target.value as ChartKind)}>{CHART_KINDS.map(kind => <option key={kind.value} value={kind.value}>{kind.name}</option>)}</select></UniverseField>
+                      {(config.chart_type==='pie'||config.chart_type==='donut') && <button type="button" className="ca-chart-command" onClick={comparePie}>Gabungkan metrik</button>}
+                      {config.chart_type==='column' && <>
+                        {choice('columnStyle','Tampilan kolom',[['standard','Standar'],['compact','Panel ringkas']])}
+                        {props.columnStyle==='compact' && <>
+                          {textField('yAxisLabel','Satuan di judul')}
+                          <UniverseField className="ca-chart-setting-control"><span>Warna kolom pertama</span>
+                            <input type="color" value={props.columnColor ?? '#00bcff'} onChange={e=>updateProp('columnColor',e.target.value)}/>
+                          </UniverseField>
+                        </>}
+                      </>}
                       {!isFilterCard && <UniverseField className="ca-chart-setting-control"><span>Agregasi</span><select value={config.aggregation} onChange={event => setField('aggregation', event.target.value as ChartConfig['aggregation'])}>{AGGREGATIONS.map(agg => <option key={agg} value={agg}>{agg.toUpperCase()}</option>)}</select></UniverseField>}
                     </UniverseFormSection>
                     <UniverseFormSection className="ca-chart-setting-section">
@@ -1110,9 +1198,12 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
                         })}
                       </div>
                     </UniverseFormSection>
+                    </>}
                   </div>
                 )}
               </UniverseInspector>
+              </div><footer><button type="button" onClick={()=>setShowSettings(false)}>Selesai</button></footer>
+              </div></div>, document.fullscreenElement ?? document.body
             )}
 
             <main className="ca-chart-main">
@@ -1167,12 +1258,13 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
             )}
           </div>
 
-          <section className="ca-chart-datatable" ref={tableRef} aria-label="Data Table">
+          {showTable && createPortal(
+          <div className="ca-chart-library ca-chart-settings-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setShowTable(false);}} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();setShowTable(false);}}}>
+          <section className="ca-chart-datatable ca-chart-table-dialog" role="dialog" aria-modal="true" aria-label="Data Table">
+            <header className="ca-chart-settings-folder"><strong>Data Table</strong><button type="button" aria-label="Tutup Data Table" autoFocus onClick={()=>setShowTable(false)}>×</button></header>
             <div className="ca-chart-datatable-heading">
               <div><strong>Data Table</strong><span>Hasil agregasi sesuai konfigurasi grafik</span></div>
-              <button type="button" onClick={() => setShowTable(value => !value)} aria-expanded={showTable}>
-                {showTable ? '⌄ Tutup tabel' : '⌃ Buka tabel'}
-              </button>
+
             </div>
             {showTable && (
               validResults ? (
@@ -1184,7 +1276,7 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
                         <tr key={`${row.dimension}:${row.series ?? ''}:${index}`}>
                           <td>{index + 1}</td>
                           <td>{row.dimension}</td>
-                          <td>{row.series || '—'}</td>
+                          <td>{seriesLabel(row.series)}</td>
                           <td>{row.value == null ? '—' : row.value.toLocaleString('id-ID')}</td>
                         </tr>
                       ))}
@@ -1196,6 +1288,7 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
               )
             )}
           </section>
+          </div>, document.body)}
         </div>
       )}
     </section>

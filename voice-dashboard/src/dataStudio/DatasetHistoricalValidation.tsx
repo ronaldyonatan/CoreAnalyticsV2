@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import './historical-validation.css';
+import ForensicWindows from './ForensicWindows';
 
 type Counts = { added?: number; removed?: number; changed?: number };
 type Event = { event_id: number; action: string; created_at: string; counts: Counts; audit_id: string | null };
@@ -8,6 +9,7 @@ type Person = { id:string; name:string };
 type Row = { row_index:number; kind: string; old: Record<string,string|null>|null; new: Record<string,string|null>|null; changed_columns: string[] };
 type Page = { items: Row[]; offset: number; limit: number; total: number };
 type HistoryPage = { items: Event[]; next_before: number | null };
+const MAX_IDENTITY_COLUMNS = 8;
 
 function AuditDialog({page, event, busy, onPage, onClose, url, canReview, origin}: {
   page: Page; event?: Event; busy: boolean; onPage: (offset:number,kind?:string)=>void; onClose:()=>void;
@@ -122,9 +124,22 @@ export default function DatasetHistoricalValidation({datasetId,canConfigure,onCh
   const [configure,setConfigure]=useState(false),[columns,setColumns]=useState<{name:string;type:string}[]>([]),[keys,setKeys]=useState<string[]>([]),[dateColumn,setDateColumn]=useState('');
   const [search,setSearch]=useState(''),[people,setPeople]=useState<Person[]>([]),[reviewer,setReviewer]=useState<Person|null>(null),[grace,setGrace]=useState(0),[searchError,setSearchError]=useState('');
   const [history,setHistory]=useState<Event[]>([]),[nextBefore,setNextBefore]=useState<number|null>(null),[historyBusy,setHistoryBusy]=useState(false),[historyError,setHistoryError]=useState('');
+  const [refreshing,setRefreshing]=useState(false);
+  const refreshInFlight=useRef(false);
   const url=`/voice-api/api/studio/historical-validation/${encodeURIComponent(datasetId)}`;
-  async function reload() { setError(''); try {setPolicy(await request(url));} catch(e) {setError(e instanceof Error?e.message:'VALIDATION_SERVICE_UNAVAILABLE');} finally {setLoading(false);} }
-  useEffect(()=>{void reload(); const timer=window.setInterval(()=>{if(document.visibilityState==='visible') void reload();},60000); return ()=>window.clearInterval(timer);},[url]);
+  async function reload(manual=false) {
+    if(refreshInFlight.current)return;
+    refreshInFlight.current=true;
+    if(manual)setRefreshing(true);
+    try {setPolicy(await request(url));if(manual)setError('');} catch(e) {setError(e instanceof Error?e.message:'VALIDATION_SERVICE_UNAVAILABLE');}
+    finally {refreshInFlight.current=false;setLoading(false);if(manual)setRefreshing(false);}
+  }
+  useEffect(()=>{void reload();},[url]);
+  useEffect(()=>{
+    const active=policy?.state==='setup_queued'||policy?.state==='setup_checking'||policy?.state==='checking';
+    const timer=window.setInterval(()=>{if(document.visibilityState==='visible') void reload();},active?5000:60000);
+    return ()=>window.clearInterval(timer);
+  },[url,policy?.state]);
   useEffect(()=>{
     if(!policy || policy.state.startsWith('setup_')) return;
     let cancelled=false;
@@ -148,7 +163,7 @@ export default function DatasetHistoricalValidation({datasetId,canConfigure,onCh
     return ()=>window.clearTimeout(timer);
   },[configure,datasetId,search]);
   async function prepare() {
-    if(!keys.length||!dateColumn||!reviewer||busy)return;
+    if(!keys.length||keys.length>MAX_IDENTITY_COLUMNS||!dateColumn||!reviewer||busy)return;
     setBusy(true);setError('');
     try {await request(`${url}/prepare`,{keys,date_column:dateColumn,grace_days:grace,reviewer_user_id:reviewer.id});setConfigure(false);await reload();onChanged?.();}
     catch(e){setError(e instanceof Error?e.message:'VALIDATION_SERVICE_UNAVAILABLE');}
@@ -166,6 +181,7 @@ export default function DatasetHistoricalValidation({datasetId,canConfigure,onCh
   const labels:Record<string,string>={CHECKING:'Pemeriksaan dimulai',PENDING:'Menunggu persetujuan',AUTO_APPROVED:'Tidak ada perubahan historis',APPROVED:'Disetujui',REJECTED:'Ditolak',ERROR:'Pemeriksaan gagal'};
   const pendingEvent = policy?.state === 'pending' ? policy.events.find(event => event.action === 'PENDING') : undefined;
   const stateTone = policy?.state === 'pending' ? 'attention' : policy?.state === 'error' || policy?.state === 'setup_error' ? 'error' : policy?.state === 'ready' ? 'ready' : 'checking';
+  const activelyChecking = policy?.state === 'setup_queued' || policy?.state === 'setup_checking' || policy?.state === 'checking';
   const stateDescription:Record<Policy['state'],string> = {
     ready:'Dataset yang siap digunakan sudah melewati pemeriksaan terakhir.',
     checking:'Data terbaru sedang dibandingkan. Dataset aktif tetap tersedia selama pemeriksaan.',
@@ -178,23 +194,25 @@ export default function DatasetHistoricalValidation({datasetId,canConfigure,onCh
   return <section className="dataset-overview-panel historical-validation" aria-label="Data Forensics">
     <h2>Data Forensics</h2><p>Telusuri hasil pemeriksaan dan perubahan data historis.</p>
     {loading && <div className="studio-loading" role="status" aria-live="polite"><span className="studio-loading-spinner" aria-hidden="true"/><strong>Memuat status forensik…</strong></div>}
-    {error && <p role="alert">{error==='VALIDATION_DECISION_CONFLICT'?'Data terbaru sudah berubah. Periksa kembali sebelum mengambil keputusan.':`Validasi belum dapat dibuka (${error}).`}</p>}
+    {error && <p role="alert">{error==='VALIDATION_DECISION_CONFLICT'?'Data terbaru sudah berubah. Periksa kembali sebelum mengambil keputusan.':error==='VALIDATION_INPUT_INVALID'?'Pengaturan belum valid. Pilih 1–8 kolom identitas, tanggal, dan PIC yang sesuai.':`Validasi belum dapat dibuka (${error}).`}</p>}
     {!loading && !error && !policy && <><p>Validasi historis belum diaktifkan untuk dataset ini.</p>{canConfigure && !configure && <button type="button" className="datasets-action" onClick={()=>setConfigure(true)}>Atur validasi</button>}</>}
     {busy && !audit && <div className="studio-loading studio-loading--compact studio-loading--overlay" role="status" aria-live="polite"><span className="studio-loading-spinner" aria-hidden="true"/><strong>Memproses permintaan…</strong></div>}
     {policy?.state==='setup_error' && canConfigure && !configure && <button type="button" className="datasets-action" onClick={()=>setConfigure(true)}>Perbaiki pengaturan</button>}
-    {configure && <div className="historical-setup"><h3>Pengaturan pemeriksaan</h3><p>Pilih kolom yang bersama-sama mengenali satu baris, tanggal transaksi, dan PIC yang sudah memiliki akses ke dataset. Identitas diperiksa pada seluruh data sebelum validasi aktif.</p>
-      <div className="historical-setup-grid"><fieldset className="historical-keys"><legend>Identitas baris <small>{keys.length} dipilih</small></legend><div className="historical-key-list">{columns.map(column=><label key={column.name}><input type="checkbox" checked={keys.includes(column.name)} onChange={event=>setKeys(current=>event.target.checked?[...current,column.name]:current.filter(key=>key!==column.name))}/><span>{column.name}</span></label>)}</div></fieldset>
+    {configure && <div className="historical-setup"><h3>Pengaturan pemeriksaan</h3><p>Pilih 1–8 kolom yang bersama-sama mengenali satu baris secara unik dan tetap sama saat data diperbarui, serta tanggal transaksi dan PIC yang memiliki akses. Identitas diperiksa pada seluruh data sebelum validasi aktif.</p>
+      <div className="historical-setup-grid"><fieldset className="historical-keys"><legend>Identitas baris <small>{keys.length} / {MAX_IDENTITY_COLUMNS} dipilih</small></legend><div className="historical-key-list">{columns.map(column=><label key={column.name}><input type="checkbox" checked={keys.includes(column.name)} disabled={!keys.includes(column.name)&&keys.length>=MAX_IDENTITY_COLUMNS} onChange={event=>setKeys(current=>event.target.checked?(current.length<MAX_IDENTITY_COLUMNS?[...current,column.name]:current):current.filter(key=>key!==column.name))}/><span>{column.name}</span></label>)}</div></fieldset>
       <div className="historical-setup-fields"><label>Kolom tanggal <select value={dateColumn} onChange={event=>setDateColumn(event.target.value)}><option value="">Pilih kolom tanggal</option>{columns.filter(column=>/date|timestamp/i.test(column.type)).map(column=><option key={column.name} value={column.name}>{column.name}</option>)}</select></label>
       <label>Jeda hari sebelum menjadi historis <input type="number" min={0} max={3650} value={grace} onChange={event=>setGrace(Number(event.target.value))}/></label>
       <div className="historical-reviewer"><span>PIC pemeriksa</span><button type="button" className="datasets-action" aria-pressed={reviewer?.id==='SELF'} onClick={()=>{setReviewer({id:'SELF',name:'Saya (pemilik dataset)'});setSearch('');}}>Saya (pemilik dataset)</button>
       <label>Cari PIC lain <input value={search} onChange={event=>{setSearch(event.target.value);setReviewer(null);}} placeholder="Cari nama user"/></label>
       {reviewer ? <p className="historical-selected">PIC: {reviewer.name}</p> : people.map(person=><button key={person.id} type="button" className="datasets-action" onClick={()=>{setReviewer(person);setSearch(person.name);}}>{person.name}</button>)}{searchError && <small role="status">{searchError}</small>}</div></div></div>
-      <div className="ea-actions"><button type="button" className="datasets-action" onClick={()=>setConfigure(false)} disabled={busy}>Batal</button><button type="button" className="datasets-action" onClick={()=>void prepare()} disabled={busy||!keys.length||!dateColumn||!reviewer||!Number.isInteger(grace)||grace<0||grace>3650}>Periksa dan aktifkan</button></div>
+      <div className="ea-actions"><button type="button" className="datasets-action" onClick={()=>setConfigure(false)} disabled={busy}>Batal</button><button type="button" className="datasets-action" onClick={()=>void prepare()} disabled={busy||!keys.length||keys.length>MAX_IDENTITY_COLUMNS||!dateColumn||!reviewer||!Number.isInteger(grace)||grace<0||grace>3650}>Periksa dan aktifkan</button></div>
     </div>}
     {policy && <><div className={`historical-status historical-status--${stateTone}`} role={policy.state==='pending'||policy.state==='error'?'alert':'status'}>
-      <div className="historical-status-icon" aria-hidden="true">{stateTone==='ready'?'✓':stateTone==='checking'?'◷':'!'}</div>
-      <div><span className="historical-eyebrow">STATUS DATASET</span><h3>{status[policy.state]}</h3><p>{stateDescription[policy.state]}</p></div>
-      <button type="button" className="datasets-action" disabled={busy} onClick={()=>void reload()}>Muat ulang</button>
+      <div className="historical-status-icon" aria-hidden="true">{activelyChecking?<span className="historical-status-spinner"/>:stateTone==='ready'?'✓':'!'}</div>
+      <div><span className="historical-eyebrow">STATUS DATASET</span><h3>{status[policy.state]}</h3><p>{stateDescription[policy.state]}</p>
+        {activelyChecking && <div className="historical-progress"><div className="historical-progress-track" role="progressbar" aria-label={status[policy.state]}><span/></div><small>Status diperbarui otomatis setiap 5 detik saat halaman terbuka.</small></div>}
+      </div>
+      <button type="button" className="datasets-action" disabled={busy||refreshing} onClick={()=>void reload(true)}>{refreshing?'Memuat…':'Muat ulang'}</button>
     </div>
     {pendingEvent && <div className="historical-impact" aria-label="Perubahan historis yang ditahan">
       <div><span>BARIS BARU</span><strong>{(pendingEvent.counts?.added||0).toLocaleString('id-ID')}</strong><small>pada periode historis</small></div>
@@ -207,6 +225,8 @@ export default function DatasetHistoricalValidation({datasetId,canConfigure,onCh
       {policy.state==='pending' && policy.can_decide && <div className="ea-actions"><button type="button" className="datasets-action" disabled={busy} onClick={()=>void decide(false)}>Tolak perubahan</button><button type="button" className="datasets-action" disabled={busy} onClick={()=>void decide(true)}>Setujui perubahan</button></div>}
       {policy.state==='pending' && !policy.can_decide && <p className="historical-note">Keputusan tersedia bagi PIC pemeriksa yang ditunjuk.</p>}
     </div>
+      {import.meta.env.VITE_STUDIO_FORENSIC_WINDOWS==='YES_LOCAL_ONLY' && !policy.state.startsWith('setup_') &&
+        <ForensicWindows url={url+'/windows'} generation={policy.generation} load={request} refresh={()=>{void reload();onChanged?.();}}/>}
       <div className="forensics-history-heading"><div><h3>Riwayat pemeriksaan</h3><p>Aktivitas yang tercatat setiap kali data diperiksa atau PIC mengambil keputusan · WIB</p></div></div>
       {historyError && <p role="alert">{historyError}</p>}
       {!historyBusy && !history.length && !historyError && <p>Belum ada riwayat pemeriksaan.</p>}

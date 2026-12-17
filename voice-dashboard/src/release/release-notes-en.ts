@@ -12,6 +12,15 @@ export const ENGLISH_RELEASES: Record<string, Translation> = {
         'Select the weekly scale on the portfolio Gantt or in Task & Timeline for Monday to Sunday ranges.',
         'Double-click an empty slot to open the meeting form. Right-click to book a meeting or add a temporary block. Meeting IDs also work in browsers without randomUUID.',
       ] },
+      { title: 'Application experience', items: [
+        'Profile offers a photo, initials color, and a collection of cosmic avatars for user identity.',
+        'The Lobby introduces Workspace as a Coming Soon destination for projects and tasks.',
+        'Open the version number from the Lobby, Data Studio, and Enterprise Architecture to view release notes.',
+      ] },
+      { title: 'Data Studio', items: [
+        'Dashboard Designer supports HTML templates, component settings, and initial filter values when a dashboard opens.',
+        'Chart Library offers combined charts, demographics, and fullscreen 3D views for supported charts.',
+      ] },
     ],
     evidence: { label: 'Release notes', references: ['CoreAnalytics 1.3.4'], description: 'Project Management update in Enterprise Architecture.' },
   },
