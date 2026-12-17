@@ -55,15 +55,40 @@ $$;
         run(psql,data=schema.encode())
         run(psql,data=migration)
         run(psql,data=migration)  # Resume after a container rollout failure.
+        release=os.getenv('TEST_STORAGE')=='loopback-oss'
+        if release:
+            # Complete the minimal 1.3.1 schema with the relations referenced by
+            # the release installer. Real query/lease RPCs are tested separately
+            # by test-local-historical-integration.py on the local app schema.
+            run(psql,data=b"""
+CREATE TABLE ca_studio.scheduler_state(target_type text,target_id uuid);
+CREATE FUNCTION ca_studio.c1_pipeline_input_context(uuid,uuid,boolean) RETURNS jsonb
+  LANGUAGE sql AS 'SELECT NULL::jsonb';
+CREATE FUNCTION ca_studio.c1_native_stored_jobs(p_actor uuid,p_run uuid,p_epoch bigint,p_nonce uuid,p_signature text)
+  RETURNS jsonb LANGUAGE sql AS 'SELECT NULL::jsonb';
+INSERT INTO ca_studio.job_run(run_id,run_status) VALUES(gen_random_uuid(),'QUEUED');
+""")
+            windows=run([sys.executable,'scripts/migration-134-windows.py']).stdout
+            blocked=run(psql,data=windows,check=False)
+            if not blocked.returncode or b'Worker busy' not in blocked.stderr:
+                raise RuntimeError('Release did not block active work: '+blocked.stderr.decode()[-600:])
+            run(psql,data=b"UPDATE ca_studio.job_run SET run_status='SUCCEEDED' WHERE run_status='QUEUED';")
+            run(psql,data=windows.removesuffix(b'COMMIT;\n')+b'ROLLBACK;\n')
+            run(psql,data=b"DO $$ BEGIN IF to_regclass('ca_studio.dataset_refresh_config') IS NOT NULL THEN RAISE EXCEPTION 'dry run committed'; END IF; END $$;")
+            run(psql,data=windows)
+            if b'Migrasi sudah terpasang' not in run(psql,data=windows).stdout:
+                raise RuntimeError('Installer did not recognize the previous release')
+            print('PASS: busy guard, rollback, commit and repeat on disposable PostgreSQL')
         with tempfile.TemporaryDirectory(prefix='.validation-isolated-',dir=ROOT) as folder:
             test=ROOT/'data-studio-worker/reader/tests/historical_isolated_worker.py'
-            for mode in ('local','fake-oss'):
+            image='coreanalytics-windows-parquet-reader:candidate' if release else 'coreanalytics-131-reader:candidate'
+            for mode in (('loopback-oss',) if release else ('local','fake-oss')):
                 root=Path(folder)/mode
                 root.mkdir()
                 result=run(['docker','run','--rm','--pull','never','--network','container:'+NAME,'--entrypoint','python',
                     '-e','PYTHONPATH=/opt/reader:/tests','-e','TEST_STORAGE='+mode,
                     '-v',str(root)+':/work','-v',str(test.parent)+':/tests:ro',
-                    'coreanalytics-131-reader:candidate','/tests/'+test.name])
+                    image,'/tests/'+test.name])
                 print(mode, result.stdout.decode().strip())
     finally:
         run(['docker','rm','-f',NAME],check=False)

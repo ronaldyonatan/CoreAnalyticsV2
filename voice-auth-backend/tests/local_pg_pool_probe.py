@@ -19,6 +19,10 @@ worker = service in ('studio-worker', 'studio-scheduler', 'historical-validation
 role = 'coreanalytics_pipeline_worker' if worker else 'coreanalytics_app'
 params = dict(host='postgres-db', port=5432, dbname='coreanalytics', user=role,
               password=os.environ['PGPASSWORD'], connect_timeout=5)
+if os.getenv('CORE_PG_POOL_PROFILE') == 'production':
+    prefix = 'C1_PIPELINE_WORKER' if worker else 'CORE_IDENTITY_PG'
+    os.environ.update({prefix+'_HOST':'postgres-db',prefix+'_PORT':'5432',prefix+'_SSLROOTCERT':'/tmp/ca.crt'})
+    params.update(sslmode='verify-full', sslrootcert='/tmp/ca.crt', gssencmode='disable')
 limit = adapter.LIMITS[service]
 logging.disable(logging.WARNING)
 
@@ -43,6 +47,8 @@ def idle():
 def test_session():
     with borrow() as conn:
         pid = conn.info.backend_pid
+        if 'sslmode' in params:
+            assert conn.execute('SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()').fetchone() == (True,)
         assert conn.execute('SELECT current_user').fetchone() == (role,)
         if worker:
             assert conn.execute('SHOW idle_session_timeout').fetchone() == ('10min',)

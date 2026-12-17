@@ -1,0 +1,4 @@
+studio-worker v1.3.4-windows-32e92d0700ec sha256:32e92d0700ec5c5ee3d193136b3cc99bbd2eafbf1ad2437173dd103748ba0b79
+studio-api v1.3.4-windows-6cbf17e631e0 sha256:6cbf17e631e00dd81af8a7fca2e7b612d3d957e5862de3bae8c98b5d918da41f
+parquet-reader v1.3.4-windows-8156de7d275f sha256:8156de7d275fba0fd8b42becb9c1e0d4c16758f906269c821ede63a4ab718faa
+voice-dashboard v1.3.4-windows-4d080c6fb57c sha256:4d080c6fb57c9fb0c5bf149b8acc19f4baca76043d621fd69fc6912df4a2eaa7

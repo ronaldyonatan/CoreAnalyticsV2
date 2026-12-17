@@ -1,4 +1,4 @@
-"""Local, lease-bound SQL Server window refresh. Only complete artifacts enter the catalog."""
+"""Lease-bound SQL Server window refresh. Only complete artifacts enter the catalog."""
 from contextlib import contextmanager
 from datetime import date, datetime
 import json
@@ -29,6 +29,8 @@ def fetch_chunk(dispatcher, request, scratch):
     command, env = driver_launch(os.environ)
     dispatcher.prepare_driver_environment(env, request)
     env['STUDIO_BATCH_STORAGE_ROOT'] = str(scratch)
+    # Raw periods are private inputs. Only the complete merged run belongs in OSS.
+    env['STUDIO_PARQUET_STORAGE'] = 'local'
     payload = json.dumps(request, allow_nan=False).encode() + b'\n'
     if len(payload) > 1024 * 1024:
         raise ValueError('BATCH_REQUEST_TOO_LARGE')
@@ -133,6 +135,38 @@ def assemble(root, scratch, plan, request, fetch, progress, check):
     return receipt
 
 
+def materialize(storage, target, run):
+    manifest = storage.manifest(run)
+    if not manifest or len(manifest['outputs']) != 1 or manifest['outputs'][0].get('id') != 'output':
+        raise ValueError('WINDOW_BASELINE_CHANGED')
+    storage.download_output(manifest, manifest['outputs'][0], target/run/'output-0')
+    (target/run/'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False), encoding='utf8')
+    return manifest
+
+
+def assemble_oss(storage, scratch, plan, request, fetch, progress, check):
+    # Pin every input to its PostgreSQL run ID. Never reuse files from a prior attempt.
+    root = scratch / 'snapshots'
+    root.mkdir(mode=0o700)
+    for pin in (plan['baseline'], plan.get('pending_input')):
+        if pin:
+            check()
+            materialize(storage, root, str(uuid.UUID(pin['run_id'])))
+    receipt = assemble(root, scratch, plan, request, fetch, progress, check)
+    run = str(uuid.UUID(request['run_id']))
+    manifest = json.loads((root/run/'manifest.json').read_text())
+    check()
+    storage.publish(root/run, manifest)
+    check()
+    remote = materialize(storage, scratch / 'verify', run)
+    schema, _, count = build_output_index(str(scratch/'verify'), run, 'output')
+    output = manifest['outputs'][0]
+    if (schema != output['schema'] or count != output['row_count']
+            or remote['outputs'][0].get('name') != output['name']):
+        raise ValueError('WINDOW_ROW_COUNT_MISMATCH')
+    return receipt
+
+
 class WindowIngest:
     def __init__(self, dispatcher):
         self.dispatcher = dispatcher
@@ -141,7 +175,7 @@ class WindowIngest:
         self.next_tick = 0
 
     def tick(self):
-        if os.getenv('STUDIO_FORENSIC_WINDOWS') != 'YES_LOCAL_ONLY':
+        if os.getenv('STUDIO_FORENSIC_WINDOWS') not in ('YES_LOCAL_ONLY', 'oss'):
             return
         if time.monotonic() < self.next_tick:
             return
@@ -202,9 +236,15 @@ class WindowIngest:
 
         root = Path(self.dispatcher.root).resolve()
         with self.renew(run) as check, tempfile.TemporaryDirectory(prefix='.forensic-'+run+'-',dir=root) as temp:
-            receipt = assemble(root, Path(temp), plan, request, fetch,
-                lambda i, n: step('chunk', i, n), check)
+            args = (Path(temp), plan, request, fetch, lambda i, n: step('chunk', i, n), check)
+            if os.getenv('STUDIO_PARQUET_STORAGE') == 'oss':
+                from oss_parquet_storage import configured_storage
+                receipt = assemble_oss(configured_storage(), *args)
+            else:
+                receipt = assemble(root, *args)
             outputs = committed_outputs(root,run,graph)
+            if not outputs:
+                raise ValueError('BATCH_MANIFEST_MISSING')
             check()
             authorize()
             step('publish', plan['total'], receipt['window_rows'], {'outputs':outputs,'window':receipt})

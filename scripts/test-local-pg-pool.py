@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import secrets
+import tempfile
 import subprocess
 import time
 
@@ -9,6 +10,7 @@ DOCKER = ['docker', '--context', 'desktop-linux']
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'ca-pool-test-' + secrets.token_hex(6)
 ENV = {**os.environ, 'POSTGRES_PASSWORD': secrets.token_urlsafe(20), 'PGPASSWORD': secrets.token_urlsafe(20)}
+TLS = os.getenv('TEST_RELEASE_TLS') == '1'
 
 
 def run(*args, data=None):
@@ -44,15 +46,49 @@ def start():
     """)
 
 
-def stress():
+def configure_tls(directory):
+    cert = Path(directory)/'server.crt'
+    key = Path(directory)/'server.key'
+    subprocess.run(['openssl','req','-new','-x509','-nodes','-newkey','rsa:2048','-days','1',
+                    '-subj','/CN=postgres-db','-keyout',str(key),'-out',str(cert)],
+                   check=True, stderr=subprocess.DEVNULL)
+    for path in (cert,key):
+        run('cp', str(path), NAME+':/tmp/'+path.name)
+    run('exec', NAME, 'chown','postgres:postgres','/tmp/server.key','/tmp/server.crt')
+    run('exec', NAME, 'chmod','600','/tmp/server.key')
+    sql("""ALTER SYSTEM SET ssl_cert_file='/tmp/server.crt';
+           ALTER SYSTEM SET ssl_key_file='/tmp/server.key';
+           ALTER SYSTEM SET ssl=on;
+           SELECT pg_reload_conf();""")
+    assert sql('SHOW ssl;')=='on'
+    return ['-v',str(cert)+':/tmp/ca.crt:ro','-e','CORE_PG_POOL_PROFILE=production']
+
+
+def stress(flags):
     fixture = (ROOT / 'voice-auth-backend/tests/local_pg_pool_probe.py').read_text()
     roles = ('studio-worker', 'studio-scheduler', 'historical-validation-worker', 'ea-invitation-worker', 'voice-auth')
+    if TLS:
+        # Exercise the SSH installer's real API probe against the isolated database.
+        ENV['CORE_IDENTITY_PG_PASSWORD'] = ENV['PGPASSWORD']
+        for service in ('voice-auth','ea-invitation-worker'):
+            print(run('run','--pull=never','--rm','--platform=linux/amd64','--network',NAME,'-i',*flags,
+                '-e','CORE_PG_POOL_SERVICE='+service,'-e','CORE_IDENTITY_PG_PASSWORD',
+                '-e','CORE_IDENTITY_PG_HOST=postgres-db','-e','CORE_IDENTITY_PG_PORT=5432',
+                '-e','CORE_IDENTITY_PG_SSLROOTCERT=/tmp/ca.crt','-e','CORE_API_URL=https://fixture.invalid',
+                '-e','BEAM_X_CONNECTION=fixture','-e','BEAM_X_TOKEN=fixture',
+                '-e','C1_STUDIO_NATIVE_CONNECTIONS_ENABLED=YES_LOCAL_ONLY','-e','STUDIO_PARQUET_STORAGE=oss',
+                '-e','STUDIO_HISTORICAL_MODE=oss','-e','STUDIO_DATASET_REFRESH=oss','-e','STUDIO_FORENSIC_WINDOWS=oss',
+                '--entrypoint','python','coreanalytics-windows-studio-api:candidate','-',
+                data=(ROOT/'scripts/probe-134-windows.py').read_text()).strip())
     jobs = []
     try:
         for role in roles:
+            repo = {'voice-auth':'studio-api','ea-invitation-worker':'studio-api',
+                    'historical-validation-worker':'parquet-reader'}.get(role,'studio-worker')
+            image = 'coreanalytics-windows-'+repo+':candidate' if TLS else 'coreanalytics-'+role+':pg-pool-local'
             cmd = [*DOCKER, 'run', '--pull=never', '--rm', '--platform=linux/amd64', '--network', NAME, '-i',
                    '-e', 'CORE_PG_POOL_SERVICE=' + role, '-e', 'PGPASSWORD', '--entrypoint', 'python',
-                   'coreanalytics-' + role + ':pg-pool-local', '-u', '-c', fixture]
+                   *flags, image, '-u', '-c', fixture]
             jobs.append(subprocess.Popen(cmd, env=ENV, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE))
         for job in jobs:
             line = job.stdout.readline().strip()
@@ -84,7 +120,8 @@ if __name__ == '__main__':
     run('network', 'create', '--internal', NAME)
     try:
         start()
-        stress()
+        with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+            stress(configure_tls(tmp) if TLS else [])
         assert sql('SELECT count(*) FROM pool_probe;') == '1'
         print('PASS commit and rollback')
     finally:

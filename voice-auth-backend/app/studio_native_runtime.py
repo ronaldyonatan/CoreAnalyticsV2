@@ -28,7 +28,7 @@ def register_native_studio(app):
     app.register_blueprint(native_dashboard_bp)
     app.register_blueprint(native_schedule_bp)
     app.register_blueprint(historical_validation_bp)
-    if os.getenv('STUDIO_DATASET_REFRESH') == 'YES_LOCAL_ONLY':
+    if os.getenv('STUDIO_DATASET_REFRESH') in ('YES_LOCAL_ONLY', 'oss'):
         from app.routes.studio_dataset_refresh_api import dataset_refresh_bp, refresh_enabled
         app.register_blueprint(dataset_refresh_bp)
 
@@ -38,7 +38,8 @@ def register_native_studio(app):
             return None
         if request.path.rstrip('/') in ('/api/auth/login','/api/auth/logout'):
             return None
-        if request.endpoint == 'user_appearance.update_avatar' and os.getenv('CORE_USER_AVATAR_LOCAL') == 'YES_LOCAL_ONLY':
+        if request.endpoint == 'user_appearance.update_avatar' and (
+                os.getenv('CORE_USER_AVATAR_LOCAL') == 'YES_LOCAL_ONLY' or os.getenv('CORE_USER_AVATAR_ENABLED') == 'YES'):
             return None
         # The EA workspace endpoint performs its own CSRF, session and membership checks.
         if request.method == 'PUT' and request.endpoint == 'enterprise_architecture.workspace':
@@ -85,13 +86,13 @@ def register_native_studio(app):
         if request.endpoint in ('historical_validation.decide','historical_validation.prepare','historical_validation.review_rows') and validation.enabled():
             return None
         if (request.method == 'POST' and request.endpoint == 'c1_studio_native_connections.preview_sql_query'
-                and os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_PREVIEW') == 'YES_LOCAL_ONLY'):
+                and (os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_PREVIEW') == 'YES_LOCAL_ONLY' or os.getenv('CORE_SQL_QUERY_PRODUCTION') == 'YES')):
             return None
         if (request.method == 'POST' and request.endpoint == 'c1_studio_native_connections.save_sql_query_dataset'
-                and os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_SAVE') == 'YES_LOCAL_ONLY'):
+                and (os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_SAVE') == 'YES_LOCAL_ONLY' or os.getenv('CORE_SQL_QUERY_PRODUCTION') == 'YES')):
             return None
         if (request.method == 'PUT' and request.endpoint == 'c1_studio_native_connections.stored_sql_query'
-                and os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_SAVE') == 'YES_LOCAL_ONLY'):
+                and (os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_SAVE') == 'YES_LOCAL_ONLY' or os.getenv('CORE_SQL_QUERY_PRODUCTION') == 'YES')):
             return None
         if request.endpoint in (
             'c1_studio_native_connections.test', 'c1_studio_native_connections.save',

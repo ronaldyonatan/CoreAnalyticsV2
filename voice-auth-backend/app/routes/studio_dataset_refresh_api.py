@@ -1,4 +1,4 @@
-"""Local, dataset-scoped source refresh settings. Scheduling is independent."""
+"""Dataset-scoped source refresh settings. Scheduling is independent."""
 import hashlib
 import hmac
 import json
@@ -16,8 +16,8 @@ dataset_refresh_bp = Blueprint('dataset_refresh', __name__, url_prefix='/api/stu
 
 
 def refresh_enabled():
-    return (os.getenv('STUDIO_DATASET_REFRESH') == 'YES_LOCAL_ONLY'
-            and os.getenv('STUDIO_PARQUET_STORAGE') == 'local'
+    return ((os.getenv('STUDIO_PARQUET_STORAGE'), os.getenv('STUDIO_DATASET_REFRESH'))
+            in (('local', 'YES_LOCAL_ONLY'), ('oss', 'oss'))
             and os.getenv('C1_STUDIO_NATIVE_CONNECTIONS_ENABLED') == 'YES_LOCAL_ONLY')
 
 

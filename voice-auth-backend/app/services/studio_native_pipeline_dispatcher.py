@@ -174,8 +174,11 @@ def native_dispatcher(connect, root, *, direct_sources=False, allowed_ips=(), tr
         dispatcher.prepare_driver_environment = lambda environment, request: pin_private_driver_sources(
             environment, request, allowed_ips
         )
-        if (os.getenv('STUDIO_PARQUET_STORAGE') == 'local' and
-                'YES_LOCAL_ONLY' in (os.getenv('STUDIO_DATASET_REFRESH'), os.getenv('STUDIO_FORENSIC_WINDOWS'))):
+        storage = os.getenv('STUDIO_PARQUET_STORAGE')
+        features = (os.getenv('STUDIO_DATASET_REFRESH'), os.getenv('STUDIO_FORENSIC_WINDOWS'))
+        if storage == 'oss' and 'oss' in features and features != ('oss', 'oss'):
+            raise ValueError('WINDOW_CONFIGURATION_INVALID')
+        if (storage == 'local' and 'YES_LOCAL_ONLY' in features) or (storage == 'oss' and 'oss' in features):
             from app.services.studio_forensic_window_worker import WindowIngest
             dispatcher.window_ingest = WindowIngest(dispatcher)
     return dispatcher

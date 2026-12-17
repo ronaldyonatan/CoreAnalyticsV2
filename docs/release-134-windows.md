@@ -1,0 +1,70 @@
+# CoreAnalytics 1.3.4 · Forensics, incremental refresh dan pool PostgreSQL
+
+## Dari Terminal Mac
+
+Jalankan dari checkout yang menyimpan keempat image di Docker Desktop. Gunakan waktu dengan aktivitas rendah. Pastikan cadangan PostgreSQL tersedia dan ada ruang untuk image, Parquet aktif, kandidat yang tertunda, periode masuk, hasil gabungan, serta salinan verifikasi. Selama pergantian container, API dan penjadwalan berhenti sementara.
+
+```bash
+cd /Users/ronaldyonatan/CoreAnalyticsV2
+bash scripts/deploy-production-134-windows.sh --check
+bash scripts/deploy-production-134-windows.sh --preflight
+```
+
+- `--check` memeriksa empat digest, platform linux/amd64, nomor versi frontend, sintaks Python dan pembuatan berkas SQL. Tanpa parameter, skrip hanya menjalankan tahap ini.
+- `--preflight` mengakses server live melalui SSH. Skrip menaruh berkas di direktori privat sementara dan memuat image yang belum ada ke cache Docker server. Skrip menjalankan container sementara untuk memeriksa koneksi TLS, akun, batas pool, izin worker dan OSS. Objek uji memakai UUID baru. Skrip menguji audit serta penggabungan Parquet sintetis tiga hari, membaca ulang hasil, lalu meminta penghapusan objek uji. Jika izin hapus ditolak, hentikan dan periksa ID yang dilaporkan. Migrasi diuji dengan **ROLLBACK**. Ada kunci tabel singkat selama uji. Layanan aktif dan konfigurasi aplikasi tetap berjalan.
+- Skrip menggunakan SSH ke `root@192.167.10.5`, soket `/tmp/coreanalytics-release-ssh`, direktori `/root/project/coreanalytics` dan profil production 2. Masukkan password hanya saat Terminal meminta. Akun migrasi mengikuti prosedur sebelumnya, `jecisuser`. Set `EA_MIGRATOR_USER` jika administrator menggunakan akun migrasi lain. Server perlu akses registry, CA PostgreSQL, dan izin OSS dari peran ECS.
+- Jika preflight melaporkan baseline berbeda, periksa tag yang sedang berjalan. Jika antrean atau lease masih aktif, tunggu sampai selesai. Jangan menghapus job atau mengubah hak akses agar lolos pemeriksaan.
+
+Setelah preflight lulus, jalankan perintah berikut saat siap mengganti layanan.
+
+```bash
+bash scripts/deploy-production-134-windows.sh --deploy
+```
+
+Tahap ini mengulang preflight, melakukan push dan pull melalui registry dari server, memverifikasi image, mencadangkan konfigurasi dan mencatat image yang benar-benar berjalan. Setelah scheduler dan API berhenti, migrasi memeriksa kembali antrean, lease dan undangan yang sedang dikirim. Migrasi 120–122 memakai satu transaksi dan mencatat checksum di `ca_studio.native_release_migration`. Migrasi memerlukan instalasi Forensics dan dukungan SQL Query yang sudah ada pada seri 1.3.4. Tidak ada perubahan batas PostgreSQL atau kredensial SQL Server.
+
+Skrip memperbarui `studio-compose-prod.env`, menambahkan `docker-compose.windows.prod.json` ke jalur production di `scripts/compose-native.sh`, lalu memeriksa image, status container, heartbeat baru Forensics dan respons HTTP tanpa autentikasi. Scheduler dinyalakan terakhir. Pesan sukses akhir menyebut tujuh container. Simpan lokasi cadangan yang dicetak. Untuk melihat status dan menutup sesi SSH setelah selesai, jalankan dari Mac.
+
+```bash
+ssh -S /tmp/coreanalytics-release-ssh root@192.167.10.5 'cd /root/project/coreanalytics && bash scripts/compose-native.sh ps'
+ssh -S /tmp/coreanalytics-release-ssh -O exit root@192.167.10.5
+```
+
+## Verifikasi DailyTrackingQuery
+
+1. Masuk sebagai pemilik. Buka **Data Studio → Datasets → DailyTrackingQuery → History → Atur penarikan**. Pastikan dataset STORED berasal dari SQL Query SQL Server, mempunyai Parquet awal dan memenuhi persyaratan akses. Simpan query sumber lengkap agar pemeriksaan bulanan tetap dapat membaca riwayat.
+2. Pilih **Incremental**, `TransactionDate`, **3 hari**, lalu simpan. Tiga hari mencakup hari eksekusi menurut WIB dan dua hari sebelumnya. Identitas mengikuti Forensics bila sudah aktif. Untuk Daily Tracking, periksa kembali bahwa `HealthcareID`, `TransactionNo` dan `SequenceNo` unik dan tetap untuk setiap baris.
+3. Jalankan **Run now** satu kali. Pada History, periksa mode, periode dan jumlah baris sumber. Bandingkan hasil tanggal lama dengan snapshot sebelumnya dan cocokkan tanggal terbaru dengan sumber. Filter tanggal diterapkan di query JDBC. Beban pembacaan internal SQL Server tetap bergantung pada indeks dan rencana eksekusi. Di OSS, worker membaca Parquet aktif, kandidat bila ada, lalu menulis dan membaca ulang snapshot gabungan lengkap sebelum publikasi.
+4. Periksa jadwal dataset harian **01.00 WIB** di Scheduler. Di **Data Forensics → Jadwal Forensics**, aktifkan pemeriksaan Minggu **02.00 WIB** jika diinginkan. Pemeriksaan itu memproses 12 bulan penuh lalu bulan berjalan dalam 13 bagian. Instalasi tidak mengaktifkan incremental atau jadwal baru untuk semua dataset. Jadwal uji lama yang sudah terdaftar akan dipindahkan oleh migrasi 121.
+5. Saat keputusan PIC tertunda, nilai historis yang perlu ditinjau tetap ditahan. Periksa bahwa nilai terbaru di luar periode historis mengikuti aturan jeda yang dipilih. Saat terjadi kegagalan unggah atau lease kedaluwarsa, cek status di History sebelum mencoba lagi. Objek yang sudah terunggah sebelum kegagalan transaksi bisa tertinggal. Jangan menghapus objek tanpa memeriksa referensi katalog dan audit.
+
+## Batas pool
+
+| Layanan | Akun | Maksimum per proses |
+| --- | --- | ---: |
+| voice-auth | coreanalytics_app | 8 |
+| ea-invitation-worker | coreanalytics_app | 2 |
+| studio-worker | coreanalytics_pipeline_worker | 6 |
+| studio-scheduler | coreanalytics_pipeline_worker | 2 |
+| historical-validation-worker | coreanalytics_pipeline_worker | 4 |
+
+Dengan satu proses per layanan, lima pool memakai maksimum 22 sesi termasuk 12 untuk worker. Dibandingkan batas database 30 dan akun worker 20, tersisa kapasitas nominal 8 untuk koneksi lain pada masing-masing batas. Koneksi administrator, migrasi, klien lain dan replika tambahan ikut mengurangi kapasitas. Pool menunggu paling lama 10 detik dan membatasi antrean hingga 20 permintaan per proses. Koneksi JDBC ke sumber berada di luar pool PostgreSQL aplikasi.
+
+## Pemulihan
+
+Jika transaksi belum berhasil, skrip mencoba menyalakan kembali layanan lama. Jika pergantian image gagal, skrip mencoba memulihkan konfigurasi dan tujuh image sebelumnya dari direktori privat `/root/coreanalytics-rollback-134windows.*`. Metadata lama ada di `active.json`, termasuk image scheduler dan EA yang mungkin berbeda dari profil. Periksa ulang dengan `ps` setelah kegagalan. Jika koneksi terminal terputus, periksa status aktual terlebih dahulu.
+
+**Migrasi yang sudah commit tetap tersimpan.** Pemulihan container tidak mengembalikan isi database, objek OSS atau tag registry. Jika pengaturan incremental sudah diaktifkan, jangan menjalankan worker lama untuk dataset itu tanpa meninjau pengaturan dan kandidat PIC. Gunakan kembali migrasi yang sama untuk melanjutkan rilis setelah penyebab kegagalan diperbaiki. Perbedaan checksum memerlukan pemeriksaan terpisah.
+
+## Uji lokal dan build ulang
+
+```bash
+python3 scripts/test-release-134-windows.py
+TEST_RELEASE_TLS=1 python3 scripts/test-local-pg-pool.py
+DOCKER_CONTEXT=desktop-linux TEST_STORAGE=loopback-oss python3 scripts/test-isolated-historical-worker.py
+TEST_STORAGE=loopback-oss LOCAL_TEST_DATASET_REFRESH=1 python3 scripts/test-local-historical-integration.py
+```
+
+Uji terakhir memakai PostgreSQL aplikasi Docker lokal dengan transaksi rollback. Uji lain memakai konfigurasi sintetis atau PostgreSQL sementara. Pengujian OSS lokal memakai SDK Alibaba dan server loopback. Uji JDBC lokal memeriksa batas tanggal dengan sumber simulasi. Pengujian langsung atas bucket dilakukan oleh preflight server, sedangkan hasil SQL Server aktif perlu dicocokkan saat Run now.
+
+Image sudah disiapkan di Docker Desktop. Build ulang opsional melalui `python3 scripts/build-production-134-windows.py` memerlukan base image dengan digest yang ditentukan di skrip, dependensi frontend dan wheel lokal `.release-backups/pg-pool-local/psycopg_pool-3.3.0-py3-none-any.whl`. Build ulang menulis lock baru dan memerlukan pengujian kembali.

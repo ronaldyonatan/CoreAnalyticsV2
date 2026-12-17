@@ -50,6 +50,8 @@ def control(actor, dataset_id, action, *, fields=None):
 
 
 def windows_enabled():
+    if os.getenv('STUDIO_PARQUET_STORAGE') == 'oss':
+        return enabled() and os.getenv('STUDIO_FORENSIC_WINDOWS') == 'oss'
     return (os.getenv('STUDIO_FORENSIC_WINDOWS') == 'YES_LOCAL_ONLY'
             and os.getenv('STUDIO_HISTORICAL_VALIDATION_LOCAL') == 'YES_LOCAL_ONLY'
             and os.getenv('STUDIO_PARQUET_STORAGE') == 'local')

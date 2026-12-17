@@ -27,6 +27,13 @@ if os.getenv('TEST_STORAGE')=='fake-oss':
     sdk=SimpleNamespace(PutObjectRequest=SimpleNamespace,GetObjectRequest=SimpleNamespace,DeleteObjectRequest=SimpleNamespace,
                         exceptions=SimpleNamespace(OperationError=OperationError))
     storage=OssStorage(sdk,MemoryOSS(),'fixture','fixture/parquet')
+    objects=storage.client.objects
+if os.getenv('TEST_STORAGE')=='loopback-oss':
+    from oss_loopback import loopback_storage
+    import atexit
+    context_server=loopback_storage()
+    storage,objects=context_server.__enter__()
+    atexit.register(context_server.__exit__,None,None,None)
 audits=OssAuditStorage(AUDIT,storage) if storage else LocalAuditStorage(AUDIT)
 def preview(snap):
     with artifact_root(ROOT,storage,snap['run_id'],'output') as path:
@@ -107,7 +114,7 @@ with connect('postgres') as conn:
     conn.execute("UPDATE ca_studio.historical_validation_retired_candidate SET not_before=clock_timestamp()-interval '1 second' WHERE output_version_id=%s",(candidate,))
 assert store.retire_one()
 if storage:
-    assert not any('/'+candidate_run+'/' in k and k.endswith('.parquet') for k in storage.client.objects)
+    assert not any('/'+candidate_run+'/' in k and k.endswith('.parquet') for k in objects)
 else:
     assert not (ROOT/candidate_run/'output-0').exists()
 assert audits.read_page(receipt)['items'][0]['new']['amount']==11

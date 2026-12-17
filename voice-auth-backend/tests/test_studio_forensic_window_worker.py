@@ -69,6 +69,60 @@ class WindowIngestTest(unittest.TestCase):
             self.execute(interrupted)
         self.assertEqual(list(self.root.iterdir()),[self.root/self.old])
 
+    @unittest.skipUnless(__import__('os').getenv('TEST_STORAGE')=='loopback-oss', 'OSS release integration')
+    @patch.dict('os.environ', CORE_STUDIO_RUNTIME_ROLE='native-worker', STUDIO_PARQUET_STORAGE='oss')
+    def test_oss_window(self):
+        from oss_loopback import loopback_storage
+        from app.services.studio_forensic_window_worker import materialize
+        from app.services.studio_dispatcher import committed_outputs
+        with loopback_storage() as (storage, objects), patch('oss_parquet_storage.configured_storage',return_value=storage):
+            old=self.root/self.old
+            storage.publish(old,json.loads((old/'manifest.json').read_text()))
+            baseline=dict(objects)
+            dispatcher=Mock(root=self.root, worker_id=str(uuid4()), stopping=False, heartbeat_seconds=5)
+            def execute(kind,total,fail=False):
+                self.progress.clear()
+                self.plan.update(kind=kind,total=total)
+                run=self.request['run_id']=str(uuid4())
+                lease=(run,dispatcher.worker_id,1)
+                dispatcher.store._lease.return_value=lease
+                calls=[]
+                def step(sql,params):
+                    self.assertEqual(params[:3],lease)
+                    operation,i,rows,manifest=params[3:]
+                    calls.append(operation)
+                    if operation=='plan':
+                        return (self.plan,)
+                    if operation=='chunk':
+                        self.progress.append((i,rows))
+                    if operation=='publish':
+                        self.assertEqual(manifest.obj['outputs'],committed_outputs(self.root,run,self.request))
+                        self.assertEqual(manifest.obj['outputs'][0]['row_count'],total+2)
+                    return (True,)
+                dispatcher.store._execute.side_effect=step
+                with patch('app.services.studio_forensic_window_worker.fetch_chunk',side_effect=lambda d,j,p:self.fetch(j,p)):
+                    def ingest():
+                        return WindowIngest(dispatcher).process(self.request,self.request,
+                            {'requested_by':str(uuid4()),'pipeline_id':str(uuid4())})
+                    if fail:
+                        with patch.object(storage,'publish',side_effect=OSError('upload failed')), self.assertRaises(OSError):
+                            ingest()
+                        self.assertNotIn('publish',calls)
+                        self.assertIsNone(storage.manifest(run))
+                        return
+                    self.assertTrue(ingest())
+                self.assertEqual(calls,['plan']+['chunk']*total+['publish'])
+                self.assertFalse((self.root/run).exists())
+                with TemporaryDirectory() as tmp:
+                    materialize(storage,Path(tmp),run)
+                    page=read_page(tmp,{'run_id':run,'node_id':'output','page':1})
+                    self.assertIn(['1','2024-01-01'],page['rows'])
+            execute('daily',1,True)
+            execute('daily',1)
+            execute('weekly',13)
+            self.assertEqual(len(objects),6)
+            self.assertEqual({k:objects[k] for k in baseline},baseline)
+
     def test_wrong_month_within_weekly_cycle_is_not_counted(self):
         def wrong_month(job,path):
             self.write(path,job['run_id'],[5],[date(2026,3,1)])

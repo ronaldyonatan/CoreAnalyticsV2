@@ -1,4 +1,4 @@
-"""One bounded, lazy pool per local CoreAnalytics process, never for source databases."""
+"""One bounded pool per CoreAnalytics process, never for source databases."""
 import atexit
 from contextlib import contextmanager
 import logging
@@ -6,7 +6,7 @@ import os
 import threading
 
 # A single instance of each service uses at most 22 connections (12 worker).
-# Keep pools disabled outside the explicit local Compose overlay.
+# Only enabled by the explicit Compose overlays.
 LIMITS = {
     "voice-auth": 8,
     "studio-worker": 6,
@@ -50,10 +50,26 @@ def _get_pool(service, params):
     if service not in LIMITS:
         raise ValueError("PG_POOL_SERVICE_INVALID")
     role = "coreanalytics_pipeline_worker" if service in _WORKER_SERVICES else "coreanalytics_app"
-    if (params.get("host") != "postgres-db" or params.get("port") != 5432
-            or params.get("dbname") != "coreanalytics" or params.get("user") != role
-            or params.get("hostaddr") or not params.get("password")):
-        raise ValueError("PG_POOL_LOCAL_PROFILE_REQUIRED")
+    profile = os.getenv("CORE_PG_POOL_PROFILE", "local")
+    if profile == "local":
+        transport_valid = params.get("host") == "postgres-db" and params.get("port") == 5432 and not params.get("hostaddr")
+    elif profile == "production":
+        prefix = "C1_PIPELINE_WORKER" if service in _WORKER_SERVICES else "CORE_IDENTITY_PG"
+        host = os.getenv(prefix + "_HOST", "")
+        port = os.getenv(prefix + "_PORT", "")
+        ca = os.getenv(prefix + "_SSLROOTCERT", "")
+        transport_valid = bool(host and not any(c in host for c in ',/ ') and port.isdigit()
+                               and 1 <= int(port) <= 65535 and os.path.isabs(ca) and params.get("host") == host
+                               and params.get("port") == int(port)
+                               and params.get("sslmode") == "verify-full"
+                               and params.get("sslrootcert") == ca
+                               and params.get("gssencmode") == "disable"
+                               and not params.get("hostaddr"))
+    else:
+        transport_valid = False
+    if (not transport_valid or params.get("dbname") != "coreanalytics" or params.get("user") != role
+            or not params.get("password")):
+        raise ValueError("PG_POOL_PROFILE_INVALID")
 
     params = dict(params, application_name="ca_pool:" + service, prepare_threshold=None)
     with _lock:
