@@ -83,7 +83,7 @@ export const jecQ3_2026: JecPublicSnapshot = {
       unit: "IDR_BILLION",
     },
     equity: {
-      current: 1135.125,
+      current: 1132.125,
       previous: 810.995,
       unit: "IDR_BILLION",
     },

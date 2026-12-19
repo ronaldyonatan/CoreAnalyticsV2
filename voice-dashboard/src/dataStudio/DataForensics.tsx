@@ -18,7 +18,7 @@ type Output = { id: string; name: string; pipeline: string; created_at: string }
 type Overview = { day: string; dataset_count: number; datasets: Dataset[]; etl_outputs: Output[] | null };
 type Filter = 'all' | 'alerts' | 'failures' | 'checked' | 'etl';
 
-export default function DataForensics({ en, onExplore }: { en: boolean; onExplore: (id: string) => void }) {
+export default function DataForensics({ en, onExplore }: { en: boolean; onExplore?: (id: string) => void }) {
   const t = (id: string, english: string) => en ? english : id;
   const [overview, setOverview] = useState<Overview>();
   const [error, setError] = useState('');
@@ -120,7 +120,7 @@ export default function DataForensics({ en, onExplore }: { en: boolean; onExplor
           {overview.etl_outputs === null ? <p role="alert">{t('Inventaris ETL belum dapat dimuat.', 'The ETL inventory could not be loaded.')}</p> :
             filteredOutputs.length ? <div className="forensics-table"><table><thead><tr><th>Parquet</th><th>Pipeline</th><th>{t('Dibuat', 'Created')}</th><th>{t('Aksi', 'Action')}</th></tr></thead>
               <tbody>{filteredOutputs.map(output => <tr key={output.id}><td>{output.name}</td><td>{output.pipeline}</td>
-                <td>{output.created_at ? date(output.created_at) : '—'}</td><td><button className="datasets-action" type="button" onClick={() => onExplore(output.id)}>{t('Jelajahi', 'Explore')}</button></td></tr>)}</tbody></table></div>
+                <td>{output.created_at ? date(output.created_at) : '—'}</td><td>{onExplore && <button className="datasets-action" type="button" onClick={() => onExplore(output.id)}>{t('Jelajahi', 'Explore')}</button>}</td></tr>)}</tbody></table></div>
               : <p>{t('Tidak ada output yang cocok.', 'No matching outputs.')}</p>}
         </> : <>
           <p>{t('Pemeriksaan hari ini menghitung dataset unik yang selesai dibandingkan sejak pukul 00.00 WIB.', 'Checked today counts distinct datasets with a completed comparison since midnight Jakarta time.')}</p>

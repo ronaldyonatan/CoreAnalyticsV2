@@ -29,7 +29,7 @@ type Props = {
   workspaceByProject?: Record<string, ProjectWorkspaceData>;
   onWorkspaceChange: (id: string, update: (previous: ProjectWorkspaceData) => ProjectWorkspaceData) => void;
   onTasksChange: (id: string, tasks: ProjectTask[]) => void;
-  onAnnualRkat: () => void;
+  onAnnualRkat?: () => void;
   onAtlas: () => void;
   onProjection: (id: string) => void;
 };
@@ -158,7 +158,7 @@ export function ProjectManagement({ year, projects, kpis, onSaveIndependent, tas
     <div className="ea-pm-portfolio" hidden={!!workspace}>
     <div className="ea-pm-portfolio-header">
       <nav className="ea-pm-breadcrumb" aria-label="Navigasi proyek"><button type="button" className="ea-pm-inline" onClick={onAtlas}>Strategy Atlas</button><span> / </span><strong>Project Management</strong></nav>
-      <div className="ea-pm-portfolio-actions">{canEdit && <button className="ea-primary" type="button" onClick={event => setProjectEditor({ origin:event.currentTarget.getBoundingClientRect() })}>＋ Proyek di luar RKAT</button>}<button className="ea-pm-inline" type="button" onClick={onAnnualRkat}>Annual RKAT ↗</button></div>
+      <div className="ea-pm-portfolio-actions">{canEdit && <button className="ea-primary" type="button" onClick={event => setProjectEditor({ origin:event.currentTarget.getBoundingClientRect() })}>＋ Proyek di luar RKAT</button>}{onAnnualRkat && <button className="ea-pm-inline" type="button" onClick={onAnnualRkat}>Annual RKAT ↗</button>}</div>
     </div>
     <dl className="ea-pm-metrics">{stats.map(stat =>
       <div key={stat.label}><dt>{stat.label}</dt><dd>{stat.value}</dd></div>

@@ -22,6 +22,7 @@ export type ProjectRecord = {
   actionItems?: MeetingAction[];
   presentationText?: string;
   presentationHtml?: string;
+  presentationDeck?: import('../presentation/decks').DeckRef;
   version?: string;
   url?: string;
 };

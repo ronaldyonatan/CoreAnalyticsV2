@@ -1,0 +1,7 @@
+services:
+  voice-auth:
+    image: coreanalytics-voice-auth:presentation-local
+    environment:
+      STUDIO_PRESENTATION_DESIGNER: YES_LOCAL_ONLY
+  voice-dashboard:
+    image: coreanalytics-dashboard:presentation-local

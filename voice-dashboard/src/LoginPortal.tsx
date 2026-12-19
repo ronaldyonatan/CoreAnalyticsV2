@@ -1,3 +1,4 @@
+import { grantedRoutes } from './menuAccess';
 import { coraLocale, getCoraLanguage, rememberCoraLanguage } from './voiceCommand/coraLanguage';
 import { resolveCoraWakeRoute } from './voiceCommand/coraGateway';
 import AppReleaseNotes from './components/AppReleaseNotes';
@@ -3571,9 +3572,7 @@ export default function LoginPortal({
   const authenticatedSessionCanAccess =
     useCallback((routeKey: string): boolean => {
       return Boolean(
-        authenticatedSessionRef.current?.menus?.some(
-          (menu) => menu?.route_key === routeKey
-        )
+        grantedRoutes(authenticatedSessionRef.current?.menus).has(routeKey)
       );
     }, []);
 

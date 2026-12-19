@@ -35,10 +35,12 @@ def pin(digest):
     return name
 
 
-def frontend():
+def frontend(*, briefing=False):
     flags = ['CONNECTIONS_TRIAL','PIPELINE_DRAFTS','PIPELINE_RUNTIME','PIPELINE_DIRECT','SCHEDULER',
              'CHARTS','DASHBOARD_DRAFTS','SQL_QUERY_PREVIEW','SQL_QUERY_SAVE']
     env = {k:v for k,v in os.environ.items() if not k.startswith('VITE_')}
+    if briefing:
+        env['VITE_BRIEFING_DATA'] = 'enabled'
     env.update({'VITE_STUDIO_NATIVE_'+k:'YES_LOCAL_ONLY' for k in flags})
     env.update(VITE_STUDIO_NATIVE_SQL_QUERY_CONNECTION_ID=CONNECTION, VITE_STUDIO_PROVIDER='postgres',
                VITE_STUDIO_HISTORICAL_VALIDATION='oss', VITE_STUDIO_DATASET_REFRESH='YES_LOCAL_ONLY',
@@ -47,7 +49,8 @@ def frontend():
         dist = Path(temp)/'dist'
         subprocess.run(['npm','run','build','--','--outDir', str(dist)], env=env, cwd=ROOT/'voice-dashboard',check=True)
         bundle = b''.join(p.read_bytes() for p in (dist/'assets').glob('*.js'))
-        for marker in [CONNECTION.encode(), b'/refresh-settings', b'Jadwal Forensics', b'/sql-query-preview']:
+        for marker in [CONNECTION.encode(), b'/refresh-settings', b'Jadwal Forensics', b'/sql-query-preview',
+                       b'Layanan pembuatan grup', b'ea_project_management', b'studio_designer']:
             if marker not in bundle:
                 raise ValueError('Missing frontend feature ' + marker.decode())
         yield dist
@@ -77,7 +80,21 @@ def build(repo, folder):
         add(READER/'oss_parquet_storage.py','/app')
         # Retain the production SQL Server and avatar handlers already in this base.
         add(APP/'studio_native_runtime.py','/app/app')
-        for module in ('studio_historical_validation_api','studio_dataset_refresh_api'):
+        # Replace only the permission check in the production connector. Its SQL
+        # Server restrictions are intentionally different from the local trial.
+        connector = 'c1_studio_native_connections_api.py'
+        live = docker('run','--rm','--pull=never','--network','none','--platform','linux/amd64',
+                      '--entrypoint','cat','sha256:'+BASES[repo],'/app/app/routes/'+connector)
+        local = (APP/'routes'/connector).read_text()
+        def principal(source):
+            return source[source.index('def _principal():'):source.index('def call(actor,')]
+        if 'CORE_SQL_QUERY_PRODUCTION' not in live or 'studio_request_allowed' not in principal(local):
+            raise ValueError('Missing connector access guard')
+        (folder/connector).write_text(live.replace(principal(live), principal(local))+'\n')
+        lines.append('COPY --chmod=644 '+connector+' /app/app/routes/')
+        add(APP/'services/studio_menu_access.py','/app/app/services')
+        for module in ('enterprise_architecture_api','c1_studio_native_preview_api',
+                       'studio_historical_validation_api','studio_dataset_refresh_api','management_api'):
             add(APP/('routes/'+module+'.py'),'/app/app/routes')
         for module in ('identity_pg_connection','identity_pg_repository','management_pg_read_repository',
                        'studio_dashboard_designer','studio_historical_validation','studio_chart_panels',

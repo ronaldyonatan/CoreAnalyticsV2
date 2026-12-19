@@ -34,8 +34,8 @@ const paths = [
   'M660 375 Q500 465 340 375',
 ];
 
-export function StrategyAtlas({ year, start, counts, paused, onNavigate }: {
-  year: number; start: number; counts: number[]; paused: boolean; onNavigate: (page: Workspace, origin?: Element) => void;
+export function StrategyAtlas({ canOpen, year, start, counts, paused, onNavigate }: {
+  canOpen: (page: Workspace) => boolean; year: number; start: number; counts: number[]; paused: boolean; onNavigate: (page: Workspace, origin?: Element) => void;
 }) {
   const { language } = useSpotlightLanguage();
   const en = language === 'en';
@@ -63,7 +63,7 @@ export function StrategyAtlas({ year, start, counts, paused, onNavigate }: {
         <div className="ea-ring ea-ring-dashed"><i /></div>
         <div className="ea-theme-orb"><LoginIdleCore paused={paused} motionRate={0.75} /></div>
       </div>
-      {nodes.map((node, i) => <button type="button" key={node.id} data-ea-node={node.id}
+      {nodes.map((node, i) => availableWorkspaces.has(node.id) && !canOpen(node.id) ? null : <button type="button" key={node.id} data-ea-node={node.id}
         aria-label={availableWorkspaces.has(node.id) ? (en ? nodeText[node.id][0] : node.title) : `${en ? nodeText[node.id][0] : node.title} · ${en ? 'coming soon' : 'tersedia nanti'}`}
         title={availableWorkspaces.has(node.id) ? (en ? nodeText[node.id][0] : node.title) : `${en ? nodeText[node.id][0] : node.title} · ${en ? 'coming soon' : 'tersedia nanti'}`}
         disabled={!availableWorkspaces.has(node.id)}
@@ -77,6 +77,6 @@ export function StrategyAtlas({ year, start, counts, paused, onNavigate }: {
     </section>
     <footer className="ea-atlas-footer"><dl className="ea-summary">{(en ? ['Strategic objectives', 'Corporate KPI', 'Activities', 'Cascaded KPIs'] : ['Sasaran Renstra', 'Corporate KPI', 'Activities', 'KPI turunan']).map((label, i) =>
       <div key={label}><dt>{label}</dt><dd>{counts[i]}</dd></div>)}</dl>
-    <section className="ea-next"><div><h2>{en ? 'Start with strategic direction' : 'Mulai dari arah strategis'}</h2><p>{en ? 'Review strategic objectives before planning KPIs and the annual budget.' : 'Tinjau sasaran Renstra sebelum menyusun KPI dan RKAT.'}</p></div><button type="button" onClick={() => onNavigate('renstra')}>{en ? 'Open strategic plan' : 'Buka Renstra'} →</button></section></footer>
+    {canOpen('renstra') && <section className="ea-next"><div><h2>{en ? 'Start with strategic direction' : 'Mulai dari arah strategis'}</h2><p>{en ? 'Review strategic objectives before planning KPIs and the annual budget.' : 'Tinjau sasaran Renstra sebelum menyusun KPI dan RKAT.'}</p></div><button type="button" onClick={() => onNavigate('renstra')}>{en ? 'Open strategic plan' : 'Buka Renstra'} →</button></section>}</footer>
   </>;
 }

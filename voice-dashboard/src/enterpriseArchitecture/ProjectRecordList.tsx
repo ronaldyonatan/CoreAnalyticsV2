@@ -1,3 +1,5 @@
+import {enabled as decksEnabled} from '../presentation/decks';
+import {DeckLink} from '../presentation/PresentationDesigner';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { uid } from './model';
@@ -9,6 +11,7 @@ import { coraMeetingExampleHtml, coraMeetingExampleText } from './coraMeetingExa
 import { useEaDialogMotion } from './useEaDialogMotion';
 import type { TaskActor } from './projectTimeline';
 import { EaFolderHeader } from './EaFolderHeader';
+import { MeetingWizard, reviewStep } from './MeetingWizard';
 import { MeetingMinutesGrid } from './MeetingMinutesGrid';
 import { readNavigation, writeNavigation } from '../navigationSession';
 
@@ -58,7 +61,7 @@ export function ProjectRecords({ kind, records, owner, projectName, projectId, o
     {entries.length ? <div className="ea-project-records">{entries.map(record => {
       const href = documentLink(record.url);
       const meeting = record.kind === 'meeting';
-      const hasSlides = meeting && (!!record.presentationText?.trim() || /<img\b/i.test(record.presentationHtml || ''));
+      const hasSlides = meeting && ((decksEnabled && !!record.presentationDeck) || !!record.presentationText?.trim() || /<img\b/i.test(record.presentationHtml || ''));
       const locked = record.actionItems?.some(item => item.status === 'approved');
       const actions = <div className="ea-project-record-actions">
         {meeting && <>
@@ -185,10 +188,10 @@ export function ProjectRecordDialog({kind, record, owner, projectName, onSave, o
   const dialog = useRef<HTMLDialogElement>(null);
   const originRef = useRef(origin ?? null);
   const animateClose = useEaDialogMotion(dialog, true, originRef);
-  const title = kind === 'meeting' ? (record ? 'Edit meeting / update' : 'Tambah meeting / update') : (record ? 'Detail dokumen' : 'Tambah dokumen');
+  const title = kind === 'meeting' ? (record && !initialDirty ? 'Edit meeting / update' : 'Tambah meeting / update') : (record ? 'Detail dokumen' : 'Tambah dokumen');
   return <dialog ref={dialog} className="ea-pm-drawer ea-meeting-full-dialog ea-folder-dialog" aria-label={title} onCancel={event=>{event.preventDefault();event.stopPropagation();}}>
     <EaFolderHeader title={title} context={projectName} onClose={()=>animateClose(onCancel)} />
-    <div className="ea-meeting-full-scroll"><RecordForm kind={kind} record={record} owner={owner} projectName={projectName} initialDirty={initialDirty} onCancel={()=>animateClose(onCancel)} onSave={item=>animateClose(()=>onSave(item))}/></div>
+    <div className={kind === 'meeting' ? 'ea-meeting-wizard-shell' : 'ea-meeting-full-scroll'}><RecordForm key={record?.id ?? 'new'} kind={kind} record={record} owner={owner} projectName={projectName} initialDirty={initialDirty} onCancel={()=>animateClose(onCancel)} onSave={item=>animateClose(()=>onSave(item))}/></div>
   </dialog>;
 }
 
@@ -222,6 +225,7 @@ export function RecordForm({ kind, record, owner, projectName, initialDate, init
   const [inviteDirectoryError, setInviteDirectoryError] = useState(false);
   const [externalName, setExternalName] = useState('');
   const [externalEmail, setExternalEmail] = useState('');
+  const [presentationDeck,setPresentationDeck]=useState(record?.presentationDeck);
   const [presentationText, setPresentationText] = useState(record?.presentationText ?? '');
   const [presentationHtml, setPresentationHtml] = useState(record?.presentationHtml ?? '');
   const [presentationRevision, setPresentationRevision] = useState(0);
@@ -248,44 +252,83 @@ export function RecordForm({ kind, record, owner, projectName, initialDate, init
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [kind, inviteSearch]);
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
+  const wizard = kind === 'meeting' && !compact;
+  const editingMeeting = !!record && !initialDirty;
+  const formRef = useRef<HTMLFormElement>(null);
+  const [step, setStep] = useState(0);
+  const [review, setReview] = useState<ProjectRecord>();
+  const fail = (index: number, message: string): undefined => {
+    setStep(index);
+    setError(message);
+  };
+  function scheduleError(data: FormData) {
+    const get = (key: string) => String(data.get(key) ?? '').trim();
+    if (!get('title')) return 'Isi judul meeting.';
+    if (!get('date')) return 'Pilih tanggal meeting.';
+    if (!get('startTime') || !get('endTime') || get('endTime') <= get('startTime')) {
+      return 'Isi jam mulai dan jam selesai setelah jam mulai.';
+    }
+    if (get('meetingUrl') && !documentLink(get('meetingUrl'))) return 'Gunakan tautan meeting HTTP atau HTTPS yang valid.';
+    return '';
+  }
+  function readRecord(element: HTMLFormElement): ProjectRecord | undefined {
+    const form = new FormData(element);
     const value = (name: string) => String(form.get(name) ?? '').trim();
     const title = value('title');
     const url = value('url');
     const meetingUrl = value('meetingUrl');
-    if (!title || (url && !documentLink(url))) {
+    if (kind === 'meeting') {
+      const issue = scheduleError(form);
+      if (issue) return fail(0, issue);
+    } else if (!title || (url && !documentLink(url))) {
       setError('Isi judul dan gunakan tautan dokumen HTTP atau HTTPS.');
       return;
     }
-    if (kind === 'meeting' && meetingUrl && !documentLink(meetingUrl)) {
-      setError('Gunakan tautan meeting HTTP atau HTTPS yang valid.');
-      return;
-    }
-    if (kind === 'meeting' && (!value('startTime') || !value('endTime') || value('endTime') <= value('startTime'))) {
-      setError('Isi jam mulai dan jam selesai setelah jam mulai.');
-      return;
+    if (wizard && (externalName.trim() || externalEmail.trim())) {
+      return fail(1, 'Klik Tambah peserta luar atau kosongkan nama dan email yang belum ditambahkan.');
     }
     if (!compact && kind === 'meeting' && (editingMinuteId || minuteDraft.description.trim() || minuteDraft.picUserId || minuteDraft.division.trim() || minuteDraft.startDate || minuteDraft.dueDate)) {
-      setError('Tambahkan atau batalkan poin notulen yang sedang diisi sebelum menyimpan meeting.'); return;
+      fail(3, 'Tambahkan atau batalkan poin notulen yang sedang diisi sebelum menyimpan meeting.'); return;
     }
     if (!compact && kind === 'meeting' && actionItems.some(item => !item.description.trim() || (item.picUserId && !invitees.some(person => person.id === item.picUserId)) || (item.startDate && item.dueDate && item.startDate > item.dueDate))) {
-      setError('Isi setiap poin notulen, pilih PIC dari peserta jika diperlukan, dan pastikan tanggal berurutan.'); return;
+      fail(3, 'Isi setiap poin notulen, pilih PIC dari peserta jika diperlukan, dan pastikan tanggal berurutan.'); return;
     }
-    setFormDirty(false);
-    onSave({
+    return {
       ...record,
       id: record?.id ?? uid(), kind, title, category: value('category') || record?.category || config.categories[0],
       date: value('date'), owner: value('owner'), status: value('status') || record?.status || config.statuses[0], notes: compact ? record?.notes ?? '' : kind === 'meeting' ? '' : value('notes'),
       participants: compact ? record?.participants ?? '' : value('participants'), followUp: compact ? record?.followUp ?? '' : kind === 'meeting' ? '' : value('followUp'),
       version: value('version'), url: documentLink(url),
-      ...(kind === 'meeting' ? { ownerUserId: ownerUserId || undefined, startTime: value('startTime'), endTime: value('endTime'), room: value('room'), meetingUrl: documentLink(meetingUrl), invitees, inviteOnCreate: record ? record.inviteOnCreate : invitees.length > 0, ...(!compact ? { presentationText, presentationHtml, actionItems } : {}) } : {}),
-    });
-  };
+      ...(kind === 'meeting' ? { ownerUserId: ownerUserId || undefined, startTime: value('startTime'), endTime: value('endTime'), room: value('room'), meetingUrl: documentLink(meetingUrl), invitees, inviteOnCreate: record ? record.inviteOnCreate : invitees.length > 0, ...(!compact ? { presentationText, presentationHtml, presentationDeck, actionItems } : {}) } : {}),
+    };
+  }
 
-  return <form className="ea-project-record-form" onSubmit={submit} onChange={() => { setFormDirty(true); setError(''); }}>
-    {presentingDraft && <MeetingPresentation meeting={presentingDraft} projectName={projectName} onClose={() => setPresentingDraft(null)} />}
+  function navigate(next: number) {
+    setError('');
+    if (next === reviewStep) {
+      const draft = readRecord(formRef.current!);
+      if (!draft) return;
+      setReview(draft);
+    }
+    setStep(next);
+  }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (wizard && step !== reviewStep) {
+      if (step === 0) {
+        const issue = scheduleError(new FormData(event.currentTarget));
+        if (issue) return fail(0, issue);
+      }
+      navigate(step + 1);
+      return;
+    }
+    const item = wizard ? review : readRecord(event.currentTarget);
+    if (!item) return;
+    setFormDirty(false);
+    onSave(item);
+  }
+
+  const details = <>
     {kind === 'meeting' && !compact && <div className="ea-project-meeting-project"><span>PROYEK TERKAIT</span><strong>{projectName}</strong></div>}
     <label>Judul<input name="title" required defaultValue={record?.title} maxLength={180} /></label>
     <div className="ea-pm-fields">
@@ -300,24 +343,38 @@ export function RecordForm({ kind, record, owner, projectName, initialDate, init
     </div>
     {kind === 'meeting' && <label>Link online meeting<input name="meetingUrl" type="url" defaultValue={record?.meetingUrl ?? ''} placeholder="https://zoom.us/... atau https://meet.google.com/..." maxLength={2048} /><small>Link disertakan dalam undangan meeting baru.</small></label>}
     {kind === 'document' && documentLink(record?.url) && <a className="ea-project-link" href={documentLink(record?.url)} target="_blank" rel="noopener noreferrer">Buka dokumen ↗</a>}
-    {kind === 'meeting' && <>{!compact && <label>Catatan peserta<input name="participants" defaultValue={record?.participants} placeholder="Opsional: catatan peserta lainnya" maxLength={240} /></label>}
+  </>;
+  const participants = kind === 'meeting' && <>{!compact && <label>Catatan peserta<input name="participants" defaultValue={record?.participants} placeholder="Opsional: catatan peserta lainnya" maxLength={240} /></label>}
       <div className="ea-meeting-invitees">{compact ? <button className="ea-meeting-invitees-toggle" type="button" aria-expanded={inviteesOpen} onClick={() => setInviteesOpen(!inviteesOpen)}><strong>Peserta undangan{invitees.length ? ` · ${invitees.length}` : ''}</strong><span>{inviteesOpen ? '−' : '+'}</span></button> : <strong>Peserta undangan</strong>}
         <div className="ea-meeting-invitees-content" hidden={compact && !inviteesOpen}><p>Pilih user CoreAnalytics atau tambahkan email peserta dari luar sistem.</p>
         <label>Cari user<input value={inviteSearch} onChange={event => setInviteSearch(event.target.value)} placeholder="Cari nama, username, atau email" /></label>
         {inviteDirectoryError && <small>Direktori user tidak tersedia.</small>}
         {inviteUsers.length > 0 && <div className="ea-meeting-user-results">{inviteUsers.map(user => <button type="button" key={user.user_id} disabled={!user.email || invitees.some(item => item.email.toLowerCase() === user.email?.toLowerCase())} onClick={() => { if (!user.email) return; setInvitees([...invitees, { id: user.user_id, name: user.display_name || user.username, email: user.email }]); setInviteSearch(''); }}><strong>{user.display_name || user.username}</strong><small>{user.email || 'Email belum tersedia'}</small></button>)}</div>}
         <div className="ea-pm-fields"><label>Nama peserta luar<input value={externalName} onChange={event => setExternalName(event.target.value)} placeholder="Nama peserta" /></label><label>Email peserta luar<input type="email" value={externalEmail} onChange={event => setExternalEmail(event.target.value)} placeholder="nama@perusahaan.com" /></label></div>
-        <button type="button" onClick={() => { const email = externalEmail.trim(); const name = externalName.trim(); if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setError('Isi nama dan email peserta luar yang valid.'); return; } if (invitees.some(item => item.email.toLowerCase() === email.toLowerCase())) { setError('Peserta dengan email tersebut sudah ditambahkan.'); return; } setInvitees([...invitees, { name, email }]); setExternalName(''); setExternalEmail(''); }}>＋ Tambah peserta luar</button>
+        <button type="button" onClick={() => { const email = externalEmail.trim(); const name = externalName.trim(); if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setError('Isi nama dan email peserta luar yang valid.'); return; } if (invitees.some(item => item.email.toLowerCase() === email.toLowerCase())) { setError('Peserta dengan email tersebut sudah ditambahkan.'); return; } setInvitees([...invitees, { name, email }]); setError(''); setExternalName(''); setExternalEmail(''); }}>＋ Tambah peserta luar</button>
         {invitees.length > 0 && <ul className="ea-meeting-invitee-list">{invitees.map(person => <li key={person.email.toLowerCase()}><span><strong>{person.name}</strong> · {person.email}</span><button type="button" aria-label={`Hapus ${person.name}`} onClick={() => setInvitees(invitees.filter(item => item.email !== person.email))}>×</button></li>)}</ul>}
-        <small>{record ? 'Perubahan meeting tidak mengirim ulang undangan secara otomatis.' : 'Undangan email dengan file kalender akan dikirim setelah meeting baru tersimpan.'}</small></div>
-      </div></>}
-    {!compact && kind !== 'meeting' && <label>{kind === 'document' ? 'Catatan dokumen' : 'Rincian'}<textarea name="notes" rows={3} defaultValue={record?.notes} /></label>}
-    {!compact && kind === 'meeting' && <details className="ea-meeting-material-editor"><summary><span><strong>Materi presentasi</strong><small>Buat dan simpan slide bersama meeting</small></span><span aria-hidden="true">＋</span></summary><div className="ea-meeting-material-body"><div className="ea-meeting-example"><p>Gunakan editor untuk menyusun materi. Pilih “Slide baru” untuk menambahkan halaman; perubahan disimpan bersama meeting.</p><div className="ea-meeting-presentation-controls"><button type="button" onClick={() => { if ((presentationText.trim() || /<img\b/i.test(presentationHtml)) && !window.confirm('Ganti materi yang sedang diedit dengan contoh CoRa? Perubahan ini baru tersimpan saat meeting disimpan.')) return; setFormDirty(true); setPresentationText(coraMeetingExampleText); setPresentationHtml(coraMeetingExampleHtml); setPresentationRevision(value => value + 1); }}>Muat contoh progress CoRa</button><button type="button" disabled={!presentationText.trim() && !/<img\b/i.test(presentationHtml)} onClick={event => { const form = event.currentTarget.form; if (!form) return; const fields = new FormData(form); const value = (name: string) => String(fields.get(name) ?? '').trim(); setPresentingDraft({ ...record, id: record?.id || 'draft', kind: 'meeting', title: value('title') || 'Meeting proyek', category: value('category') || config.categories[0], date: value('date'), owner: ownerName, status: value('status') || config.statuses[0], notes: value('notes'), startTime: value('startTime'), endTime: value('endTime'), room: value('room'), presentationText, presentationHtml }); }}>▷ Presentasikan</button></div></div><ActivityNarrativeEditor key={presentationRevision} text={presentationText} html={presentationHtml} onChange={(text, html) => { setFormDirty(true); setPresentationText(text); setPresentationHtml(html); }} title="Dokumen presentasi meeting" editorLabel="Materi presentasi meeting" /></div></details>}
-    {!compact && kind === 'meeting' && <MeetingMinutesGrid items={actionItems} draft={minuteDraft} editingId={editingMinuteId} invitees={invitees}
+        <small>{editingMeeting ? 'Perubahan meeting tidak mengirim ulang undangan secara otomatis.' : 'Undangan email dengan file kalender akan dikirim setelah meeting baru tersimpan.'}</small></div>
+      </div></>;
+  const material = <div className="ea-meeting-material-editor"><div className="ea-meeting-material-body">
+      {decksEnabled&&<DeckLink value={presentationDeck} change={ref=>{setFormDirty(true);setPresentationDeck(ref)}}/>}
+      <div className="ea-meeting-example">{decksEnabled&&presentationDeck?<p>Versi tertaut akan ditampilkan. Lepas tautan untuk menggunakan kembali materi manual.</p>:<p>Gunakan editor untuk menyusun materi. Pilih “Slide baru” untuk menambahkan halaman; perubahan disimpan bersama meeting.</p>}<div className="ea-meeting-presentation-controls"><button hidden={decksEnabled&&!!presentationDeck} type="button" onClick={() => { if ((presentationText.trim() || /<img\b/i.test(presentationHtml)) && !window.confirm('Ganti materi yang sedang diedit dengan contoh CoRa? Perubahan ini baru tersimpan saat meeting disimpan.')) return; setFormDirty(true); setPresentationText(coraMeetingExampleText); setPresentationHtml(coraMeetingExampleHtml); setPresentationRevision(value => value + 1); }}>Muat contoh progress CoRa</button><button type="button" disabled={!(decksEnabled&&presentationDeck) && !presentationText.trim() && !/<img\b/i.test(presentationHtml)} onClick={event => { const form = event.currentTarget.form; if (!form) return; const fields = new FormData(form); const value = (name: string) => String(fields.get(name) ?? '').trim(); setPresentingDraft({ ...record, id: record?.id || 'draft', kind: 'meeting', title: value('title') || 'Meeting proyek', category: value('category') || config.categories[0], date: value('date'), owner: ownerName, status: value('status') || config.statuses[0], notes: value('notes'), startTime: value('startTime'), endTime: value('endTime'), room: value('room'), presentationText, presentationHtml, presentationDeck }); }}>▷ Presentasikan</button></div></div>{!(decksEnabled&&presentationDeck)&&<ActivityNarrativeEditor key={presentationRevision} text={presentationText} html={presentationHtml} onChange={(text, html) => { setFormDirty(true); setPresentationText(text); setPresentationHtml(html); }} title="Dokumen presentasi meeting" editorLabel="Materi presentasi meeting" />}</div></div>;
+  const minutes = <MeetingMinutesGrid items={actionItems} draft={minuteDraft} editingId={editingMinuteId} invitees={invitees}
       onDraft={setMinuteDraft} onCancel={() => { setEditingMinuteId(null); setMinuteDraft(emptyMinute()); setError(''); }}
       onEdit={item => { if (minuteDraft.description.trim() || minuteDraft.picUserId || minuteDraft.division.trim() || minuteDraft.startDate || minuteDraft.dueDate) { setError('Tambahkan atau batalkan poin yang sedang diisi terlebih dahulu.'); return; } setEditingMinuteId(item.id); setMinuteDraft({ ...item }); setError(''); }}
       onRemove={id => setActionItems(current => current.filter(item => item.id !== id))}
-      onAdd={() => { if (!minuteDraft.description.trim()) { setError('Isi poin notulen sebelum menambahkan ke daftar.'); return; } if (minuteDraft.picUserId && !invitees.some(person => person.id === minuteDraft.picUserId)) { setError('Pilih PIC dari peserta meeting.'); return; } if (minuteDraft.startDate && minuteDraft.dueDate && minuteDraft.startDate > minuteDraft.dueDate) { setError('Tanggal target harus setelah atau sama dengan tanggal mulai.'); return; } const item = { ...minuteDraft, description:minuteDraft.description.trim(), division:minuteDraft.division.trim() }; setActionItems(current => editingMinuteId ? current.map(row => row.id === editingMinuteId ? item : row) : [...current, item]); setEditingMinuteId(null); setMinuteDraft(emptyMinute()); setError(''); }} /> }
+      onAdd={() => { if (!minuteDraft.description.trim()) { setError('Isi poin notulen sebelum menambahkan ke daftar.'); return; } if (minuteDraft.picUserId && !invitees.some(person => person.id === minuteDraft.picUserId)) { setError('Pilih PIC dari peserta meeting.'); return; } if (minuteDraft.startDate && minuteDraft.dueDate && minuteDraft.startDate > minuteDraft.dueDate) { setError('Tanggal target harus setelah atau sama dengan tanggal mulai.'); return; } const item = { ...minuteDraft, description:minuteDraft.description.trim(), division:minuteDraft.division.trim() }; setActionItems(current => editingMinuteId ? current.map(row => row.id === editingMinuteId ? item : row) : [...current, item]); setEditingMinuteId(null); setMinuteDraft(emptyMinute()); setError(''); }} />;
+
+  const markChanged = () => { setFormDirty(true); setError(''); };
+  if (wizard) return <form ref={formRef} className="ea-project-record-form ea-meeting-wizard" noValidate onSubmit={submit} onChange={markChanged}>
+    {presentingDraft && <MeetingPresentation meeting={presentingDraft} projectName={projectName} onClose={() => setPresentingDraft(null)} />}
+    <MeetingWizard step={step} navigate={navigate} review={review} editing={editingMeeting} error={error} onCancel={onCancel}
+      details={details} participants={participants} material={material} minutes={minutes} />
+  </form>;
+
+  return <form className="ea-project-record-form" onSubmit={submit} onChange={markChanged}>
+    {details}
+    {participants}
+    {!compact && kind !== 'meeting' && <label>{kind === 'document' ? 'Catatan dokumen' : 'Rincian'}<textarea name="notes" rows={3} defaultValue={record?.notes} /></label>}
     {!compact && kind === 'governance' && <label>Tindak lanjut<textarea name="followUp" rows={2} defaultValue={record?.followUp} /></label>}
 
     {compact && kind === 'meeting' && <small>Materi presentasi dapat dibuat melalui Meeting &amp; Updates di proyek.</small>}

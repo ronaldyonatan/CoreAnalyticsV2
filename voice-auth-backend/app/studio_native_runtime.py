@@ -44,6 +44,9 @@ def register_native_studio(app):
         # The EA workspace endpoint performs its own CSRF, session and membership checks.
         if request.method == 'PUT' and request.endpoint == 'enterprise_architecture.workspace':
             return None
+        if (request.endpoint == 'enterprise_architecture.presentations' and request.method in ('POST','PUT')
+                and os.getenv('STUDIO_PRESENTATION_DESIGNER') == 'YES_LOCAL_ONLY'):
+            return None
         if request.method == 'POST' and request.endpoint in (
             'auth.forgot_password_request', 'auth.forgot_password_verify', 'auth.forgot_password_reset',
         ):
@@ -63,8 +66,10 @@ def register_native_studio(app):
                     return None
             except RuntimeError:
                 return jsonify(success=False, code='IDENTITY_CONFIG_ERROR'), 503
-        if request.method == 'PUT' and request.endpoint in (
-            'management.save_user_groups', 'management.save_group_menus',
+        if (request.method, request.endpoint) in (
+            ('PUT', 'management.save_user_groups'),
+            ('PUT', 'management.save_group_menus'),
+            ('POST', 'management.create_group'),
         ):
             from app.services.management_pg_read_repository import pg_management_reads_enabled
 

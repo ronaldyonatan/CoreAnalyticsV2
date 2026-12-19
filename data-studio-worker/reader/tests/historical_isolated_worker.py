@@ -100,7 +100,11 @@ with connect('postgres') as conn:
     conn.execute('INSERT INTO ca_identity.user_account VALUES(%s,true,false)',(USER,))
     conn.execute('INSERT INTO ca_identity.user_group VALUES(%s,true)',(GROUP,))
     conn.execute('INSERT INTO ca_identity.user_group_member VALUES(%s,%s)',(USER,GROUP))
-    conn.execute("INSERT INTO ca_identity.menu VALUES(%s,'DATA_STUDIO',true)",(MENU,))
+    existing = conn.execute("SELECT menu_id FROM ca_identity.menu WHERE menu_code='DATA_STUDIO'").fetchone()
+    if existing:
+        MENU = existing[0]
+    else:
+        conn.execute("INSERT INTO ca_identity.menu VALUES(%s,'DATA_STUDIO',true)",(MENU,))
     conn.execute('INSERT INTO ca_identity.group_menu_access VALUES(%s,%s,true)',(GROUP,MENU))
     conn.execute("INSERT INTO ca_studio.object_catalog VALUES('DATASET',%s,'NATIVE_STORED_DATASET',1)",(DATASET,))
     conn.execute("INSERT INTO ca_studio.object_owner VALUES('DATASET',%s,%s)",(DATASET,USER))

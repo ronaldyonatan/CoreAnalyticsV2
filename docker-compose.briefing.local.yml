@@ -1,0 +1,33 @@
+# Local Docker Desktop only. No application environment, credentials or DB.
+services:
+  briefing-sync:
+    image: coreanalytics-voice-auth:menu-access-local
+    platform: linux/amd64
+    entrypoint: ["python", "-B", "-u", "/sync.py"]
+    command: []
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    dns: ["${BRIEFING_DNS1}", "${BRIEFING_DNS2}"]
+    volumes:
+      - ./tools/briefing-sync/sync.py:/sync.py:ro
+      - ./.release-backups/idx-local:/out
+  briefing-lasik:
+    image: coreanalytics-voice-auth:menu-access-local
+    platform: linux/amd64
+    entrypoint: ["python", "-B", "-u", "/lasik_public.py"]
+    command: []
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    dns: ["${BRIEFING_DNS1}", "${BRIEFING_DNS2}"]
+    volumes:
+      - ./tools/briefing-sync/lasik_public.py:/lasik_public.py:ro
+      - ./tools/briefing-sync/sync.py:/sync.py:ro
+      - ./.release-backups/idx-local:/out
+  voice-dashboard:
+    image: coreanalytics-dashboard:briefing-qa-fit-local
+    volumes:
+      - ./.release-backups/idx-local:/usr/share/nginx/html/briefing-data:ro

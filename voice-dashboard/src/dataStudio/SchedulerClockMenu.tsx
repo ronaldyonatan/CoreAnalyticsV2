@@ -6,16 +6,17 @@ import type { SchedulerCatalog } from './schedulerClient';
 import type { Schedule, ScheduleTarget } from './Scheduler';
 import './scheduler-actions-compact.css';
 
-export function useScheduleIndex(refreshKey = 0) {
+export function useScheduleIndex(refreshKey = 0, enabled = true) {
   const [items,setItems] = useState<Schedule[]>([]);
   const [error,setError] = useState('');
   useEffect(() => {
+    if (!enabled) return;
     const abort = new AbortController();
     schedulerApi<SchedulerCatalog<Schedule>>('',undefined,abort.signal).then(value => {
       if (!abort.signal.aborted) { setItems(value.filter(item=>item.provider!=='snapshot'));setError((value.notices||[]).join(' ')); }
     }).catch(() => { if (!abort.signal.aborted) setError('Status jadwal belum tersedia.'); });
     return () => abort.abort();
-  },[refreshKey]);
+  },[refreshKey,enabled]);
   return {items,error};
 }
 
@@ -36,8 +37,8 @@ function ClockMenuIcon({name}:{name:ClockIconName}) {
   </svg>;
 }
 
-export default function SchedulerClockMenu({target,schedule,lastRun,onRun,onSchedule,onDetails,onChange,disabled=false,runDisabled=false,statusUnavailable=false}:{
-  target:ScheduleTarget;schedule?:Schedule;lastRun?:string|null;
+export default function SchedulerClockMenu({canSchedule=true,target,schedule,lastRun,onRun,onSchedule,onDetails,onChange,disabled=false,runDisabled=false,statusUnavailable=false}:{
+  canSchedule?:boolean;target:ScheduleTarget;schedule?:Schedule;lastRun?:string|null;
   onRun:()=>void|Promise<void>;onSchedule:()=>void;onDetails:()=>void;onChange:()=>void;disabled?:boolean;runDisabled?:boolean;statusUnavailable?:boolean;
 }) {
   const trigger=useRef<HTMLButtonElement>(null);
@@ -101,9 +102,11 @@ export default function SchedulerClockMenu({target,schedule,lastRun,onRun,onSche
       </div>
       <div className="ca-clock-action-list" role="group" aria-label="Aksi dataset dan jadwal">
         <button type="button" role="menuitem" disabled={disabled||running} onClick={()=>void startRun()}><ClockMenuIcon name="play"/><span>{running?'Job masih aktif':'Run now'}</span></button>
+        {canSchedule && <>
         <button type="button" role="menuitem" onClick={()=>{setOpen(false);onSchedule();}}><ClockMenuIcon name="calendar"/><span>{schedule?'Edit schedule':'Set schedule'}</span></button>
         <button type="button" role="menuitem" disabled={!schedule||busy} onClick={()=>void pause()}><ClockMenuIcon name={schedule?.enabled?'pause':'resume'}/><span>{schedule?.enabled?'Disable schedule':'Enable schedule'}</span></button>
         <button type="button" role="menuitem" onClick={()=>{setOpen(false);onDetails();}}><ClockMenuIcon name="history"/><span>Details & history</span></button>
+        </>}
       </div>
       {statusUnavailable&&<small className="ca-clock-error">Status terbaru belum dapat diperbarui. Buka Details &amp; history untuk memeriksa.</small>}
       {error&&<small role="alert" className="ca-clock-error">{error}</small>}

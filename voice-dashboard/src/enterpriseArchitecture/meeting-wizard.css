@@ -1,0 +1,59 @@
+.ea-meeting-wizard-shell {
+  flex:1; min-height:0; width:min(100%, 76rem); align-self:center;
+  padding:0 clamp(.75rem, 2vw, 2rem); box-sizing:border-box;
+}
+.ea-meeting-wizard-shell .ea-meeting-wizard {
+  --pm-line:var(--ea-line);
+  display:grid; grid-template-rows:auto minmax(0,1fr) auto; grid-template-columns:minmax(0,1fr);
+  height:100%; padding:0; margin:0; gap:0; border:0; background:none;
+}
+.ea-shell .ea-meeting-wizard .ea-wizard-steps {
+  display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); padding:1rem .25rem; border-top:0;
+}
+.ea-shell .ea-meeting-wizard .ea-wizard-steps button {
+  min-width:0; max-width:none; min-height:3rem; background:transparent; color:var(--ea-muted);
+  padding:.55rem .7rem; font-size:.9rem;
+}
+.ea-shell .ea-meeting-wizard .ea-wizard-steps button:is(:hover,[aria-current]) {
+  color:var(--ea-ink); border-color:var(--ea-accent); background:color-mix(in srgb,var(--ea-accent) 12%,transparent);
+}
+.ea-meeting-pages { min-width:0; overflow:auto; padding:clamp(.75rem,2.4vh,1.5rem) .35rem; overscroll-behavior:contain; }
+.ea-meeting-wizard .ea-meeting-pages:focus { outline:none; }
+.ea-meeting-page:not([hidden]) { display:grid; gap:.9rem; grid-template-columns:minmax(0,1fr); }
+.ea-meeting-page[hidden] { display:none; }
+.ea-meeting-page .ea-pm-fields { align-items:start; }
+.ea-meeting-schedule .ea-pm-fields { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.ea-meeting-schedule .ea-pm-fields label:last-child { grid-column:span 2; }
+.ea-meeting-page label { min-width:0; }
+.ea-meeting-page :is(.ea-project-meeting-project,.ea-meeting-invitee-list) { overflow-wrap:anywhere; }
+.ea-meeting-page .ea-meeting-invitees-content > button { justify-self:start; }
+.ea-meeting-page .ea-meeting-material-editor { background:none; border:0; }
+.ea-meeting-page .ea-meeting-material-body { padding:0; }
+.ea-meeting-review { overflow-wrap:anywhere; }
+.ea-meeting-review h3 { font-size:clamp(1.2rem,2vw,1.75rem); }
+.ea-meeting-review :is(p,dt) { color:var(--ea-muted); font-size:.88rem; margin:.4rem 0; }
+.ea-meeting-review dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:1rem; padding:1rem; margin:1rem 0; border:1px solid var(--ea-line); border-radius:.65rem; background:var(--ea-panel); }
+.ea-meeting-review dd { margin:0; font-weight:600; }
+.ea-meeting-review h4 { margin:1.25rem 0 .35rem; color:var(--ea-accent); }
+.ea-meeting-review ul { display:grid; gap:.5rem; padding-left:1.25rem; }
+.ea-meeting-wizard-footer { display:flex; gap:.6rem; align-items:center; flex-wrap:wrap; padding:1rem .25rem; border-top:1px solid var(--ea-line); }
+.ea-meeting-wizard-footer > p { flex-basis:100%; }
+.ea-meeting-wizard-footer > span { color:var(--ea-muted); font-size:.82rem; }
+.ea-meeting-wizard-footer > button:first-of-type { margin-right:auto; }
+@media(max-width:850px) {
+  .ea-meeting-schedule .ea-pm-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .ea-shell .ea-meeting-wizard .ea-wizard-steps { gap:.25rem; padding:.6rem .15rem; }
+  .ea-shell .ea-meeting-wizard .ea-wizard-steps button { flex-direction:column; gap:.22rem; padding:.4rem 0; font-size:clamp(.63rem,2.7vw,.82rem); }
+  .ea-meeting-wizard .ea-wizard-steps button b { width:1.5rem; height:1.5rem; }
+}
+@media(max-width:560px) {
+  .ea-meeting-page .ea-pm-fields { grid-template-columns:1fr; }
+  .ea-meeting-schedule .ea-pm-fields label:last-child { grid-column:auto; }
+  .ea-meeting-wizard-footer { gap:.3rem; padding:.65rem 0; }
+  .ea-meeting-wizard-footer > span { display:none; }
+  .ea-shell .ea-meeting-wizard-footer button { font-size:.74rem; padding:.45rem .5rem; }
+}
+.ea-meeting-wizard .ea-meeting-pages { text-align:left; }
+.ea-meeting-wizard .ea-meeting-schedule .ea-project-meeting-project { flex-flow:row wrap; align-items:center; gap:.5rem 1rem; }
+.ea-meeting-schedule .ea-pm-fields :is(input,select) { box-sizing:border-box; width:100%; min-height:2.45rem; }
+.ea-meeting-wizard-footer .ea-pm-form-error { color:var(--core-status-danger, #f488a0); font-size:.84rem; }

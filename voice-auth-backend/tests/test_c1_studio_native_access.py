@@ -64,7 +64,8 @@ class NativePreviewIdentityTests(unittest.TestCase):
         from app.routes import c1_studio_native_preview_api as preview
 
         app = Flask(__name__)
-        with app.test_request_context(headers={"Cookie": "core_session=pg.fixture"}), \
+        app.register_blueprint(preview.c1_studio_native_preview_bp)
+        with app.test_request_context("/api/studio/native-preview/catalog/CONNECTION", headers={"Cookie": "core_session=pg.fixture"}), \
              patch.object(preview, "current_session", return_value={"user_id": ACTOR}), \
              patch.object(preview, "get_user_access_profile", return_value={"menus": [{"route_key": "data_studio"}]}) as profile:
             self.assertEqual(preview._principal(), (ACTOR, 200))

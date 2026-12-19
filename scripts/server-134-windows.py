@@ -23,16 +23,19 @@ SERVICES = {'parquet-reader':'parquet-reader', 'historical-validation-worker':'p
             'studio-worker':'studio-worker', 'ea-invitation-worker':'studio-api',
             'voice-auth':'studio-api', 'voice-dashboard':'voice-dashboard', 'studio-scheduler':'studio-worker'}
 PREVIOUS = {
-    'voice-auth': ['v1.3.4-forensic-b965ed2d2308'],
-    'voice-dashboard': ['v1.3.4-forensic-progress-8941f68ebb90', 'v1.3.4-forensic-de2205a7060f'],
+    'voice-auth': ['v1.3.4-forensic-b965ed2d2308', 'v1.3.4-windows-37f0adcd9d3e','v1.3.4-windows-67684ba98572'],
+    'voice-dashboard': ['v1.3.4-forensic-progress-8941f68ebb90', 'v1.3.4-forensic-de2205a7060f',
+                        'v1.3.4-windows-4d080c6fb57c','v1.3.4-windows-d7c431ef5694'],
     'parquet-reader': ['v1.3.4-refresh-c27cd0d096a7'],
     'historical-validation-worker': ['v1.3.4-refresh-c27cd0d096a7'],
     'studio-worker': ['v1.3.4-sqlquery-bb13bb776720'],
     'studio-scheduler': ['v1.3.0-workerfix', 'v1.3.4-sqlquery-bb13bb776720'],
     'ea-invitation-worker': ['v1.3.1-d3baf07ee495', 'v1.3.4-refresh-11b2822d7e7a',
-                             'v1.3.4-sqlquery-5129eb16a932','v1.3.4-forensic-b965ed2d2308'],
+                             'v1.3.4-sqlquery-5129eb16a932','v1.3.4-forensic-b965ed2d2308',
+                             'v1.3.4-windows-37f0adcd9d3e','v1.3.4-windows-67684ba98572'],
 }
 UP = ('up','-d','--no-deps','--pull','never','--no-build','--force-recreate')
+GROUP_SERVICES = ('voice-auth','voice-dashboard')
 ANCHORED = '-f docker-compose.forensics.prod.yml'
 EXTRA = '-f ' + str(OVERLAY)
 
@@ -77,7 +80,8 @@ def verify(ref, expected):
 
 def config(text, refs):
     lines = text.splitlines()
-    for repo, key in KEYS.items():
+    for repo in refs:
+        key = KEYS[repo]
         matches = [i for i,line in enumerate(lines) if line.startswith(key+'=')]
         require(len(matches)==1, 'Periksa konfigurasi '+key)
         lines[matches[0]] = key+'='+refs[repo][0]
@@ -118,12 +122,14 @@ def current(refs):
     return active
 
 
-def probes(refs):
+def probes(refs, groups_only=False):
     path = STAGE/'candidate.json'
     path.write_text(overlay(refs))
     compose('-f',str(path),'config','--quiet')
     cmd = ['-f',str(path),'run','--rm','--no-deps','-T','--pull','never']
     for service in SERVICES:
+        if groups_only and service != 'voice-auth':
+            continue
         if service in ('voice-dashboard','parquet-reader'):
             continue
         # Use the normal uid/gid drop for Spark services.
@@ -132,6 +138,8 @@ def probes(refs):
         message = compose(*cmd,*args,data=(STAGE/'probe-134-windows.py').read_text())
         require('PASS '+service+' TLS, pool ' in message, 'Probe pool tidak selesai')
         print(message.splitlines()[-1])
+    if groups_only:
+        return
     result = compose(*cmd,'--entrypoint','python','historical-validation-worker','-','--release-134',
                      data=(STAGE/'probe-oss-131.py').read_text())
     if result.endswith('CA131_OSS=delete-denied'):
@@ -177,12 +185,18 @@ def healthy(port, expected, since):
                           '{{.Image}} {{.State.Status}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{end}}',cid)
                 fields = row.split()
                 require(fields[:3]==[expected[service],'running','0'], 'Container tidak stabil untuk '+service)
-            worker = ids['historical-validation-worker']
-            if run('docker','inspect','--format','{{.State.Health.Status}}',worker) != 'healthy':
+            if 'historical-validation-worker' in ids:
+                worker = ids['historical-validation-worker']
+                if run('docker','inspect','--format','{{.State.Health.Status}}',worker) != 'healthy':
+                    time.sleep(2)
+                    continue
+                run('docker','exec',worker,'python3','-c',
+                    'import os,sys;sys.exit(os.stat("/var/lib/coreanalytics/validation/.worker-heartbeat").st_mtime < '+str(since)+')')
+            # An anonymous empty request must reach session validation, never create a group.
+            if run('curl','-sS','--max-time','4','-o','/dev/null','-w','%{http_code}',
+                   '-H','Content-Type: application/json','--data','{}',api+'management/groups') != '401':
                 time.sleep(2)
                 continue
-            run('docker','exec',worker,'python3','-c',
-                'import os,sys;sys.exit(os.stat("/var/lib/coreanalytics/validation/.worker-heartbeat").st_mtime < '+str(since)+')')
             if (run('curl','-fsS','--max-time','4',f'http://127.0.0.1:{port}/coreanalytics-version.txt')=='1.3.4'
                 and all(run('curl','-sS','--max-time','4','-o','/dev/null','-w','%{http_code}',api+url)==code
                         for url,code in routes.items())):
@@ -244,10 +258,35 @@ def switch(refs, expected, active, settings, helper, port, commit):
     print('Rilis 1.3.4 selesai. Tujuh container, API dan heartbeat Forensics terverifikasi.')
 
 
-def main(mode, user):
+def switch_groups(expected, active, settings, port, commit):
+    backup = Path(tempfile.mkdtemp(prefix='/root/coreanalytics-rollback-134groups.'))
+    print('Cadangan konfigurasi', backup)
+    shutil.copy2(PROFILE, backup/PROFILE.name)
+    old = backup/'active.json'
+    old.write_text(json.dumps({'services':{s:active[s] for s in GROUP_SERVICES}},indent=2))
+    # The additive function is safe with the previous API. Keep services online until commit succeeds.
+    commit()
+    try:
+        replace(PROFILE,settings)
+        compose('config','--quiet')
+        compose(*UP,*GROUP_SERVICES)
+        healthy(port,expected,time.time())
+    except BaseException:
+        print('Memulihkan API dan dashboard. Migrasi 124–125 tetap tersimpan.',file=sys.stderr)
+        replace(PROFILE,(backup/PROFILE.name).read_text())
+        compose('-f',str(old),*UP,*GROUP_SERVICES)
+        raise
+    print('Update Menu Access 1.3.4 selesai. API, dashboard dan pemeriksaan sesi terverifikasi.')
+
+
+def main(mode, user, scope='windows'):
     require(mode in ('--preflight','--deploy') and re.fullmatch('[A-Za-z_][A-Za-z0-9_]*',user),'Argumen salah')
+    require(scope in ('windows','groups'), 'Lingkup rilis salah')
+    groups_only = scope == 'groups'
     require(Path('.env.native-mode').read_text().strip()=='STUDIO_COMPOSE_TARGET=2','Target bukan production')
     helper = HELPER.read_text()
+    if groups_only:
+        require(EXTRA in helper, 'Update Menu Access membutuhkan rilis 1.3.4 windows')
     require(helper.count(ANCHORED)==1 and helper.count(EXTRA)<=1, 'Periksa overlay Forensics')
     if EXTRA not in helper:
         require(not OVERLAY.exists(), 'Ada overlay yang belum terdaftar')
@@ -260,11 +299,21 @@ def main(mode, user):
     port = int(env.get('CORE_DASHBOARD_PORT') or '18080')
     compose('config','--quiet')
     refs = locked()
-    settings = config(text,refs)
     active = current(refs)
-    for ref, digest in refs.values():
+    selected = refs
+    if groups_only:
+        selected = {SERVICES[s]:refs[SERVICES[s]] for s in GROUP_SERVICES}
+        for service, repo in SERVICES.items():
+            image = active[service]['image']
+            require(image.startswith(repo_path(repo)+'v1.3.4-windows-') and
+                    (repo in selected or image == refs[repo][0]), 'Baseline tidak cocok untuk '+service)
+        for service in GROUP_SERVICES:
+            require(env.get(KEYS[SERVICES[service]]) == active[service]['image'],
+                    'Konfigurasi dan container aktif berbeda untuk '+service)
+    settings = config(text,selected)
+    for ref, digest in selected.values():
         verify(ref,digest)
-    probes(refs)
+    probes(refs, groups_only)
     require(sys.stdin.isatty(), 'Jalankan dari terminal interaktif')
     password = getpass.getpass('Password PostgreSQL '+user+': ')
     require(password and '\n' not in password and '\r' not in password, 'Password tidak valid')
@@ -273,11 +322,16 @@ def main(mode, user):
         print('Preflight lulus. Migrasi dibatalkan dan layanan tetap berjalan.')
         return
     images = {}
-    for repo, (ref,digest) in refs.items():
+    for repo, (ref,digest) in selected.items():
         subprocess.run(['docker','push',ref],check=True)
         subprocess.run(['docker','pull','--platform','linux/amd64',ref],check=True)
         images[repo] = verify(ref,digest)
     require(PROFILE.read_text()==text and current(refs)==active, 'Konfigurasi berubah selama pemeriksaan')
+    if groups_only:
+        require(HELPER.read_text()==helper and OVERLAY.read_text()==overlay(), 'Overlay berubah selama pemeriksaan')
+        expected = {s:images[SERVICES[s]] for s in GROUP_SERVICES}
+        switch_groups(expected,active,settings,port,lambda: migrate(env,user,password,commit=True))
+        return
     expected = {service:images[repo] for service,repo in SERVICES.items()}
     switch(refs,expected,active,settings,helper,port,lambda: migrate(env,user,password,commit=True))
 

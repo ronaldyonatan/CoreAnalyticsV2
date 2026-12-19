@@ -1,3 +1,4 @@
+import { grantedRoutes } from './menuAccess';
 import { CompanySourceContext } from './dataStudio/companySource';
 import type { CompanyMode } from './dataStudio/companyPanels';
 import { getCoraLanguage, rememberCoraLanguage, resetCoraLanguage } from './voiceCommand/coraLanguage';
@@ -10,7 +11,7 @@ import { createPortal } from 'react-dom';
 import LoginPortal, { LoginAtmosphere } from './LoginPortal';
 import type { AuthenticatedUser } from './LoginPortal';
 import DashboardManager from './components/DashboardManager';
-import { useVoiceCommand } from './hooks/useVoiceCommand';
+import { useVoiceCommand, type LocalVoiceCommands } from './hooks/useVoiceCommand';
 import { ThemeProvider, useTheme } from './theme/ThemeContext';
 import ThemeSwitcher from './components/ThemeSwitcher';
 import VenusAtmosphere from './theme/VenusAtmosphere';
@@ -272,7 +273,7 @@ function readLastRoute(userId: string, menus: AuthenticatedUser['menus']): strin
   try {
     const stored = JSON.parse(sessionStorage.getItem(LAST_ROUTE_KEY) || 'null');
     if (stored?.userId !== userId || typeof stored?.route !== 'string' || (!REGISTERED_ROUTES.has(stored.route) || stored.route === 'executive_briefing')) return null;
-    return menus?.some(menu => menu?.route_key === stored.route) ? stored.route : null;
+    return grantedRoutes(menus).has(stored.route) ? stored.route : null;
   } catch { return null; }
 }
 
@@ -538,18 +539,21 @@ function AppContent() {
   const [studioReturning, setStudioReturning] = useState<'travel' | 'handoff' | null>(null);
   const [architectureGrant, setArchitectureGrant] = useState<string | null>(null);
   const sessionUserId = authenticatedUser?.user_id;
-  const canArchitecture = Boolean(isLoggedIn && !isWidgetMode && sessionUserId && architectureGrant === sessionUserId);
+  const authorizedRouteKeys = useMemo(() => grantedRoutes(authenticatedUser?.menus), [authenticatedUser]);
+  const hasEaMenu = authorizedRouteKeys.has(ARCHITECTURE_ROUTE);
+  const canArchitecture = Boolean(hasEaMenu && isLoggedIn && !isWidgetMode && sessionUserId && architectureGrant === sessionUserId);
 
   useEffect(() => {
     setArchitectureGrant(null);
-    if (!isLoggedIn || isWidgetMode || !sessionUserId) return;
+    if (!hasEaMenu || !isLoggedIn || isWidgetMode || !sessionUserId) return;
     const controller = new AbortController();
     void checkWorkspaceAccess(controller.signal).then(allowed => {
       if (allowed && !controller.signal.aborted) setArchitectureGrant(sessionUserId);
     }).catch(() => { /* Keep the tile unavailable when permission cannot be verified. */ });
     return () => controller.abort();
-  }, [isLoggedIn, isWidgetMode, sessionUserId]);
+  }, [isLoggedIn, isWidgetMode, sessionUserId, hasEaMenu]);
   const [revenueVoiceRequest, setRevenueVoiceRequest] = useState<{ transcript: string }>();
+  const [openStudioDesigner, setOpenStudioDesigner] = useState(false);
   const [designerTarget, setDesignerTarget] = useState<string | undefined>();
   const [designerTargetNative, setDesignerTargetNative] = useState(false);
   const [dashboardFolderOrigin, setDashboardFolderOrigin] = useState<DOMRect | null>(null);
@@ -564,11 +568,6 @@ function AppContent() {
   const [activeMenuId, setActiveMenuId] = useState<string>(
     'company_performance'
   );
-  const authorizedRouteKeys = useMemo(() => new Set(
-    (authenticatedUser?.menus ?? [])
-      .map(menu => menu?.route_key)
-      .filter((key): key is string => typeof key === 'string' && REGISTERED_ROUTES.has(key)),
-  ), [authenticatedUser]);
   const authorizedRouteList = useMemo(
     () => Array.from(authorizedRouteKeys),
     [authorizedRouteKeys]
@@ -582,6 +581,9 @@ function AppContent() {
   const lobbyDashboards = authorizedMenus.flatMap(group => group.children || []).map(item => ({id:item.id,label:item.label}));
   if (canAccess('executive_briefing') && !lobbyDashboards.some(item => item.id === 'executive_briefing')) {
     lobbyDashboards.unshift({id:'executive_briefing',label:'Executive Briefing'});
+  }
+  if (canAccess('dashboard_designer')) {
+    lobbyDashboards.push({id:'dashboard_designer', label:'Dashboard Designer (Legacy)'});
   }
   const firstAuthorizedRoute = SCREEN_ORDER.find(canAccess) ?? '';
   const [expandedGroups, setExpandedGroups] = useState<
@@ -622,34 +624,30 @@ function AppContent() {
         }
         const user = verified.user;
         const uid = String(user.user_id);
-        // Restore the new dashboard grant from the live session payload.
+        // Only the verified session can restore grants, including revocations.
         const sameUser = cached?.user_id === uid;
-        const sessionMenus = (verified.access as { menus?: AuthenticatedUser['menus'] } | undefined)?.menus;
-        const revenueMenu = Array.isArray(sessionMenus)
-          ? sessionMenus.find(menu => menu?.route_key === 'revenue_composition' && menu?.menu_code === 'REVENUE_COMPOSITION')
-          : undefined;
+        const access = verified.access as Pick<AuthenticatedUser, 'groups' | 'menus'> | undefined;
+        const sessionMenus = Array.isArray(access?.menus) ? access.menus : [];
+        const restoredRoutes = grantedRoutes(sessionMenus);
         const identity = {
           ...(sameUser ? cached : {}),
           user_id: uid,
           username: String(user.username || (sameUser ? cached?.username : '') || uid),
           display_name: String(user.display_name || (sameUser ? cached?.display_name : '') || user.username || uid),
-          groups: sameUser ? cached?.groups ?? [] : [],
-          menus: [
-            ...(sameUser ? cached?.menus ?? [] : []).filter(menu => menu.route_key !== 'revenue_composition'),
-            ...(revenueMenu ? [revenueMenu] : []),
-          ],
+          groups: Array.isArray(access?.groups) ? access.groups : [],
+          menus: sessionMenus,
           auth_method: sameUser ? cached?.auth_method ?? 'manual' : 'manual',
           authenticated_at: sameUser ? cached?.authenticated_at ?? new Date().toISOString() : new Date().toISOString(),
         } as AuthenticatedUser;
-        const linkedRoute = revenueMenu ? revenueCompositionDeepLink() : undefined;
+        const linkedRoute = restoredRoutes.has('revenue_composition') ? revenueCompositionDeepLink() : undefined;
         const lastRoute = linkedRoute || readLastRoute(uid, identity.menus);
         let savedWorkspace = '';
         try { const stored = JSON.parse(sessionStorage.getItem(LAST_WORKSPACE_KEY) || 'null'); if (stored?.userId === uid) savedWorkspace = stored.workspace; } catch { /* Storage is optional. */ }
-        if (!linkedRoute && savedWorkspace === 'architecture') {
+        if (!linkedRoute && savedWorkspace === 'architecture' && restoredRoutes.has(ARCHITECTURE_ROUTE)) {
           try { if (await checkWorkspaceAccess(new AbortController().signal) && alive) setLobbyPage('architecture'); } catch { /* Leave the lobby available. */ }
-        } else if (!linkedRoute && savedWorkspace === 'data_studio' && identity.menus?.some(menu => menu.route_key === 'data_studio')) {
+        } else if (!linkedRoute && savedWorkspace === 'data_studio' && restoredRoutes.has('data_studio')) {
           setActiveMenuId('data_studio'); setLobbyPage('app');
-        } else if (!linkedRoute && savedWorkspace === 'dashboards') {
+        } else if (!linkedRoute && savedWorkspace === 'dashboards' && restoredRoutes.has('dashboard_folder')) {
           setLobbyPage('dashboards');
         } else if (!linkedRoute && savedWorkspace === 'route' && lastRoute) {
           setLobbyPage('app');
@@ -704,7 +702,7 @@ function AppContent() {
   // Resolve before rendering so stale or unauthorized state never mounts a screen.
   const effectiveRoute = canAccess(requestedRoute) ? requestedRoute : firstAuthorizedRoute;
   const navigateTo = useCallback((routeKey: string, voiceTranscript?: string) => {
-    if (!isLoggedIn || !canAccess(routeKey)) return;
+    if (!isLoggedIn || !REGISTERED_ROUTES.has(routeKey) || !canAccess(routeKey)) return;
     setRevenueVoiceRequest(routeKey === 'revenue_composition' && voiceTranscript ? { transcript: voiceTranscript } : undefined);
     setLobbyPage('app');
     setShowManager(routeKey === 'dashboard_designer');
@@ -735,6 +733,7 @@ function AppContent() {
   const enterStudio = useCallback(() => {
     if (studioEntering || studioReturning || warping.current || !canAccess('data_studio')) return;
     setDesignerTarget(undefined);
+    setOpenStudioDesigner(false);
     if (isStaticTheme || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { navigateTo('data_studio'); return; }
     setStudioEntering('prepare');
   }, [studioEntering, studioReturning, canAccess, isStaticTheme, navigateTo]);
@@ -859,6 +858,9 @@ function AppContent() {
   const closeDashboardDesigner = () => {
     if (firstDashboardRoute) {
       navigateTo(activeMenuId !== 'dashboard_designer' && canAccess(activeMenuId) ? activeMenuId : firstDashboardRoute);
+    } else {
+      setShowManager(false);
+      setLobbyPage('home');
     }
   };
 
@@ -919,11 +921,14 @@ function AppContent() {
   }, [isSidebarPinned, canAccess, navigateTo]);
 
   const openDashboardDesigner = useCallback(() => {
-    if (!canAccess('data_studio')) return;
+    if (!canAccess('studio_designer')) return;
     SciFiAudio.playBeep(850, 'sine', 0.08, 0.04);
     setShowSettingsMenu(false);
-    setLobbyPage('dashboards');
-  }, [canAccess]);
+    setDesignerTarget(undefined);
+    setDesignerTargetNative(false);
+    navigateTo('data_studio');
+    setOpenStudioDesigner(true);
+  }, [canAccess, navigateTo]);
 
   const preparePostLoginTourStep = useCallback((_stepId: PostLoginTourStepId) => {
     setShowMyAccount(false);
@@ -994,11 +999,18 @@ function AppContent() {
   const [pendingVoiceGreeting, setPendingVoiceGreeting] = useState<{ name: string; language: CoraLanguage; direct: boolean } | null>(null);
   const loginConversationPending = useRef(0);
   const allowLoginConversation = useRef(false);
+  const inBriefing = lobbyPage === 'app' && effectiveRoute === 'executive_briefing';
+  const [briefingCommands, setBriefingCommands] = useState<LocalVoiceCommands>();
   const { isListening, isEnabled, toggleListening, stopListening, pauseListening, resumeListening } = useVoiceCommand({
+    localCommands: inBriefing ? briefingCommands : undefined,
     onStatusChange: setVoiceStatus,
     active: isLoggedIn && !sessionChecking && !isWidgetMode,
-    suspended: Boolean(pendingVoiceGreeting) || coraWake === 'verifying' || (lobbyPage === 'app' && effectiveRoute === 'executive_briefing'),
+    suspended: Boolean(pendingVoiceGreeting) || coraWake === 'verifying' || (inBriefing && !briefingCommands),
   });
+  useEffect(() => {
+    // A voice-verified entry pauses the recognizer until narration has ended.
+    if (inBriefing && briefingCommands) resumeListening();
+  }, [inBriefing, briefingCommands, resumeListening]);
   const coraWakeUntil = useRef(0);
   const coraArchiveFragment = useRef('');
   const coraTimer = useRef<number | undefined>(undefined);
@@ -1380,6 +1392,7 @@ function AppContent() {
     setIsWidgetMode(false);
     setLobbyPage('home');
     setDesignerTarget(undefined);
+    setOpenStudioDesigner(false);
     setShowManager(false);
     setShowSettingsMenu(false);
     setShowMyAccount(false);
@@ -1472,9 +1485,7 @@ function AppContent() {
             targetRoute &&
             targetRoute !== 'executive_briefing' &&
             REGISTERED_ROUTES.has(targetRoute) &&
-            session?.menus?.some(
-              (menu) => menu?.route_key === targetRoute
-            )
+            grantedRoutes(session?.menus).has(targetRoute)
           );
 
           setRevenueVoiceRequest(requestedRouteIsAuthorized && targetRoute === 'revenue_composition' && voiceCommand
@@ -1558,12 +1569,12 @@ function AppContent() {
             background: 'var(--core-panel)',
           }}
         >
-          {firstDashboardRoute && <button
+          <button
             onClick={closeDashboardDesigner}
             className="cursor-pointer rounded-lg border border-indigo-400/40 bg-indigo-950/35 px-4 py-2 text-xs font-bold text-indigo-200 shadow-[0_0_14px_rgba(99,102,241,.12)] transition-all hover:bg-indigo-900/45"
           >
-            ← Back to Main Dashboard
-          </button>}
+            {firstDashboardRoute ? '← Back to Main Dashboard' : '← Back to Lobby'}
+          </button>
 
           <span className="text-xs tracking-widest text-indigo-300 uppercase">
             🛠️ DESIGNER / DASHBOARD MANAGER MODE
@@ -1627,12 +1638,13 @@ function AppContent() {
             onTour={() => setPostLoginTourReplaySignal(value => value + 1)}
           />}
           {showArchitecture && <div data-core-route={ARCHITECTURE_ROUTE}>
-            <EnterpriseArchitecture userId={authenticatedUser?.user_id} userName={authenticatedUser?.display_name || authenticatedUser?.username} preparing={architectureEntering && lobbyPage !== 'architecture'} intro={architectureIntro} returning={architectureReturning} onExit={returnFromArchitecture} />
+            <EnterpriseArchitecture authorizedRoutes={authorizedRouteList} userId={authenticatedUser?.user_id} userName={authenticatedUser?.display_name || authenticatedUser?.username} preparing={architectureEntering && lobbyPage !== 'architecture'} intro={architectureIntro} returning={architectureReturning} onExit={returnFromArchitecture} />
           </div>}
           {showStudio && <DataStudioWorkspace
             inUniverse
             onManageGroups={canAccess('group_management') ? openGroupManagement : undefined}
             onManageUsers={canAccess('user_management') ? openUserManagement : undefined}
+            openDesigner={openStudioDesigner}
             initialDashboardId={designerTarget}
             initialDashboardNative={designerTargetNative}
             tourUserId={authenticatedUser?.user_id}
@@ -1645,7 +1657,7 @@ function AppContent() {
       )}
       {universeWarp && createPortal(<div className="universe-warp" style={lobbyPage === 'architecture' ? { zIndex: 12001 } : undefined} aria-hidden="true"><div className="universe-warp-rays"/><div className="universe-warp-core"/></div>, document.body)}
       <MyAccount
-        open={showMyAccount}
+        open={showMyAccount && canAccess('my_account')}
         user={authenticatedUser}
         onClose={() => setShowMyAccount(false)}
         onPasswordChanged={handleResetToLogin}
@@ -1814,7 +1826,7 @@ function AppContent() {
                     <ThemeSwitcher />
                   </div>
 
-                  <button
+                  {canAccess('my_account') && <button
                     type="button"
                     onClick={openMyAccount}
                     data-tour="my-account"
@@ -1831,7 +1843,7 @@ function AppContent() {
                       <span className="block text-[12px] font-bold tracking-[0.045em]">My Account</span>
                       <span className="mt-0.5 block text-[9px] leading-relaxed tracking-[0.035em] text-slate-400">Password & voice identity</span>
                     </span>
-                  </button>
+                  </button>}
 
                   <button
                     type="button"
@@ -1942,7 +1954,7 @@ function AppContent() {
                     <span className="min-w-0"><span className="core-data-studio-title block text-[12px] font-bold tracking-[0.045em]">Data Studio <span className="core-data-studio-badge">EXPLORE <span aria-hidden="true">↗</span></span></span><span className="mt-0.5 block text-[9px] leading-relaxed tracking-[0.035em] text-slate-400">Database connections & sources</span></span>
                   </button>}
 
-                  {canAccess('data_studio') && <button
+                  {canAccess('studio_designer') && <button
                     type="button"
                     onClick={openDashboardDesigner}
                     className="group mt-1 flex w-full items-center gap-3 rounded-lg border border-transparent px-3.5 py-3 text-left text-indigo-200/80 transition-all hover:border-indigo-400/20 hover:bg-indigo-950/30 hover:text-indigo-100"
@@ -2131,7 +2143,7 @@ function AppContent() {
 
               {/* SIDEBAR FOOTER */}
               <div className="ds-navigation-footer mt-2 flex w-full flex-col gap-2 border-t pt-2">
-                <button
+                {canAccess('my_account') && <button
                   onClick={openMyAccount}
                   data-tour="my-account-sidebar"
                   title="My Account"
@@ -2144,7 +2156,7 @@ function AppContent() {
                   {isSidebarExpanded && (
                     <span className="text-[11px] tracking-[0.08em] uppercase">MY ACCOUNT</span>
                   )}
-                </button>
+                </button>}
 
                 <button
                   onClick={handleResetToLogin}
@@ -2168,7 +2180,7 @@ function AppContent() {
               className={`core-dashboard-route relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden transition-all duration-300${legacyDashboardView ? ' lobby-legacy-view' : ''}`}
             >
               {legacyDashboardView && effectiveRoute !== 'executive_briefing' && <div className="lobby-legacy-toolbar"><button type="button" className="lobby-home-button" onClick={() => {setDashboardFolderOrigin(null); setLobbyPage('dashboards'); setIsSidebarExpanded(false);}}>← Daftar dashboard</button><VoiceCommandToggle /></div>}
-              {!isWidgetMode && lobbyPage === 'dashboards' ? <DashboardFolder userId={authenticatedUser?.user_id} origin={dashboardFolderOrigin} onClose={() => {setLobbyPage('home');}} legacy={lobbyDashboards} onOpenLegacy={navigateTo} canStudio={canAccess('data_studio')} onEdit={(id, native) => {setDesignerTarget(id); setDesignerTargetNative(native === true); transitionUniverse(() => navigateTo('data_studio'));}}/> : effectiveRoute === 'executive_briefing' && !isWidgetMode && canAccess('executive_briefing') ? createPortal(<div className="ebi5-cinematic-shell" data-active-theme={themeId} data-surface-family={getSurfaceFamily(theme)} data-performance={theme.performance} data-theme-appearance={isLight ? 'light' : 'dark'}><ExecutiveBriefing onExit={() => {setDashboardFolderOrigin(null); setLobbyPage('dashboards'); resumeListening();}} /></div>, document.body) : ActiveDashboardComponent ? (
+              {!isWidgetMode && lobbyPage === 'dashboards' ? <DashboardFolder userId={authenticatedUser?.user_id} origin={dashboardFolderOrigin} onClose={() => {setLobbyPage('home');}} legacy={lobbyDashboards} onOpenLegacy={navigateTo} canStudio={canAccess('dashboards')} onEdit={canAccess('studio_designer') ? (id, native) => {setDesignerTarget(id); setDesignerTargetNative(native === true); transitionUniverse(() => navigateTo('data_studio'));} : undefined}/> : effectiveRoute === 'executive_briefing' && !isWidgetMode && canAccess('executive_briefing') ? createPortal(<div className="ebi5-cinematic-shell" data-active-theme={themeId} data-surface-family={getSurfaceFamily(theme)} data-performance={theme.performance} data-theme-appearance={isLight ? 'light' : 'dark'}><ExecutiveBriefing voice={{ register: setBriefingCommands, isListening, isEnabled, toggleListening, status: voiceStatus }} onExit={() => {setDashboardFolderOrigin(null); setLobbyPage('dashboards'); resumeListening();}} /></div>, document.body) : ActiveDashboardComponent ? (
                 <ActiveDashboardComponent
                   selectedHealthcareId={selectedHealthcareId}
                   healthcareList={healthcareList}

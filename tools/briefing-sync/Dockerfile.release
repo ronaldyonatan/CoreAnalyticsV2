@@ -1,0 +1,21 @@
+# Copy the existing pinned amd64 Python runtime without the API, Spark or credentials.
+ARG BASE
+FROM ${BASE} AS runtime
+RUN set -eu; \
+    mkdir -p /runtime/usr/local/lib; \
+    cd /; \
+    cp -L --parents usr/local/bin/python3.11 usr/local/lib/libpython3.11.so.1.0 etc/ssl/certs/ca-certificates.crt /runtime; \
+    cd /usr/local/lib/python3.11; \
+    mkdir -p /runtime/usr/local/lib/python3.11/site-packages; \
+    for item in *; do case "$item" in site-packages|ensurepip|__pycache__) continue;; esac; cp -r "$item" /runtime/usr/local/lib/python3.11/; done; \
+    cp -r site-packages/requests site-packages/certifi site-packages/charset_normalizer site-packages/idna site-packages/urllib3 /runtime/usr/local/lib/python3.11/site-packages/; \
+    cd /; \
+    ldd /runtime/usr/local/bin/python3.11 /runtime/usr/local/lib/libpython3.11.so.1.0 $(find /runtime/usr/local/lib/python3.11 -name '*.so') | awk '/=> \// {print $3} $1 ~ /^\// && NF==2 {print $1}' | sort -u | xargs cp -L --parents -t /runtime
+FROM scratch
+COPY --from=runtime /runtime/ /
+ENV LD_LIBRARY_PATH=/usr/local/lib SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+WORKDIR /briefing
+COPY --chmod=644 sync.py lasik_public.py probe.py ./
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/python3.11","-B","-u"]
+CMD ["sync.py"]

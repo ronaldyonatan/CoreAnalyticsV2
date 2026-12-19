@@ -141,7 +141,9 @@ class ManagementPgReadAdapter:
             rows = _all(c, '''SELECT g.group_id::text AS group_id, g.group_code, g.group_name,
               g.description, g.is_active, g.created_at, g.updated_at,
               (SELECT count(*)::int FROM ca_identity.user_group_member x WHERE x.group_id=g.group_id) AS user_count,
-              (SELECT count(*)::int FROM ca_identity.group_menu_access x WHERE x.group_id=g.group_id
+              (SELECT count(*)::int FROM ca_identity.group_menu_access x
+                JOIN ca_identity.menu m USING(menu_id)
+                WHERE x.group_id=g.group_id AND m.is_active AND nullif(btrim(m.route_key),'') IS NOT NULL
                 AND coalesce((to_jsonb(x)->>'can_view')::boolean, true)) AS menu_count
               FROM ca_identity.user_group g ''' + where + '''
               ORDER BY lower(g.group_name), g.group_id LIMIT %s OFFSET %s''',
@@ -157,7 +159,9 @@ class ManagementPgReadAdapter:
             row = _one(c, '''SELECT g.group_id::text AS group_id, g.group_code, g.group_name,
               g.description, g.is_active, g.created_at, g.updated_at,
               (SELECT count(*)::int FROM ca_identity.user_group_member x WHERE x.group_id=g.group_id) AS user_count,
-              (SELECT count(*)::int FROM ca_identity.group_menu_access x WHERE x.group_id=g.group_id
+              (SELECT count(*)::int FROM ca_identity.group_menu_access x
+                JOIN ca_identity.menu m USING(menu_id)
+                WHERE x.group_id=g.group_id AND m.is_active AND nullif(btrim(m.route_key),'') IS NOT NULL
                 AND coalesce((to_jsonb(x)->>'can_view')::boolean, true)) AS menu_count
               FROM ca_identity.user_group g WHERE g.group_id=%s::uuid''', (gid,)) if gid else None
             return _ok([row]) if row else _error('GROUP_NOT_FOUND')
@@ -176,6 +180,7 @@ class ManagementPgReadAdapter:
                 WHERE a.group_id=%s::uuid AND a.menu_id=m.menu_id
                   AND coalesce((to_jsonb(a)->>'can_view')::boolean, true)) AS can_view
               FROM ca_identity.menu m LEFT JOIN ca_identity.menu p ON p.menu_id=m.parent_menu_id
+              WHERE m.is_active
               ORDER BY m.sort_order, m.menu_code, m.menu_id''', (gid,))
             return _ok([dict(group, **row) for row in menus] or [group])
 

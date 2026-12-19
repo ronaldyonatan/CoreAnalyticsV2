@@ -39,6 +39,21 @@ interface GroupMenuAccess {
   can_view: boolean;
 }
 
+const menuHints: Record<string, string> = {
+  DASHBOARDS: 'Saved and shared dashboards. Financial reports have their own checkboxes.',
+  USER_MANAGEMENT: 'Users in the Lobby',
+  GROUP_MANAGEMENT: 'Groups & access in the Lobby',
+  DASHBOARD_DESIGNER: 'Legacy dashboard manager',
+  DATA_STUDIO_DESIGNER: 'Data Studio editor and publication tools',
+  DATA_STUDIO_DATASETS: 'Includes Data Explorer',
+  DATA_STUDIO_PIPELINES: 'Includes job history',
+};
+const categoryNotes: Record<string, string> = {
+  LOBBY: 'Workspace is coming soon.',
+  DATA_STUDIO: 'Selecting a module opens Data Studio. Access to individual data and charts still depends on sharing.',
+  ENTERPRISE_ARCHITECTURE: 'These menus require EA workspace membership. Unit consolidation, P&L Projection and KPI Cascading are coming soon.',
+};
+
 interface GroupListResponse {
   success: boolean;
   page: number;
@@ -234,6 +249,10 @@ function GroupFormModal({
       return;
     }
     if (mode === 'create') {
+      if (Array.from(name).length > 100 || Array.from(description.trim()).length > 500) {
+        setLocalError('Nama grup maksimal 100 karakter dan deskripsi maksimal 500 karakter.');
+        return;
+      }
       if (!/^[A-Z0-9]+(?:_[A-Z0-9]+)*$/.test(effectiveCode) || effectiveCode.length > 50) {
         setLocalError('Group code must contain 1-50 uppercase letters, numbers or single underscores between words.');
         return;
@@ -342,6 +361,7 @@ export default function GroupManagement() {
   const actionPopupRef = useRef<HTMLDivElement | null>(null);
   const [actionPosition, setActionPosition] = useState<{ top: number; left: number } | null>(null);
   const actionGroup = items.find(group => group.group_id === actionMenuId);
+  const menuRequest = useRef(0);
   const [menuAccess, setMenuAccess] = useState<GroupMenuAccess[]>([]);
   const [menuLoading, setMenuLoading] = useState(false);
   const [menuSaving, setMenuSaving] = useState(false);
@@ -488,7 +508,8 @@ export default function GroupManagement() {
           : `${API_BASE}/api/management/groups`,
         {
           method: editing ? 'PUT' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', ...managementCsrfHeaders() },
           body: JSON.stringify({
             group_name: groupName,
             description,
@@ -503,6 +524,15 @@ export default function GroupManagement() {
           || /(?:group.?code|kode|code).*(?:exist|duplicate|sudah|terdaftar)/i.test(String(result.message || ''));
         if (!editing && duplicateCode) {
           throw new Error(duplicateGroupCodeMessage(groupCode || generatedGroupCode(groupName)));
+        }
+        if (!editing && !result.message) {
+          if (response.status === 401 || result.code === 'PG_C1_CSRF_DENIED') {
+            throw new Error('Sesi tidak dapat diverifikasi. Silakan masuk kembali.');
+          }
+          if (response.status === 403) throw new Error('Akun Anda tidak memiliki izin untuk membuat grup.');
+          if (response.status === 423 || response.status === 503) {
+            throw new Error('Layanan pembuatan grup belum tersedia. Hubungi administrator.');
+          }
         }
         throw new Error(result.message || 'Gagal menyimpan group.');
       }
@@ -520,23 +550,27 @@ export default function GroupManagement() {
   };
 
   const loadGroupMenuAccess = useCallback(async (groupId: string) => {
+    const request = ++menuRequest.current;
     setMenuLoading(true);
+    setMenuAccess([]);
     setMenuError('');
     setMenuDirty(false);
     try {
       const response = await fetch(`${API_BASE}/api/management/groups/${groupId}/menus`);
       const result = await response.json();
+      if (request !== menuRequest.current) return;
       if (!response.ok || !result.success) throw new Error(result.message || 'Gagal mengambil menu access group.');
       const rows = Array.isArray(result.items) ? result.items : Array.isArray(result.data) ? result.data : [];
       setMenuAccess(rows.map((x: GroupMenuAccess) => ({ ...x, can_view: Boolean(x.can_view) })));
     } catch (err) {
+      if (request !== menuRequest.current) return;
       setMenuAccess([]);
       setMenuError(err instanceof Error ? err.message : 'Gagal mengambil menu access group.');
-    } finally { setMenuLoading(false); }
+    } finally { if (request === menuRequest.current) setMenuLoading(false); }
   }, []);
 
   useEffect(() => {
-    if (!selectedGroup) { setMenuAccess([]); setMenuError(''); setMenuDirty(false); return; }
+    if (!selectedGroup) { ++menuRequest.current; setMenuAccess([]); setMenuError(''); setMenuDirty(false); return; }
     loadGroupMenuAccess(selectedGroup.group_id);
   }, [selectedGroup?.group_id, loadGroupMenuAccess]);
 
@@ -547,6 +581,7 @@ export default function GroupManagement() {
 
   const saveMenuAccess = async () => {
     if (!selectedGroup) return;
+    const request = menuRequest.current;
     setMenuSaving(true); setMenuError('');
     try {
       const menuIds = menuAccess.filter(m => m.can_view && Boolean(m.route_key)).map(m => m.menu_id);
@@ -561,15 +596,16 @@ export default function GroupManagement() {
         ? 'Sesi login berakhir. Silakan masuk kembali.'
         : 'Gagal menyimpan menu access group.'));
       setToast(`Menu access ${selectedGroup.group_name} berhasil disimpan.`);
+      if (menuRequest.current !== request) return;
       setMenuDirty(false);
       await loadGroupMenuAccess(selectedGroup.group_id);
-    } catch (err) { setMenuError(err instanceof Error ? err.message : 'Gagal menyimpan menu access group.'); }
+    } catch (err) { if (menuRequest.current === request) setMenuError(err instanceof Error ? err.message : 'Gagal menyimpan menu access group.'); }
     finally { setMenuSaving(false); }
   };
 
   const menuCategories = useMemo(() => {
     const byId = new Map(menuAccess.map(menu => [menu.menu_id, menu]));
-    const categories = new Map<string, { key: string; name: string; order: number; menus: GroupMenuAccess[] }>();
+    const categories = new Map<string, { key: string; name: string; note?: string; order: number; menus: GroupMenuAccess[] }>();
     for (const menu of menuAccess) {
       if (!menu.route_key) continue;
       let parent = menu.parent_menu_id;
@@ -586,6 +622,7 @@ export default function GroupManagement() {
         categories.set(key, {
           key,
           name: root?.menu_name || 'Other',
+          note: categoryNotes[root?.menu_code ?? ''],
           order: root?.sort_order ?? Number.MAX_SAFE_INTEGER,
           menus: [],
         });
@@ -619,7 +656,8 @@ export default function GroupManagement() {
       .map(category => ({
         ...category,
         menus: category.menus.filter(menu => {
-          const found = !q || menu.menu_name.toLowerCase().includes(q) ||
+          const found = !q || category.name.toLowerCase().includes(q) ||
+            menuHints[menu.menu_code]?.toLowerCase().includes(q) || menu.menu_name.toLowerCase().includes(q) ||
             (menu.menu_code || '').toLowerCase().includes(q) ||
             String(menu.route_key || '').toLowerCase().includes(q);
           const filtered = accessFilter === 'all' ||
@@ -1153,13 +1191,13 @@ export default function GroupManagement() {
 
             {menuError && <div role="alert" className="shrink-0 border-b border-rose-400/20 bg-rose-950/15 px-4 py-2 text-xs text-rose-200">{menuError}</div>}
 
-            <div className="grid min-h-0 flex-1 md:grid-cols-[190px_minmax(0,1fr)]">
+            <div className="grid min-h-0 flex-1 md:grid-cols-[232px_minmax(0,1fr)]">
               <nav aria-label="Menu categories" className="hidden overflow-y-auto border-r border-cyan-400/10 bg-[#020913]/70 p-2 md:block">
                 {[{ key: 'all', name: 'All categories', ...accessStats }, ...accessCategories].map(category => (
                   <button key={category.key} type="button" aria-current={accessCategory === category.key ? 'true' : undefined}
                     onClick={() => setAccessCategory(category.key)}
                     className={`flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs ${accessCategory === category.key ? 'bg-cyan-500/10 text-cyan-100' : 'text-slate-400 hover:text-slate-200'}`}>
-                    <span className="min-w-0 truncate" title={category.name}>{category.name}</span>
+                    <span className="min-w-0 break-words" title={category.name}>{category.name}</span>
                     <span className="shrink-0 tabular-nums">{category.granted}/{category.total}</span>
                   </button>
                 ))}
@@ -1200,12 +1238,16 @@ export default function GroupManagement() {
                                 className="text-[11px] text-slate-300 disabled:opacity-40">Clear shown</button>
                             </div>
                           </div>
+                          {category.note && <p className="border-b border-sky-500/10 px-3 py-2 text-[11px] leading-relaxed text-slate-300">{category.note}</p>}
                           <div className="grid divide-y divide-sky-500/10">
                             {category.menus.map(menu => (
                               <label key={menu.menu_id} className="flex min-h-10 cursor-pointer items-center gap-3 px-3 py-1.5 text-left hover:bg-cyan-500/5">
                                 <input type="checkbox" checked={menu.can_view} disabled={menuSaving}
                                   onChange={() => toggleMenuAccess(menu.menu_id)} className="h-4 w-4 shrink-0 accent-cyan-400" />
-                                <span className="min-w-0 flex-1 break-words text-xs font-medium text-slate-200">{menu.menu_name}</span>
+                                <span className="min-w-0 flex-1 break-words text-xs font-medium text-slate-200">
+                                  {menu.menu_name}
+                                  {menuHints[menu.menu_code] && <small className="mt-0.5 block text-[10px] text-slate-400">{menuHints[menu.menu_code]}</small>}
+                                </span>
                                 <span className="hidden max-w-[40%] truncate font-mono text-[10px] text-slate-400 sm:block" title={menu.menu_code}>{menu.menu_code}</span>
                               </label>
                             ))}

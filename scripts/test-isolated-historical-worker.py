@@ -62,6 +62,16 @@ $$;
             # the release installer. Real query/lease RPCs are tested separately
             # by test-local-historical-integration.py on the local app schema.
             run(psql,data=b"""
+CREATE TABLE ca_ea.workspace_member(user_id uuid PRIMARY KEY,can_edit boolean);
+ALTER TABLE ca_identity.menu ADD COLUMN menu_name text, ADD COLUMN route_key text,
+    ADD COLUMN parent_menu_id uuid, ADD COLUMN sort_order int;
+CREATE UNIQUE INDEX uq_core_menu_code_ci ON ca_identity.menu(lower(menu_code));
+ALTER TABLE ca_identity.group_menu_access ADD COLUMN can_edit boolean, ADD COLUMN can_create boolean,
+    ADD COLUMN can_delete boolean, ADD COLUMN created_by text, ADD COLUMN updated_by text, ADD PRIMARY KEY(group_id,menu_id);
+INSERT INTO ca_identity.menu VALUES(gen_random_uuid(),'DATA_STUDIO',true);
+INSERT INTO ca_identity.menu(menu_id,menu_code,is_active,route_key,parent_menu_id)
+ SELECT gen_random_uuid(),'DATA_STUDIO_CONNECTIONS',true,'data_studio',menu_id FROM ca_identity.menu;
+CREATE FUNCTION ca_identity.save_group_menu_access(uuid,uuid,uuid[]) RETURNS text LANGUAGE sql AS 'SELECT NULL::text';
 CREATE TABLE ca_studio.scheduler_state(target_type text,target_id uuid);
 ALTER TABLE ca_studio.job_run ADD COLUMN IF NOT EXISTS worker_id uuid,
     ADD COLUMN IF NOT EXISTS lease_expires_at timestamptz,
@@ -81,9 +91,10 @@ INSERT INTO ca_studio.job_run(run_id,run_status) VALUES(gen_random_uuid(),'QUEUE
             run(psql,data=b"DO $$ BEGIN IF to_regclass('ca_studio.dataset_refresh_config') IS NOT NULL OR to_regclass('ca_studio.oss_candidate_run') IS NOT NULL THEN RAISE EXCEPTION 'dry run committed'; END IF; END $$;")
             run(psql,data=windows)
             repeat=run(psql,data=windows).stdout
-            if b'Migrasi sudah terpasang' not in repeat or b'Migrasi kandidat OSS sudah terpasang' not in repeat:
+            if (b'Migrasi sudah terpasang' not in repeat or b'Migrasi kandidat OSS sudah terpasang' not in repeat
+                    or b'Migrasi Menu Access sudah terpasang' not in repeat or b'Migrasi Create Group sudah terpasang' not in repeat):
                 raise RuntimeError('Installer did not recognize the previous release')
-            print('PASS: migrations 120–123 busy guard, rollback, commit and repeat on disposable PostgreSQL')
+            print('PASS: migrations 120–125 busy guard, rollback, commit and repeat on disposable PostgreSQL')
         with tempfile.TemporaryDirectory(prefix='.validation-isolated-',dir=ROOT) as folder:
             test=ROOT/'data-studio-worker/reader/tests/historical_isolated_worker.py'
             image='coreanalytics-windows-parquet-reader:candidate' if release else 'coreanalytics-131-reader:candidate'

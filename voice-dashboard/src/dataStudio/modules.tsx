@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export type StudioModuleId = 'overview' | 'connections' | 'datasets' | 'explorer' | 'pipelines' | 'forensics' | 'jobs' | 'charts' | 'designer' | 'scheduler';
+export type StudioModuleId = 'overview' | 'connections' | 'datasets' | 'explorer' | 'pipelines' | 'forensics' | 'jobs' | 'charts' | 'designer' | 'presentations' | 'scheduler';
 export type StudioModule = {
   id: StudioModuleId;
   label: string;
@@ -22,6 +22,10 @@ export const STUDIO_MODULES: StudioModule[] = [
   } satisfies StudioModule] : []),
   { id: 'charts', label: 'Chart Library', description: 'Manage reusable charts', status: 'preview', icon: <><path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6M20 16V5" /></> },
   { id: 'designer', label: 'Dashboard Designer', description: 'Create dashboards visually', status: 'preview', icon: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M10 9v12" /></> },
+  ...(import.meta.env.VITE_STUDIO_PRESENTATION_DESIGNER==='YES_LOCAL_ONLY' ? [{
+    id:'presentations', label:'Presentation Designer', description:'Create slides with live charts', status:'preview',
+    icon:<><path d="M3 3h18M5 3v13h14V3M12 16v5m-4 0 4-3 4 3M8 12l3-4 2 2 3-4"/></>,
+  } satisfies StudioModule] : []),
   { id: 'scheduler', label: 'Scheduler', description: 'Manage schedules, jobs and execution history', status: 'available', icon: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 3v4M17 3v4M3 10h18M12 13v4l3 2" /></> },
 ];
 
@@ -29,5 +33,6 @@ export const INDONESIAN_MODULES: Record<string, {label:string; description:strin
   forensics:{label:'Data Forensics',description:'Pantau pemeriksaan dan tinjau perubahan historis'},
   connections:{label:'Koneksi',description:'Kelola sumber data Anda'}, datasets:{label:'Dataset',description:'Katalog, pratinjau, dan jelajahi data'},
   pipelines:{label:'ETL & Pipeline',description:'Rancang ETL, pantau proses dan hasil'}, charts:{label:'Pustaka Chart',description:'Kelola chart yang dapat digunakan kembali'},
+  presentations:{label:'Presentation Designer',description:'Buat slide dengan grafik interaktif'},
   designer:{label:'Perancang Dashboard',description:'Buat dashboard secara visual'}, scheduler:{label:'Penjadwalan',description:'Kelola jadwal, tugas dan riwayat proses'},
 };

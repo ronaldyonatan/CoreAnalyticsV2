@@ -91,7 +91,8 @@ def _principal():
         raise PermissionError("AUTH_REQUIRED")
     actor = str(uuid.UUID(str(session["user_id"])))
     profile = get_user_access_profile(actor, backend=identity_pg)
-    if not any(str(menu.get("route_key", "")).lower() == "data_studio" for menu in profile["menus"]):
+    from app.services.studio_menu_access import studio_request_allowed
+    if not studio_request_allowed(profile["menus"]):
         raise PermissionError("DATA_STUDIO_FORBIDDEN")
     return actor
 

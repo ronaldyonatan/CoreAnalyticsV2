@@ -45,11 +45,11 @@ export function createJecExecutiveBriefing(
     revenueGrowth > 0 && netProfitGrowth < 0
       ? [
           {
-            text: "Secara umum, sampai dengan kuartal ketiga 2026, bisnis JEC masih mencatat pertumbuhan.",
+            text: "Selama sembilan bulan pertama 2026, JEC mencatat pendapatan lebih tinggi dari periode yang sama tahun lalu.",
             highlightKeys: ["revenue"],
           },
           {
-            text: "Namun profitabilitas sedang mengalami tekanan.",
+            text: "Namun, dari setiap seratus rupiah pendapatan, laba untuk pemilik induk menyusut dari sekitar sembilan menjadi lima rupiah. Mari kita lihat di mana perubahannya terjadi.",
             highlightKeys: ["net-profit"],
           },
         ]
@@ -77,11 +77,11 @@ export function createJecExecutiveBriefing(
 
   const serviceSegments: ExecutiveBriefingNarrationSegment[] = [
     {
-      text: `Bedah tumbuh sekitar ${formatSpeechPct(surgeryGrowth)}.`,
+      text: `Bedah masih menjadi sumber pendapatan terbesar dan tumbuh sekitar ${formatSpeechPct(surgeryGrowth)}.`,
       highlightKeys: ["surgery"],
     },
     {
-      text: `Poliklinik tumbuh sekitar ${formatSpeechPct(polyclinicGrowth)}.`,
+      text: `Poliklinik memberi tambahan pendapatan terbesar dalam rupiah, dengan pertumbuhan sekitar ${formatSpeechPct(polyclinicGrowth)}.`,
       highlightKeys: ["polyclinic"],
     },
     {
@@ -95,7 +95,7 @@ export function createJecExecutiveBriefing(
     {
       text: `Sementara itu, pendapatan LASIK turun sekitar ${formatSpeechPct(
         lasikGrowth
-      )}.`,
+      )}. Penurunan ini hampir mengimbangi seluruh tambahan pendapatan poliklinik.`,
       highlightKeys: ["lasik"],
     },
   ];
@@ -112,11 +112,11 @@ export function createJecExecutiveBriefing(
     {
       text: `Namun laba operasi turun sekitar ${formatSpeechPct(
         operatingProfitGrowth
-      )}.`,
+      )}. Beban umum dan administrasi naik hampir 31 miliar rupiah, lebih besar dari tambahan laba kotor sekitar 12 miliar.`,
       highlightKeys: ["operating-profit"],
     },
     {
-      text: `Laba bersih yang dapat diatribusikan kepada pemilik entitas induk turun sekitar ${formatSpeechPct(
+      text: `Beban keuangan juga meningkat. Pada akhirnya, laba bersih pemilik induk turun sekitar ${formatSpeechPct(
         netProfitGrowth
       )}.`,
       highlightKeys: ["net-profit"],
@@ -125,7 +125,7 @@ export function createJecExecutiveBriefing(
 
   const balanceSegments: ExecutiveBriefingNarrationSegment[] = [
     {
-      text: "Di sisi lain, posisi neraca terlihat lebih kuat.",
+      text: "Di neraca, gambarannya berbeda. Dibandingkan akhir 2025, kewajiban jangka pendek berkurang, terutama pinjaman bank yang jatuh tempo dalam setahun.",
       highlightKeys: ["balance-copy"],
     },
     {
@@ -164,7 +164,7 @@ export function createJecExecutiveBriefing(
     {
       text: `Performa LASIK juga perlu diperhatikan karena turun sekitar ${formatSpeechPct(
         lasikGrowth
-      )}.`,
+      )}. Penurunan ini hampir mengimbangi seluruh tambahan pendapatan poliklinik.`,
       highlightKeys: ["lasik"],
     },
   ];
@@ -178,7 +178,7 @@ export function createJecExecutiveBriefing(
   const english: Record<string, ExecutiveBriefingNarrationSegment[]> = {
     overall: revenueGrowth > 0 && netProfitGrowth < 0 ? [
       segment('Overall, JEC continued to grow through the third quarter of 2026.', 'revenue'),
-      segment('However, profitability is under pressure.', 'net-profit'),
+      segment('Yet for every hundred rupiah of revenue, profit for the parent fell from about nine rupiah to five. Let’s look at where that change occurred.', 'net-profit'),
     ] : [segment('Here is a summary of JEC through the third quarter of 2026, based on public financial reports.', 'revenue', 'net-profit')],
     revenue: [
       segment(`Revenue reached approximately ${moneyEn(snapshot.financial.revenue.current)}.`, 'revenue-value'),
@@ -194,7 +194,7 @@ export function createJecExecutiveBriefing(
     profitability: [
       segment(`Revenue ${changeEn(revenueGrowth)} by approximately ${pctEn(revenueGrowth)}.`, 'revenue'),
       segment(`Gross profit ${changeEn(grossProfitGrowth)} by approximately ${pctEn(grossProfitGrowth)}.`, 'gross-profit'),
-      segment(`Operating profit ${changeEn(operatingProfitGrowth)} by approximately ${pctEn(operatingProfitGrowth)}.`, 'operating-profit'),
+      segment(`Operating profit ${changeEn(operatingProfitGrowth)} by approximately ${pctEn(operatingProfitGrowth)}. General and administrative costs rose by nearly 31 billion rupiah, outweighing the 12 billion increase in gross profit.`, 'operating-profit'),
       segment(`Net profit attributable to owners of the parent ${changeEn(netProfitGrowth)} by approximately ${pctEn(netProfitGrowth)}.`, 'net-profit'),
     ],
     'balance-sheet': [

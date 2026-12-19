@@ -1,3 +1,4 @@
+import { studioRoutes } from '../menuAccess';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import useSpotlightNarration from './useSpotlightNarration';
@@ -141,14 +142,15 @@ export default function PostLoginSpotlightTour({
     if (mode === 'studio') {
       const studioSteps = [make('studio-welcome')];
       for (const id of ['connections','datasets','pipelines','charts','designer','scheduler'] as const) {
-        studioSteps.push(make(`studio-${id}`, `[data-tour="studio-${id}"]`));
+        if (routeSet.has(studioRoutes[id])) studioSteps.push(make(`studio-${id}`, `[data-tour="studio-${id}"]`));
       }
       return [...studioSteps, make('studio-finish')];
     }
-    const result = [make('welcome'), make('dashboards', '[data-tour="lobby-dashboards"]')];
+    const result = [make('welcome')];
+    if (routeSet.has('dashboard_folder')) result.push(make('dashboards', '[data-tour="lobby-dashboards"]'));
     if (routeSet.has('data_studio')) result.push(make('studio', '[data-tour="lobby-studio"]'));
     if (canArchitecture) result.push(make('architecture', '[data-tour="lobby-enterprise-architecture"]'));
-    result.push(make('account', '[data-tour="lobby-account"]'));
+    if (routeSet.has('my_account')) result.push(make('account', '[data-tour="lobby-account"]'));
     if (routeSet.has('user_management')) result.push(make('users', '[data-tour="lobby-users"]'));
     if (routeSet.has('group_management')) result.push(make('groups', '[data-tour="lobby-groups"]'));
     result.push(make('voice-command', '[data-tour="lobby-voice"]'), make('theme', '[data-tour="lobby-theme"]'), make('guide', '[data-tour="lobby-guide"]'));

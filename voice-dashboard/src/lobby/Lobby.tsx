@@ -60,8 +60,8 @@ export default function Lobby({ name, canStudio, onStudio, onDashboards, user, a
   const tourInStage = !!onTour && (!onGroups || !canStudio) && !tourInToolbar;
   const workspaceNode: LobbyNode = {id:'workspace',label:'Workspace',description:en?'Organize projects and tasks in one place':'Kelola proyek dan tugas dalam satu tempat',comingSoon:true};
   const nodes: (LobbyNode | null)[] = [
-    { id: 'dashboards', label: en?'Dashboards':'Dasbor', description: en?'Explore your dashboards and insights':'Jelajahi dashboard dan insight Anda', symbol: '▦', action: () => onDashboards(null) },
-    { id: 'account', label: en?'My Account':'Akun Saya', description: en?'Manage profile and security':'Kelola profil dan keamanan', symbol: '◎', action: () => setFolder('account') },
+    authorizedRoutes.includes('dashboard_folder') ? { id: 'dashboards', label: en?'Dashboards':'Dasbor', description: en?'Explore your dashboards and insights':'Jelajahi dashboard dan insight Anda', symbol: '▦', action: () => onDashboards(null) } : null,
+    authorizedRoutes.includes('my_account') ? { id: 'account', label: en?'My Account':'Akun Saya', description: en?'Manage profile and security':'Kelola profil dan keamanan', symbol: '◎', action: () => setFolder('account') } : null,
     onUsers ? { id: 'users', label: en?'Users':'Pengguna', description: en?'Manage application users':'Kelola pengguna aplikasi', symbol: '♙', action: () => setFolder('users') } : {id:'voice',label:en?'Voice commands':'Perintah suara',description:en?'Explore available voice commands':'Lihat pilihan perintah suara yang tersedia',symbol:'◉',action:() => setFolder('voice')},
     canStudio ? { id: 'studio', label: 'Data Studio', description: en?'Connect, process and visualize data':'Hubungkan, olah dan visualisasikan data', symbol: '◈', action: onStudio } : workspaceNode,
     onGroups ? { id: 'groups', label: en?'Groups & access':'Grup & akses', description: en?'Manage groups and permissions':'Kelola grup dan izin akses', symbol: '◉', action: () => setFolder('groups') } : canStudio ? workspaceNode : onTour ? {id:'tour',label:en?'Application tour':'Tur aplikasi',description:en?'Learn to navigate your workspace':'Pelajari cara menjelajahi ruang kerja',symbol:'▷',action:onTour} : null,
@@ -79,7 +79,7 @@ export default function Lobby({ name, canStudio, onStudio, onDashboards, user, a
   if (vacant >= 0) nodes[vacant] = architecture;
   else nodes.push(architecture);
   const expanded = nodes.length === positions.length;
-  const five = nodes.filter(Boolean).length === 5;
+  const five = !expanded && nodes.slice(0, 5).every(Boolean) && !nodes[5];
   const activePaths = expanded ? crownPaths : five ? fivePaths : paths;
   return <section className={`studio-workspace is-full-page lobby-command-workspace${architectureEntering ? ' is-entering-architecture' : ''}${architectureReturning ? ` is-returning-architecture is-returning-${architectureReturning}` : ''}`} aria-label="CoreAnalytics Lobby">
     <main className="studio-content lobby-command-content" data-lobby-folder-open={Boolean(folder) || undefined} inert={!!folder || architectureEntering || !!architectureReturning || undefined}>
@@ -102,7 +102,7 @@ export default function Lobby({ name, canStudio, onStudio, onDashboards, user, a
       </div>
     </main>
     {folder && <FolderShell className={folder === 'account' ? 'lobby-account-folder' : undefined} title={folder === 'account' ? (en?'My Account':'Akun Saya') : folder === 'users' ? (en?'Users':'Pengguna') : folder === 'groups' ? (en?'Groups & access':'Grup & akses') : (en?'Voice commands':'Perintah Suara')} glyph={folder === 'account' ? '◎' : folder === 'users' ? '♙' : folder === 'groups' ? '◉' : '◉'} originRef={folderOrigin} onClose={closeFolder} busy={folderBusy} closeRequestRef={folderClose}>
-      {folder === 'account' && <MyAccount open user={user} onClose={requestFolderClose} onPasswordChanged={onPasswordChanged} embedded onBusyChange={setFolderBusy}/>}
+      {folder === 'account' && authorizedRoutes.includes('my_account') && <MyAccount open user={user} onClose={requestFolderClose} onPasswordChanged={onPasswordChanged} embedded onBusyChange={setFolderBusy}/>}
       {folder === 'users' && onUsers && <div className="lobby-folder-management"><UserManagement /></div>}
       {folder === 'groups' && onGroups && <div className="lobby-folder-management"><GroupManagement /></div>}
       {folder === 'voice' && <VoiceCommandGuide open authorizedRoutes={authorizedRoutes} activeRoute={activeRoute} onClose={requestFolderClose} embedded/>}

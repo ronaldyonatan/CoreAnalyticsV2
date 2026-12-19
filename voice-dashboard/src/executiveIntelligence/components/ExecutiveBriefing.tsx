@@ -19,6 +19,10 @@ import { ServiceScene } from "./ServiceScene";
 import { ProfitabilityScene } from "./ProfitabilityScene";
 import { BalanceSheetScene } from "./BalanceSheetScene";
 import { ExecutiveSummaryScene } from "./ExecutiveSummaryScene";
+import { voiceLabel, type BriefingVoice } from '../engine/briefingVoice';
+import { FilingPanel, FilingStatus, useFilings } from './FilingStatus';
+import { latestDeck, updated, type Panel } from '../data/idx';
+import BriefingQuestions from './BriefingQuestions';
 import './executive-cinematic.css';
 
 
@@ -29,6 +33,7 @@ function SceneRenderer({
   scene: ExecutiveBriefingScene;
   highlightKeys: string[];
 }) {
+  if(scene.payload.panel) return <FilingPanel panel={scene.payload.panel as Panel}/>;
   switch (scene.type) {
     case "overview":
       return <OverviewScene scene={scene} highlightKeys={highlightKeys} />;
@@ -60,14 +65,11 @@ function presenterState(status: BriefingEngineStatus) {
   return { title: "SIAP", detail: "Menunggu perintah" };
 }
 
-export default function ExecutiveBriefing({ onExit }: { onExit?: () => void }) {
+export default function ExecutiveBriefing({ onExit, voice }: { onExit?: () => void; voice?: BriefingVoice }) {
   // Capture the spoken language once for this presentation.
   const [language] = useState(getCoraLanguage);
   const autoFullscreen = Boolean(onExit);
-  const briefing = useMemo(
-    () => createJecExecutiveBriefing(jecQ3_2026, language),
-    [language]
-  );
+
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -76,8 +78,13 @@ export default function ExecutiveBriefing({ onExit }: { onExit?: () => void }) {
   const currentSceneRef = useRef<ExecutiveBriefingScene | null>(null);
 
   const [status, setStatus] = useState<BriefingEngineStatus>("idle");
+  const [questionsOpen, setQuestionsOpen] = useState(false);
   const [activeScene, setActiveScene] =
     useState<ExecutiveBriefingScene | null>(null);
+  const {feed,offline,enabled:filingsEnabled,loading}=useFilings(!!activeScene || status==='running');
+  const filing=feed?.reports.JECX;
+  const briefing=useMemo(()=>filing && updated(feed,'JECX') ? latestDeck(filing)
+    : createJecExecutiveBriefing(jecQ3_2026,language),[feed,filing,language]);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [progress, setProgress] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -211,7 +218,7 @@ export default function ExecutiveBriefing({ onExit }: { onExit?: () => void }) {
     await engineRef.current.run(briefing.scenes, {
       audio: true,
       gapAfterSceneMs: 800,
-      language,
+      language: briefing.scenes[0].payload.panel ? 'id' : language,
     });
   }, [briefing.scenes, language, status]);
 
@@ -233,6 +240,7 @@ export default function ExecutiveBriefing({ onExit }: { onExit?: () => void }) {
   }, []);
 
   useEffect(() => {
+    if(loading)return;
     const request = peekExecutiveBriefingAutoRun(30_000);
     if (!request) return;
 
@@ -272,7 +280,7 @@ export default function ExecutiveBriefing({ onExit }: { onExit?: () => void }) {
       cancelled = true;
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [runBriefing]);
+  }, [runBriefing,loading]);
 
   const friday = presenterState(status);
   const sceneNumber = activeIndex >= 0 ? activeIndex + 1 : 0;
@@ -292,6 +300,7 @@ export default function ExecutiveBriefing({ onExit }: { onExit?: () => void }) {
           </div>
 
           <div className="ebi5-header-actions">
+            {filingsEnabled && !loading && <FilingStatus feed={feed} offline={offline}/>}
             <span>{briefing.periodLabel}</span>
             <span>{briefing.sourceLabel}</span>
             <button type="button" onClick={() => void toggleFullscreen()}>
@@ -304,7 +313,8 @@ export default function ExecutiveBriefing({ onExit }: { onExit?: () => void }) {
         </header>
 
         <main className="ebi5-shell">
-          <section className="ebi5-presentation">
+          {hasManualNav && <BriefingQuestions feed={feed} voice={voice} open={questionsOpen} setOpen={setQuestionsOpen} onScene={setManualScene} />}
+          {!questionsOpen && <section className="ebi5-presentation">
             <div className="ebi5-presenter-strip">
               <div className="ebi5-scene-marker">
                 <span>
@@ -333,7 +343,7 @@ export default function ExecutiveBriefing({ onExit }: { onExit?: () => void }) {
                 <div>
                   <small>JEC · CORA</small>
                   <strong>{friday.title}</strong>
-                  <em>{friday.detail}</em>
+                  <em>{hasManualNav && voice?.isListening ? 'Ucapkan “Tanya CORA”' : friday.detail}</em>
                 </div>
               </div>
             </div>
@@ -404,7 +414,7 @@ export default function ExecutiveBriefing({ onExit }: { onExit?: () => void }) {
                     </h1>
                     <p>
                       Cora akan membawakan enam scene singkat berdasarkan data
-                      publik sampai Q3 2026.
+                      publik periode {briefing.periodLabel}.
                     </p>
                   </div>
 
@@ -423,12 +433,13 @@ export default function ExecutiveBriefing({ onExit }: { onExit?: () => void }) {
                     <button
                       type="button"
                       className="primary"
+                      disabled={loading}
                       onClick={() => void runBriefing()}
                     >
                       <i>▶</i>
                       <span>
                         <small>KONTROL MANUAL</small>
-                        <strong>MULAI EXECUTIVE BRIEFING</strong>
+                        <strong>{loading?'MEMUAT LAPORAN…':'MULAI EXECUTIVE BRIEFING'}</strong>
                       </span>
                     </button>
 
@@ -488,11 +499,15 @@ export default function ExecutiveBriefing({ onExit }: { onExit?: () => void }) {
 
                 <div className="ebi5-progress-meta">
                   <small>
-                    PUBLIC DATA · 30 SEP 2026 · UNAUDITED · NO INTERNAL
+                    PUBLIC DATA · {filing?.end ?? "2026-09-30"} · NO INTERNAL
                     ROOT-CAUSE ANALYSIS
                   </small>
 
                   <div className="ebi5-footer-actions">
+                    {hasManualNav && voice && <button type="button" aria-pressed={voice.isEnabled}
+                      aria-label={voice.isEnabled ? 'Matikan perintah suara' : 'Aktifkan perintah suara'}
+                      onClick={voice.toggleListening}>🎙 {voiceLabel(voice)}</button>}
+                    {hasManualNav && <button type="button" className="briefing-ask" onClick={() => setQuestionsOpen(true)}>✦ Tanya CORA</button>}
                     {status === "running" ? (
                       <button
                         type="button"
@@ -550,7 +565,7 @@ export default function ExecutiveBriefing({ onExit }: { onExit?: () => void }) {
               </div>
             </footer>
 
-          </section>
+          </section>}
         </main>
       </div>
     </div>

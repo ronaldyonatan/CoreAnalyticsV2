@@ -2,14 +2,17 @@ import { coraLocale, rememberCoraLanguage } from '../voiceCommand/coraLanguage';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { selectCoraTranscript } from '../voiceCommand/specialArchive';
 
+export type LocalVoiceCommands = { lang: string; receive: (transcript: string) => void };
+
 interface UseVoiceCommandProps {
+  localCommands?: LocalVoiceCommands;
   onStatusChange?: (status: string) => void;
   active?: boolean;
   suspended?: boolean;
 }
 
 // One recognizer per authenticated application session, not per dashboard.
-export function useVoiceCommand({ onStatusChange, active = true, suspended = false }: UseVoiceCommandProps = {}) {
+export function useVoiceCommand({ onStatusChange, active = true, suspended = false, localCommands }: UseVoiceCommandProps = {}) {
   const [isListening, setIsListening] = useState(false);
   const [isEnabled, setIsEnabled] = useState(false);
   const recognitionRef = useRef<any>(null);
@@ -23,6 +26,8 @@ export function useVoiceCommand({ onStatusChange, active = true, suspended = fal
   const failuresRef = useRef(0);
   const startingAtRef = useRef(0);
   const statusRef = useRef(onStatusChange);
+  const localRef = useRef(localCommands);
+  localRef.current = localCommands;
   activeRef.current = active;
   suspendedRef.current = suspended;
   statusRef.current = onStatusChange;
@@ -56,7 +61,8 @@ export function useVoiceCommand({ onStatusChange, active = true, suspended = fal
     if (!window.isSecureContext) { setEnabled(false); automaticRef.current = false; status('not-allowed'); return; }
     if (window.speechSynthesis?.speaking) return;
     const recognition = new SpeechRecognition();
-    recognition.lang = coraLocale();
+    const receiver = localRef.current;
+    recognition.lang = receiver?.lang ?? coraLocale();
     recognition.interimResults = false;
     recognition.continuous = true;
     recognition.maxAlternatives = 5;
@@ -77,6 +83,12 @@ export function useVoiceCommand({ onStatusChange, active = true, suspended = fal
         const alternatives = Array.from(result as ArrayLike<{ transcript?: string }>).map(item => String(item?.transcript || '').trim()).filter(Boolean);
         const transcript = selectCoraTranscript(alternatives);
         if (transcript) {
+          // Never pass a briefing question to navigation or archive verification.
+          if (receiver !== localRef.current) return;
+          if (receiver) {
+            receiver.receive(transcript);
+            continue;
+          }
           rememberCoraLanguage(transcript);
           window.dispatchEvent(new CustomEvent('coa-voice-command', { detail: transcript }));
           if (recognitionRef.current === recognition && recognition.lang !== coraLocale()) {
@@ -200,7 +212,8 @@ export function useVoiceCommand({ onStatusChange, active = true, suspended = fal
   useEffect(() => {
     if (suspended) { release(); if (enabledRef.current) status('paused'); }
     else tick();
-  }, [suspended, release, status, tick]);
+    return release;
+  }, [suspended, localCommands, release, status, tick]);
 
   return { isListening, isEnabled, toggleListening, startListening, stopListening, pauseListening, resumeListening };
 }

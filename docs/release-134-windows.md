@@ -2,7 +2,53 @@
 
 ## Paket rilis dari Docker Desktop
 
-Versi aplikasi tetap **1.3.4**. Tiga image backend baru dan image dashboard yang sama telah dikunci di [images-134-windows.lock](../scripts/images-134-windows.lock). Instalasi menjalankan migrasi 120–123 dalam satu transaksi. Skrip menyalakan `STUDIO_OSS_CANDIDATES=1` untuk `voice-auth`, `studio-worker` dan `historical-validation-worker`. Produksi hanya berubah saat operator menjalankan langkah yang berhubungan dengan server.
+Versi aplikasi tetap **1.3.4**. Empat image telah dikunci di [images-134-windows.lock](../scripts/images-134-windows.lock). Instalasi menjalankan migrasi 120–125 dalam satu transaksi. Skrip menyalakan `STUDIO_OSS_CANDIDATES=1` untuk `voice-auth`, `studio-worker` dan `historical-validation-worker`. Produksi hanya berubah saat operator menjalankan langkah yang berhubungan dengan server.
+
+## Menu Access dan Create Group
+
+Gunakan skrip khusus berikut untuk memperbarui server yang sudah menjalankan rilis 1.3.4 dengan migrasi 120–123. Image yang berubah adalah `studio-api` dan `voice-dashboard`. Tidak diperlukan tambahan izin OSS. Pilih waktu dengan aktivitas rendah dan pastikan cadangan PostgreSQL tersedia.
+
+```bash
+cd /Users/ronaldyonatan/CoreAnalyticsV2
+bash scripts/deploy-production-134-groups.sh --check
+bash scripts/deploy-production-134-groups.sh --preflight
+```
+
+Tanpa argumen atau dengan `--check`, skrip hanya memeriksa paket lokal. Tahap `--preflight` mengirim image ke cache Docker server, memeriksa konfigurasi dan koneksi API, memvalidasi checksum migrasi sebelumnya, lalu menguji migrasi 124–125 dengan `ROLLBACK`. Masukkan password PostgreSQL hanya saat Terminal meminta. Setelah pesan **Preflight lulus**, jalankan perintah berikut.
+
+```bash
+bash scripts/deploy-production-134-groups.sh --deploy
+```
+
+Setiap eksekusi membuka sesi SSH tersendiri dan menutupnya saat selesai. Tidak perlu menjalankan `ssh -MNf` secara manual. Jika SSH terputus saat preflight, ulangi `--preflight`. Image yang sudah ada di cache server akan diperiksa tanpa diunggah ulang. Pesan `Loaded image` hanya menandakan image sudah diterima. Jika SSH terputus saat deploy, periksa status layanan dan migrasi sebelum mencoba kembali.
+
+Skrip mengulang preflight, memverifikasi dua image melalui registry, mencadangkan konfigurasi dan menerapkan migrasi 124–125 yang belum terpasang. Hanya `voice-auth` dan `voice-dashboard` yang dibuat ulang. Akses aplikasi dapat terputus sebentar. Worker undangan EA tetap berjalan dan akan memakai image API baru ketika dibuat ulang di kemudian hari. Jika pemeriksaan layanan gagal sesudah pergantian, skrip mencoba mengembalikan kedua container dan konfigurasi sebelumnya. Fungsi database yang sudah dibuat tetap tersedia. Simpan lokasi cadangan yang dicetak di Terminal.
+
+Pesan berhasil adalah **Update Menu Access 1.3.4 selesai. API, dashboard dan pemeriksaan sesi terverifikasi.** Pemeriksaan ini memakai permintaan anonim tanpa data grup. Muat ulang halaman dan lakukan verifikasi dengan akun berizin.
+
+Uji lokal dengan `python3 scripts/test-local-group-create.py` menggunakan image API rilis dan PostgreSQL 16 sementara di jaringan internal Docker Desktop. Setelah deploy, buka **Groups & Access → Tambah grup** dengan akun yang memiliki izin lihat dan edit `GROUP_MANAGEMENT`. Gunakan kode unik. Deskripsi boleh kosong. Grup baru harus terlihat setelah daftar dimuat ulang, aktif tanpa anggota dan tanpa akses menu. Periksa nama atau kode melalui pencarian jika daftar sedang difilter. Pembuatan grup dan pencatatan audit disimpan dalam satu transaksi.
+
+### Memeriksa Menu Access
+
+Tutup dialog pengaturan grup yang sudah terbuka sebelum migrasi dan muat ulang aplikasi. Di **Groups & access → Manage Access**, katalog standar memiliki 21 pilihan. Grup baru belum memiliki izin. Pilihan aktif merupakan gabungan semua grup aktif milik pengguna. Pengguna perlu memuat ulang halaman untuk melihat navigasi terbaru.
+
+| Kategori | Pilihan |
+| --- | --- |
+| Lobby | Dashboards (tersimpan dan dibagikan), My Account |
+| Financial | Executive Briefing, Company Performance, Daily Tracking, IOL Usage, Revenue Composition |
+| Management | User Management, Group Management, Dashboard Designer versi lama |
+| Data Studio | Connections, Datasets termasuk Data Explorer, ETL & Pipelines termasuk riwayat, Data Forensics, Chart Library, Dashboard Designer, Scheduler |
+| Enterprise Architecture | Renstra 5 Tahun, Corporate KPI, Annual RKAT, Project Management |
+
+- Saat instalasi pertama, grup lama mendapat My Account yang sebelumnya tersedia untuk semua pengguna. Grup dengan izin Connections lama mempertahankan tujuh menu Studio dan akses katalog dashboard. Laporan Financial tetap bisa dibuka lewat folder Dashboards sesuai centangnya sendiri.
+- Centang menu mengatur navigasi. Izin objek, berbagi dashboard, pembatasan baris, dan hak edit tetap berlaku. Modul dapat memakai layanan baca yang sama, misalnya daftar dataset untuk Chart Library. My Account mengatur tombol navigasi akun sendiri.
+- EA menggunakan satu dokumen bersama. Izin menu EA berlaku untuk anggota workspace yang sudah ada. Migrasi mengisi empat pilihan EA untuk grup yang memiliki anggota workspace dan tidak menambah anggota atau hak edit. Centang per halaman EA mengatur navigasi di dalam dokumen bersama. Data tiap bagian dokumen tidak dipisahkan.
+- Workspace, Unit & Konsolidasi RKAT, P&L Projection dan KPI Cascading masih berstatus Coming Soon.
+- Untuk uji akses, pakai grup uji tanpa izin dari grup lain. Centang hanya Datasets, simpan, lalu muat ulang. Pastikan hanya Datasets yang bisa dibuka di Data Studio. Cabut izin, simpan dan muat ulang untuk memeriksa penutupan akses. Hindari mengubah grup admin untuk uji ini.
+
+Jika terjadi pemulihan ke image lama, katalog PostgreSQL tetap terpasang dan aplikasi lama masih memakai satu izin Connections untuk Studio. Tunda pengaturan izin terpisah sampai kedua image baru aktif.
+
+Bagian selanjutnya menjelaskan instalasi lengkap untuk server yang belum menerima pembaruan Forensics, incremental refresh, dan pool.
 
 ## Sebelum preflight
 
@@ -39,7 +85,7 @@ bash scripts/deploy-production-134-windows.sh --preflight
 
 - `--check` memeriksa empat digest, platform linux/amd64, nomor versi frontend, sintaks Python dan pembuatan berkas SQL. Tanpa parameter, skrip hanya menjalankan tahap ini.
 - `--preflight` mengakses server live melalui SSH. Skrip menaruh berkas di direktori privat sementara dan memuat image yang belum ada ke cache Docker server. Skrip menjalankan container sementara untuk memeriksa koneksi TLS, akun, batas pool, izin worker dan OSS. Skrip menguji tulis, baca, dan hapus satu bagian dan satu manifest kandidat sintetis dengan UUID baru. Audit dan dua snapshot sintetis untuk uji penggabungan tiga hari memakai subdirektori `_preflight/134/`. Skrip menguji promosi salinan, memeriksa hash dan meminta penghapusan berkas uji. Uji ini tidak pernah mencoba menghapus data di jalur aktif. Jika izin hapus ditolak, hentikan dan periksa ID yang dilaporkan. Migrasi diuji dengan **ROLLBACK**. Ada kunci tabel singkat selama uji. Layanan aktif dan konfigurasi aplikasi tetap berjalan.
-- Skrip menggunakan SSH ke `root@192.167.10.5`, soket `/tmp/coreanalytics-release-ssh`, direktori `/root/project/coreanalytics` dan profil production 2. Masukkan password hanya saat Terminal meminta. Akun migrasi mengikuti prosedur sebelumnya, `jecisuser`. Set `EA_MIGRATOR_USER` jika administrator menggunakan akun migrasi lain. Server perlu akses registry, CA PostgreSQL, dan izin OSS dari peran ECS.
+- Skrip menggunakan SSH ke `root@192.167.10.5`, soket privat per eksekusi, direktori `/root/project/coreanalytics` dan profil production 2. Masukkan password hanya saat Terminal meminta. Akun migrasi mengikuti prosedur sebelumnya, `jecisuser`. Set `EA_MIGRATOR_USER` jika administrator menggunakan akun migrasi lain. Server perlu akses registry, CA PostgreSQL, dan izin OSS dari peran ECS.
 - Jika preflight melaporkan baseline berbeda, periksa tag yang sedang berjalan. Jika antrean atau lease masih aktif, tunggu sampai selesai. Jangan menghapus job atau mengubah hak akses agar lolos pemeriksaan.
 
 Lanjutkan hanya jika terminal menampilkan **Preflight lulus. Migrasi dibatalkan dan layanan tetap berjalan.** Jalankan perintah berikut saat siap mengganti layanan.
@@ -48,13 +94,12 @@ Lanjutkan hanya jika terminal menampilkan **Preflight lulus. Migrasi dibatalkan 
 bash scripts/deploy-production-134-windows.sh --deploy
 ```
 
-Tahap ini mengulang preflight, melakukan push dan pull melalui registry dari server, memverifikasi image, mencadangkan konfigurasi dan mencatat image yang benar-benar berjalan. Setelah scheduler dan API berhenti, migrasi memeriksa kembali antrean, lease dan undangan yang sedang dikirim. Migrasi 120–123 memakai satu transaksi dan mencatat checksum terpisah untuk blok 120–122 dan 123 di `ca_studio.native_release_migration`. Migrasi memerlukan instalasi Forensics dan dukungan SQL Query yang sudah ada pada seri 1.3.4. Tidak ada perubahan batas PostgreSQL atau kredensial SQL Server.
+Tahap ini mengulang preflight, melakukan push dan pull melalui registry dari server, memverifikasi image, mencadangkan konfigurasi dan mencatat image yang benar-benar berjalan. Setelah scheduler dan API berhenti, migrasi memeriksa kembali antrean, lease dan undangan yang sedang dikirim. Migrasi 120–125 memakai satu transaksi dan mencatat checksum terpisah untuk blok 120–122, 123, dan 124 di `ca_studio.native_release_migration`. Migrasi memerlukan instalasi Forensics dan dukungan SQL Query yang sudah ada pada seri 1.3.4. Tidak ada perubahan batas PostgreSQL atau kredensial SQL Server.
 
-Skrip memperbarui `studio-compose-prod.env`, menambahkan `docker-compose.windows.prod.json` ke jalur production di `scripts/compose-native.sh`, lalu memeriksa image, status container, heartbeat baru Forensics dan respons HTTP tanpa autentikasi. Scheduler dinyalakan terakhir. Pesan sukses akhir menyebut tujuh container. Simpan lokasi cadangan yang dicetak. Untuk melihat status dan menutup sesi SSH setelah selesai, jalankan dari Mac.
+Skrip memperbarui `studio-compose-prod.env`, menambahkan `docker-compose.windows.prod.json` ke jalur production di `scripts/compose-native.sh`, lalu memeriksa image, status container, heartbeat baru Forensics dan respons HTTP tanpa autentikasi. Scheduler dinyalakan terakhir. Pesan sukses akhir menyebut tujuh container. Simpan lokasi cadangan yang dicetak. Untuk melihat status setelah selesai, jalankan dari Mac.
 
 ```bash
-ssh -S /tmp/coreanalytics-release-ssh root@192.167.10.5 'cd /root/project/coreanalytics && bash scripts/compose-native.sh ps'
-ssh -S /tmp/coreanalytics-release-ssh -O exit root@192.167.10.5
+ssh -S none root@192.167.10.5 'cd /root/project/coreanalytics && bash scripts/compose-native.sh ps'
 ```
 
 ## Jika OSS menolak DeleteObject

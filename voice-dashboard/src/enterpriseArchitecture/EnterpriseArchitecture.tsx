@@ -1,3 +1,4 @@
+import { eaRoutes } from '../menuAccess';
 import { useEaDialogMotion } from './useEaDialogMotion';
 import useSpotlightLanguage from '../onboarding/spotlightLanguage';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -134,17 +135,18 @@ function ActivityWizard({ initial, kpis, onSave, onCancel }: {
   </section>;
 }
 
-export default function EnterpriseArchitecture({ onExit, userId, userName, preparing = false, intro = false, returning }: { onExit: () => void; userId?: string; userName?: string; preparing?: boolean; intro?: boolean; returning?: 'travel' | 'handoff' | null }) {
+export default function EnterpriseArchitecture({ authorizedRoutes, onExit, userId, userName, preparing = false, intro = false, returning }: { authorizedRoutes: string[]; onExit: () => void; userId?: string; userName?: string; preparing?: boolean; intro?: boolean; returning?: 'travel' | 'handoff' | null }) {
   const { language } = useSpotlightLanguage();
   const en = language === 'en';
   const { isStaticTheme } = useTheme();
   const workspace = useEnterpriseWorkspace();
   const { data, setData } = workspace;
+  const canOpen = (id: Workspace) => id === 'atlas' || authorizedRoutes.includes(eaRoutes[id] ?? '');
   const [page, setPage] = useState<Workspace>(() => {
     try {
       const stored = JSON.parse(sessionStorage.getItem('coreanalytics:ea-page') || 'null');
       const allowed: Workspace[] = ['atlas', 'renstra', 'kpi', 'annual', 'project-management'];
-      return stored?.userId === userId && allowed.includes(stored.page) ? stored.page : 'atlas';
+      return stored?.userId === userId && allowed.includes(stored.page) && canOpen(stored.page) ? stored.page : 'atlas';
     } catch { return 'atlas'; }
   });
   useEffect(() => {
@@ -253,7 +255,7 @@ export default function EnterpriseArchitecture({ onExit, userId, userName, prepa
   useEffect(() => { scroll.current?.scrollTo(0, 0); workspaceTitle.current?.focus(); }, [page]);
 
   useEffect(() => {
-    if (workspace.status !== 'ready' || !workspace.canEdit) return;
+    if (workspace.status !== 'ready' || !workspace.canEdit || !authorizedRoutes.includes('ea_project_management')) return;
     const needsImport = [...data.activities, ...(data.independentProjects ?? [])].some(item => item.roles?.some(role => role.description?.trim()) && !data.projectWorkspaces?.[item.id]?.supportImported);
     if (!needsImport) return;
     setData(old => {
@@ -266,7 +268,7 @@ export default function EnterpriseArchitecture({ onExit, userId, userName, prepa
       }
       return { ...old, projectTasks, projectWorkspaces };
     });
-  }, [workspace.status, workspace.canEdit, data, setData]);
+  }, [workspace.status, workspace.canEdit, data, setData, authorizedRoutes]);
 
   const plans = data.plans.filter(item => item.year === year);
   const kpis = data.kpis.filter(item => item.year === year);
@@ -283,7 +285,7 @@ export default function EnterpriseArchitecture({ onExit, userId, userName, prepa
   const selectedProject = allProjects.find(item => item.id === project) ?? allProjects[0];
   const section = template[Math.min(unitStep, template.length - 1)];
   const navigate = (target: Workspace, origin?: Element) => {
-    if (target === page) return;
+    if (!canOpen(target) || target === page) return;
     if (page === 'atlas') atlasOrigin.current = target;
     const atlasTarget = target === 'atlas' ? (nodes.some(node => node.id === page) ? page : atlasOrigin.current) : undefined;
     dock.run(() => {
@@ -323,7 +325,7 @@ export default function EnterpriseArchitecture({ onExit, userId, userName, prepa
         <button type="button" className="studio-header-button" onClick={() => void fullscreen()}>Fullscreen</button>
         <button type="button" className="studio-header-button" disabled={workspace.pending} onClick={() => { dock.cancel(); if (document.fullscreenElement === document.documentElement || document.fullscreenElement === shell.current) void document.exitFullscreen(); onExit(); }}>↙ {en ? 'Back to Lobby' : 'Kembali ke Lobby'}</button>
       </div></header>
-      {preparing ? <StrategyAtlas year={year} start={start} paused={paused} counts={[plans.length, kpis.length, projects.length, cascade.length]} onNavigate={navigate} /> : workspace.status === 'loading' ? <p role="status">Memuat workspace PostgreSQL…</p> :
+      {preparing ? <StrategyAtlas canOpen={canOpen} year={year} start={start} paused={paused} counts={[plans.length, kpis.length, projects.length, cascade.length]} onNavigate={navigate} /> : workspace.status === 'loading' ? <p role="status">Memuat workspace PostgreSQL…</p> :
         workspace.status === 'unavailable' || !workspace.canEdit ? <div className="ea-actions">
           <p role="alert">Workspace PostgreSQL belum bisa dibuka.</p><button type="button" onClick={workspace.reloadData}>Coba lagi</button>
         </div> : <>
@@ -333,7 +335,7 @@ export default function EnterpriseArchitecture({ onExit, userId, userName, prepa
         {workspace.status === 'failed' && <button type="button" onClick={workspace.retrySave}>Coba simpan lagi</button>}
         {(workspace.status === 'conflict' || workspace.status === 'failed') && <button type="button" onClick={workspace.reloadData}>Buang perubahan dan muat versi database</button>}
       </div>}
-      {page === 'atlas' ? <StrategyAtlas year={year} start={start} paused={paused} counts={[plans.length, kpis.length, projects.length, cascade.length]} onNavigate={navigate} /> :
+      {page === 'atlas' ? <StrategyAtlas canOpen={canOpen} year={year} start={start} paused={paused} counts={[plans.length, kpis.length, projects.length, cascade.length]} onNavigate={navigate} /> :
         <div className="ea-workspace" key={page}>
           {page !== 'annual' && page !== 'project-management' && <header className="ea-workspace-heading">
             <div><button className="ea-atlas-link" type="button" onClick={() => navigate('atlas')}>Strategy Atlas</button>
@@ -359,7 +361,7 @@ export default function EnterpriseArchitecture({ onExit, userId, userName, prepa
                 <p className="ea-description">{p.description}</p>
               </article>)}</div><aside className="ea-year-summary">
                 <span>{en ? 'Year' : 'Tahun'} {year}</span><strong>{plans.length}</strong><p>{en ? 'Strategic objectives' : 'Sasaran strategis'}</p><strong>{kpis.length}</strong><p>Corporate KPI</p>
-                <button type="button" onClick={() => navigate('kpi')}>Corporate KPI →</button>
+                {canOpen('kpi') && <button type="button" onClick={() => navigate('kpi')}>Corporate KPI →</button>}
               </aside></div>
               {planEditor && <dialog ref={planDialog} className="ea-renstra-dialog ea-folder-dialog" aria-labelledby="ea-renstra-dialog-title" onCancel={event => { event.preventDefault(); event.stopPropagation(); }}>
                 <EaFolderHeader titleId="ea-renstra-dialog-title" title={plan ? (en ? 'Edit objective' : 'Edit sasaran') : (en ? 'Add objective' : 'Tambah sasaran')} context={`${en ? 'Strategic Plan' : 'Renstra'} · ${year}`} closeLabel={en ? 'Close' : 'Tutup'} onClose={closePlanEditor} />
@@ -389,7 +391,7 @@ export default function EnterpriseArchitecture({ onExit, userId, userName, prepa
                 <div className="ea-kpi-meta"><span>Renstra · {plans.find(p => p.id === item.plan)?.subject ?? '—'}</span><span>Divisi · {item.pic || '—'}</span><strong>Target · {item.target ? `${item.target} ${item.unit}` : 'Kualitatif'}</strong></div>
               </article>)}
             </div><aside className="ea-year-summary"><span>Tahun {year}</span><strong>{kpis.length}</strong><p>Corporate KPI</p><strong>{plans.length}</strong><p>Sasaran Renstra</p>
-              <button type="button" onClick={() => navigate('renstra')}>← Renstra</button></aside></div>
+              {canOpen('renstra') && <button type="button" onClick={() => navigate('renstra')}>← Renstra</button>}</aside></div>
             {kpiEditor && plans.length > 0 && <form key={kpi?.id ?? year} className="ea-fields ea-edit-form ea-kpi-form" onSubmit={e => {
               e.preventDefault(); const f = new FormData(e.currentTarget);
               const item = { id: kpi?.id ?? uid(), year, plan: value(f, 'plan'), name: value(f, 'name'), note: value(f, 'note'), target: value(f, 'target'), unit: value(f, 'unit'), pic: value(f, 'pic') };
@@ -404,7 +406,7 @@ export default function EnterpriseArchitecture({ onExit, userId, userName, prepa
           {page === 'template' && <>
             <section className="ea-panel"><h2>Template tahunan · {year}</h2>
               <p>{revision && published ? 'Draft revisi · template terbit tetap digunakan untuk pengisian' : published ? 'Diterbitkan untuk seluruh unit dan divisi · demo' : 'Draft template bersama · demo'}</p>
-              <div className="ea-actions"><button onClick={() => navigate('annual')}>Buka pengisian RKAT →</button>
+              <div className="ea-actions">{canOpen('annual') && <button onClick={() => navigate('annual')}>Buka pengisian RKAT →</button>}
                 {published && !revision && <button type="button" onClick={() => setData(old => ({ ...old, templateDrafts: { ...old.templateDrafts, [year]: structuredClone(template) } }))}>Buat draft revisi</button>}
                 {(!published || revision) && <button onClick={() => {
                   const invalid = !editorTemplate.length || editorTemplate.some(section => !section.title.trim() || section.groups.some(group =>
@@ -512,7 +514,7 @@ export default function EnterpriseArchitecture({ onExit, userId, userName, prepa
               ...old, projectWorkspaces: { ...old.projectWorkspaces, [id]: update(old.projectWorkspaces?.[id] ?? emptyProjectWorkspace) },
             }))}
             onTasksChange={(id, tasks) => setData(old => ({ ...old, projectTasks: { ...old.projectTasks, [id]: tasks } }))}
-            onAnnualRkat={() => navigate('annual')}
+            onAnnualRkat={canOpen('annual') ? () => navigate('annual') : undefined}
             onProjection={id => { setProject(id); navigate('project'); }} />}
           {page === 'project' && <section className="ea-panel"><h2>Proyeksi aktivitas · Rp juta</h2>
             <button type="button" onClick={() => navigate('project-management')}>← Gantt proyek</button>

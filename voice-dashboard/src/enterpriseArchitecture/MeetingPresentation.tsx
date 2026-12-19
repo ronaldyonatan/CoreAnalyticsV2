@@ -1,3 +1,5 @@
+import {LinkedPresentation} from '../presentation/PresentationDesigner';
+import {enabled as decksEnabled} from '../presentation/decks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { legacyHtml, narrativeSlides, safeHtml } from './activityNarrative';
@@ -7,6 +9,11 @@ import { projectRecordDate } from './projectRecords';
 import './activity-slideshow.css';
 
 export function MeetingPresentation({ meeting, projectName, onClose }: { meeting: ProjectRecord; projectName: string; onClose: () => void }) {
+  if(decksEnabled && meeting.presentationDeck) return <LinkedPresentation link={meeting.presentationDeck} meeting={meeting.id} close={onClose}/>;
+  return <NarrativePresentation meeting={meeting} projectName={projectName} onClose={onClose}/>;
+}
+
+function NarrativePresentation({meeting,projectName,onClose}:Parameters<typeof MeetingPresentation>[0]){
   const slides = useMemo(() => narrativeSlides(safeHtml(meeting.presentationHtml || legacyHtml(meeting.presentationText || ''))), [meeting.presentationHtml, meeting.presentationText]);
   const [index, setIndex] = useState(-1);
   const dialog = useRef<HTMLDialogElement>(null);

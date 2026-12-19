@@ -50,7 +50,11 @@ def _principal():
     actor = str(uuid.UUID(str(session['user_id'])))
     profile = get_user_access_profile(actor, backend=identity_pg) if token.startswith('pg.') else get_user_access_profile(actor)
     menus = profile.get('menus', []) if isinstance(profile, dict) else []
-    if 'data_studio' not in {str(m.get('route_key','')).lower() for m in menus if isinstance(m, dict)}:
+    from app.services.studio_menu_access import studio_request_allowed
+    if token.startswith('pg.'):
+        if not studio_request_allowed(menus):
+            return None, 403
+    elif 'data_studio' not in {str(m.get('route_key','')).lower() for m in menus if isinstance(m, dict)}:
         return None, 403
     return actor, 200
 

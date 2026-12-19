@@ -70,6 +70,9 @@
     .ea-main > .ea-atlas .ea-node small { display: block; }
 
     /* Keep the compact login layout when the physical monitor is much taller. */
+    .login-portal-root {
+      --scene-height: 800px;
+    }
     .login-portal-root > :is(.login-top-hud, .login-hud-divider) {
       zoom: var(--scene-scale);
       left: calc(50% - var(--scene-width) / 2 + 2.5rem);

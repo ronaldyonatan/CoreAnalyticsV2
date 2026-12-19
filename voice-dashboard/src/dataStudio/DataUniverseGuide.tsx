@@ -146,8 +146,8 @@ export default function DataUniverseGuide({ language, modules, onSelect }: Guide
               <p>{technical ? content.verify : content.example}</p>
               {selected ? <button type="button" onClick={() => openModule(selected)}>
                 {t('Buka ','Open ')}{label(selected)} <ArrowUpRight aria-hidden="true" size={15}/>
-              </button> : <button type="button" onClick={() => inspect('connections')}>
-                {t('Mulai dari Koneksi','Start with Connections')} <ArrowRight aria-hidden="true" size={15}/>
+              </button> : <button type="button" onClick={() => modules[0] && inspect(modules[0].id as FlowPoint)}>
+                {modules[0] && t('Mulai dari ', 'Start with ') + label(modules[0])} <ArrowRight aria-hidden="true" size={15}/>
               </button>}
             </aside>
           </section>

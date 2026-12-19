@@ -88,6 +88,108 @@ class ReleaseTest(unittest.TestCase):
             self.assertEqual(sql.count('\nCOMMIT;'),int(commit))
             self.assertTrue(sql.endswith(action+';\n\\echo DONE_'+action+'\n'))
 
+    def test_group_upgrade_from_installed_release(self):
+        release.HELPER.write_text(self.next_helper)
+        release.OVERLAY.write_text(release.overlay())
+        baseline = dict(self.refs)
+        for service in release.GROUP_SERVICES:
+            repo = release.SERVICES[service]
+            baseline[repo] = (release.repo_path(repo)+release.PREVIOUS[service][-1], 'previous')
+        previous = release.config(self.text,baseline)
+        active = {svc:{'image':baseline[repo][0]} for svc, repo in release.SERVICES.items()}
+        release.PROFILE.write_text(previous)
+        shutil.copyfile(ROOT/'scripts/probe-134-windows.py','probe-134-windows.py')
+        def compose(*args,**kwargs):
+            if 'run' in args:
+                self.assertEqual(args[-2:], ('voice-auth','-'))
+                return 'PASS voice-auth TLS, pool 8'
+            if 'up' in args:
+                self.assertEqual(args,(*release.UP,*release.GROUP_SERVICES))
+            else:
+                self.assertIn('config',args)
+            return ''
+        backup = self.work/'group-backup'
+        backup.mkdir()
+        with patch.object(release,'compose',side_effect=compose), patch.object(release,'current',return_value=active), \
+             patch.object(release,'verify',side_effect=lambda ref,digest:digest), patch.object(release,'migrate') as migrate, \
+             patch.object(release.sys.stdin,'isatty',return_value=True), patch.object(release.getpass,'getpass',return_value='fixture'), \
+             patch.object(release.subprocess,'run') as commands, patch.object(release,'healthy') as healthy, \
+             patch.object(release.tempfile,'mkdtemp',return_value=str(backup)):
+            release.main('--preflight','tester','groups')
+            self.assertEqual(release.PROFILE.read_text(),previous)
+            commands.assert_not_called()
+            healthy.assert_not_called()
+            release.main('--deploy','tester','groups')
+            self.assertEqual([c.kwargs['commit'] for c in migrate.call_args_list],[False,False,True])
+            self.assertEqual(set(healthy.call_args.args[1]),set(release.GROUP_SERVICES))
+            self.assertEqual([c.args[0][-1] for c in commands.call_args_list],
+                [self.refs[release.SERVICES[s]][0] for s in release.GROUP_SERVICES for _ in range(2)])
+            self.assertEqual(release.PROFILE.read_text(),self.next_text)
+            self.assertEqual((backup/release.PROFILE).read_text(),previous)
+
+    def test_group_rollback_leaves_workers_untouched(self):
+        backup = self.work/'group-backup'
+        backup.mkdir()
+        with patch.object(release.tempfile,'mkdtemp',return_value=str(backup)), \
+             patch.object(release,'compose') as compose, patch.object(release,'healthy',side_effect=RuntimeError('unhealthy')):
+            with self.assertRaisesRegex(RuntimeError,'unhealthy'):
+                release.switch_groups({},self.old,self.next_text,18080,lambda:None)
+            compose.assert_called_with('-f',str(backup/'active.json'),*release.UP,'voice-auth','voice-dashboard')
+            self.assertEqual(release.PROFILE.read_text(),self.text)
+            self.assertEqual(set(json.loads((backup/'active.json').read_text())['services']),set(release.GROUP_SERVICES))
+
+    def test_group_preflight_private_ssh_session(self):
+        # Run the actual Mac launcher. All Docker and SSH commands are local fixtures.
+        for name in ('ssh','scp','docker'):
+            tool = self.work/name
+            tool.write_text("""#!/bin/bash
+set -eu
+echo "${0##*/} $*" >> "$TRACE"
+case "${0##*/} $*" in
+  docker*'image inspect'*)
+    repo=${!#}
+    repo=${repo#coreanalytics-windows-}
+    awk -v repo="${repo%:candidate}" '$1 == repo { print $3, "linux/amd64" }' scripts/images-134-windows.lock ;;
+  docker*' run '*) echo 1.3.4 ;;
+  docker*' tag '*|docker*' save '*) exit 0 ;;
+  'ssh -MNf '*|'ssh -S '*|scp*) exit 0 ;;
+  ssh*'mktemp -d '*) echo /tmp/cawindows134.fixture ;;
+  ssh*'docker image ls '*)
+    if [[ $CACHE == lost ]]; then exit 255; fi
+    if [[ $CACHE == hit ]]; then echo cached; fi ;;
+  ssh*'docker load') cat >/dev/null ;;
+  'ssh -tt '*'--preflight'*"'groups'") echo 'Preflight lulus.' ;;
+  *) exit 99 ;;
+esac
+""")
+            tool.chmod(0o700)
+        trace = self.work/'trace'
+        sockets = set()
+        for cache in ('hit','lost','miss'):
+            with self.subTest(cache=cache):
+                trace.write_text('')
+                env = dict(PATH=str(self.work)+os.pathsep+os.environ['PATH'], TRACE=str(trace), CACHE=cache)
+                result = subprocess.run(['bash',str(ROOT/'scripts/deploy-production-134-groups.sh'),'--preflight'],
+                                        env=env,text=True,capture_output=True)
+                self.assertEqual(result.returncode,255 if cache=='lost' else 0,result.stderr)
+                calls = [s for s in trace.read_text().splitlines() if s.startswith(('ssh ','scp '))]
+                self.assertEqual(sum(s.startswith('ssh -MNf ') for s in calls),1)
+                socket = calls[0].split(' -S ')[1].split()[0]
+                self.assertTrue(socket.startswith('/tmp/cawindows134.'))
+                self.assertNotIn(socket,sockets)
+                sockets.add(socket)
+                self.assertIn(' -O exit ',calls[-1])
+                self.assertFalse(Path(socket).parent.exists())
+                for call in calls:
+                    self.assertIn(socket,call)
+                    if ' -O ' not in call and ' -MNf ' not in call:
+                        self.assertIn('BatchMode=yes',call)
+                        self.assertIn('ProxyCommand=false',call)
+                self.assertEqual(any('docker load' in s for s in calls),cache=='miss')
+                self.assertEqual(any('server-134-windows.py' in s and ' -tt ' in s for s in calls),cache!='lost')
+                if cache=='lost':
+                    self.assertIn('Ulangi --preflight',result.stderr)
+
     def test_packaged_oss_policy(self):
         env = dict(STUDIO_PARQUET_STORAGE='oss',STUDIO_PARQUET_OSS_BUCKET='coreanalytics',
                    STUDIO_PARQUET_OSS_PREFIX='coreanalytics/parquet')

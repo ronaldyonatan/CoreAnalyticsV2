@@ -217,8 +217,11 @@ def _guard_pg_management():
         return jsonify({'success': False, 'code': 'SESSION_INVALID'}), 401
 
     native_membership_write = request.method == 'PUT' and request.endpoint == 'management.save_user_groups'
-    native_menu_write = request.method == 'PUT' and request.endpoint == 'management.save_group_menus'
-    if native_membership_write or native_menu_write:
+    native_group_write = (request.method, request.endpoint) in (
+        ('PUT', 'management.save_group_menus'),
+        ('POST', 'management.create_group'),
+    )
+    if native_membership_write or native_group_write:
         from app.services.session_security import valid_csrf
 
         if not valid_csrf():
@@ -229,7 +232,7 @@ def _guard_pg_management():
         g.pg_group_write_session_id = session['session_id']
 
     is_c1 = request.method != 'GET' and request.endpoint in globals().get('_C1_ENDPOINTS', ())
-    if request.method != 'GET' and not (is_c1 or native_membership_write or native_menu_write):
+    if request.method != 'GET' and not (is_c1 or native_membership_write or native_group_write):
         return jsonify({'success': False, 'code': 'PG_MANAGEMENT_WRITE_DISABLED'}), 503
     if is_c1:
         # CSRF and local-only checks must precede permission checks and SQL.
@@ -238,7 +241,7 @@ def _guard_pg_management():
             return check
 
     required = ('USER_MANAGEMENT' if is_c1 or native_membership_write else
-                'GROUP_MANAGEMENT' if native_menu_write else
+                'GROUP_MANAGEMENT' if native_group_write else
                 _MANAGEMENT_PG_READ_PERMISSIONS.get(request.endpoint))
     if required is None:
         return jsonify({'success': False, 'code': 'PG_MANAGEMENT_ROUTE_NOT_MIGRATED'}), 503
@@ -1838,6 +1841,13 @@ def get_group(
 )
 def create_group():
     body = request.get_json(silent=True) or {}
+    native_session = getattr(g, 'pg_group_write_session_id', None)
+    if native_session and (not isinstance(body, dict) or any(
+        not isinstance(body.get(key, ''), str) or '\x00' in body.get(key, '')
+        for key in ('group_name', 'group_code', 'description')
+    )):
+        return jsonify(success=False, code='INVALID_GROUP_INPUT',
+                       message='Nama, kode, dan deskripsi grup harus berupa teks.'), 400
     group_name = str(
         body.get("group_name") or ""
     ).strip()
@@ -1855,12 +1865,10 @@ def create_group():
             "message": "Group name wajib diisi.",
         }), 400
 
-    # Current GroupManagement.tsx sends group_name + description only.
-    # CoreGroupCreate requires GroupCode, so generate a stable readable
-    # code from the name when group_code is omitted by the UI.
+    # Support clients that omit the code, but never silently rewrite a supplied native code.
     if not group_code:
         group_code = _make_group_code(group_name)
-    else:
+    elif not native_session:
         group_code = re.sub(
             r"[^A-Z0-9]+",
             "_",
@@ -1873,6 +1881,34 @@ def create_group():
             "code": "GROUP_CODE_INVALID",
             "message": "Group code tidak valid.",
         }), 400
+
+    if native_session:
+        from uuid import UUID
+        from app.services.identity_pg_repository import _connect
+
+        try:
+            with _connect(write=True) as conn:
+                result = conn.execute(
+                    'SELECT ca_identity.create_access_group(%s, %s, %s, %s) AS result',
+                    (UUID(str(native_session)), group_code, group_name, description),
+                ).fetchone()['result']
+        except Exception:
+            return jsonify(success=False, code='PG_GROUP_WRITE_UNAVAILABLE',
+                           message='Layanan pembuatan grup belum tersedia. Silakan coba lagi.'), 503
+
+        code = result['code']
+        if code == 'GROUP_CREATED':
+            return jsonify(success=True, code=code, group=result['group'],
+                           message='Grup berhasil dibuat.'), 201
+        errors = {
+            'GROUP_MANAGEMENT_WRITE_DENIED': (403, 'Akun Anda memerlukan izin edit Group Management.'),
+            'GROUP_CODE_EXISTS': (409, 'Kode grup sudah digunakan. Pilih kode lain.'),
+            'GROUP_CODE_INVALID': (400, 'Gunakan maksimal 50 huruf A–Z, angka, atau garis bawah antar kata.'),
+            'GROUP_NAME_INVALID': (400, 'Nama grup harus terdiri dari 1 hingga 100 karakter.'),
+            'DESCRIPTION_TOO_LONG': (400, 'Deskripsi grup maksimal 500 karakter.'),
+        }
+        status, message = errors.get(code, (503, 'Grup belum dapat dibuat. Silakan coba lagi.'))
+        return jsonify(success=False, code=code, message=message), status
 
     try:
         row = _first_data_row(

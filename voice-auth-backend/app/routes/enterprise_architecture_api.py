@@ -1,4 +1,5 @@
 """PostgreSQL workspace for Enterprise Architecture."""
+import os
 from io import BytesIO
 from json import dumps, loads
 
@@ -79,9 +80,25 @@ def _session_user():
     return session.get("user_id") if session else None
 
 
-def _membership(cursor, user_id):
-    cursor.execute("SELECT can_edit FROM ca_ea.workspace_member WHERE user_id = %s", (user_id,))
+def _membership(cursor, user_id, *, project=False):
+    # EA is one shared document. A group may narrow navigation, never add members or edit rights.
+    cursor.execute("""
+        SELECT w.can_edit FROM ca_ea.workspace_member w
+        WHERE w.user_id=%s AND EXISTS (
+            SELECT FROM ca_identity.user_group_member gm
+            JOIN ca_identity.user_group g ON g.group_id=gm.group_id AND g.is_active
+            JOIN ca_identity.group_menu_access a ON a.group_id=g.group_id AND a.can_view
+            JOIN ca_identity.menu m ON m.menu_id=a.menu_id AND m.is_active
+            WHERE gm.user_id=w.user_id AND m.route_key IN ('ea_renstra','ea_kpi','ea_annual','ea_project_management')
+              AND (NOT %s OR m.route_key='ea_project_management')
+        )""", (user_id, project))
     return cursor.fetchone()
+
+
+PRESENTATIONS = os.getenv("STUDIO_PRESENTATION_DESIGNER") == "YES_LOCAL_ONLY"
+if PRESENTATIONS:
+    from app.services import presentation_designer
+    presentation_designer.register(enterprise_architecture_bp, _session_user, _membership, _reply)
 
 
 @enterprise_architecture_bp.get("/access")
@@ -162,6 +179,8 @@ def workspace():
                 return _reply(400, code='EA_ATTACHMENT_INVALID')
             if not valid_workspace_actions(state, old_state):
                 return _reply(400, code='EA_MEETING_ACTION_INVALID')
+            if PRESENTATIONS and not presentation_designer.valid_links(cursor, user_id, state, old_state, _membership):
+                return _reply(403, code='EA_PRESENTATION_ACCESS')
             if not _valid_meeting_presentations(state, old_state):
                 return _reply(400, code='EA_NARRATIVE_UNSAFE')
             old_activities = {item.get('id'): item for key in ('activities', 'independentProjects') for item in old_state.get(key, []) if isinstance(item, dict)}
@@ -204,7 +223,7 @@ def download_task_file(file_id):
         if not user_id:
             return _reply(401, code='EA_SESSION_REQUIRED')
         with identity_connect(application_name='coreanalytics_ea') as conn, conn.cursor() as cursor:
-            if _membership(cursor, user_id) is None:
+            if _membership(cursor, user_id, project=True) is None:
                 return _reply(403, code='EA_ACCESS_DENIED')
             cursor.execute('SELECT filename, contents FROM ca_ea.task_file WHERE workspace_id = %s AND id = %s',
                            (WORKSPACE_ID, file_id))
@@ -232,7 +251,7 @@ def approve_meeting_action():
             return _reply(400,code='EA_INVALID_STATE')
         with identity_connect(application_name='coreanalytics_ea_approval') as conn, conn.cursor() as cursor:
             cursor.execute('SET TRANSACTION READ WRITE')
-            if _membership(cursor,user_id) is None: return _reply(403,code='EA_ACCESS_DENIED')
+            if _membership(cursor, user_id, project=True) is None: return _reply(403,code='EA_ACCESS_DENIED')
             cursor.execute('SELECT revision,state FROM ca_ea.workspace WHERE id=%s FOR UPDATE',(WORKSPACE_ID,))
             row=cursor.fetchone()
             if not row or row[0]!=payload['revision']: return _reply(409,code='EA_REVISION_CONFLICT')
@@ -256,7 +275,7 @@ def invitation_status():
         if not meeting_id or len(meeting_id) > 200:
             return _reply(400, code='EA_INVITATION_INVALID')
         with identity_connect(application_name='ea_invitation_status') as conn, conn.cursor() as cursor:
-            if _membership(cursor, user_id) is None:
+            if _membership(cursor, user_id, project=True) is None:
                 return _reply(403, code='EA_ACCESS_DENIED')
             cursor.execute('SELECT recipient, state, error_code, sent_at FROM ca_ea.meeting_invitation WHERE meeting_id = %s ORDER BY recipient', (meeting_id,))
             rows = cursor.fetchall()
