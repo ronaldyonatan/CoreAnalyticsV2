@@ -18,7 +18,7 @@ export const ENGLISH_RELEASES: Record<string, Translation> = {
       ] },
       { title: 'Executive Briefing and navigation', items: [
         'Ask CORA by text or voice. The dashboard adapts to questions about profit, revenue, hospital groups and LASIK services.',
-        'Find your profile and settings in the three-dot menu. Back to Lobby stays visible in Data Studio.',
+        'Find your profile and settings in the three-dot menu. Back to Lobby stays visible in Data Studio and Enterprise Architecture. Compact icons in Enterprise Architecture control the theme, animation and fullscreen mode.',
       ] },
       { title: 'Data health and analysis · where enabled', items: [
         'Select the Data Health icon to check freshness, inspect duplicate rows and find potential unique keys for Forensics.',

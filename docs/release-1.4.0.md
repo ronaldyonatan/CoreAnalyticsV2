@@ -18,15 +18,17 @@ Gunakan Mac yang menyimpan image terkunci di Docker Desktop. Jalankan pemeriksaa
 ```bash
 cd /Users/ronaldyonatan/CoreAnalyticsV2
 bash scripts/deploy-production-140.sh --check
-bash scripts/deploy-production-140.sh --status
-bash scripts/deploy-production-140.sh --preflight
+bash scripts/deploy-production-140.sh --connect && \
+  bash scripts/deploy-production-140.sh --status && \
+  bash scripts/deploy-production-140.sh --preflight
 ```
 
-Mode check berjalan di Mac. Status menyalin skrip pemeriksaan ke direktori sementara server. Preflight juga mengisi cache image Docker server, menguji koneksi TLS dan pool, lalu mengakhiri uji migrasi dengan ROLLBACK. Pastikan hasil akhir menyatakan preflight lulus. Jika ada job, lease, atau pengiriman undangan yang aktif, tunggu hingga selesai.
+Mode check berjalan di Mac. Mode connect membuka sesi SSH interaktif khusus rilis dan memeriksa penanda target. Status hanya membaca daftar container. Sesi dapat dipakai kembali selama 10 menit tanpa aktivitas. Jika koneksi ditutup saat login, periksa akses jaringan dan autentikasi bersama admin server sebelum mencoba lagi. Preflight juga mengisi cache image Docker server, menguji koneksi TLS dan pool, lalu mengakhiri uji migrasi dengan ROLLBACK. Pastikan hasil akhir menyatakan preflight lulus. Jika ada job, lease, atau pengiriman undangan yang aktif, tunggu hingga selesai.
 
 ```bash
-bash scripts/deploy-production-140.sh --deploy
-bash scripts/deploy-production-140.sh --status
+bash scripts/deploy-production-140.sh --deploy && \
+  bash scripts/deploy-production-140.sh --status
+bash scripts/deploy-production-140.sh --disconnect
 ```
 
 Deploy mengulangi preflight dan meminta password PostgreSQL di terminal. API dan scheduler berhenti sementara untuk pemeriksaan ulang dan commit migrasi. Simpan lokasi cadangan yang dicetak. Verifikasi versi 1.4.0, sesi login, satu dataset yang diizinkan, Analyze, Lineage, dan presentasi. Periksa status worker dan uji Telegram hanya untuk penerima yang telah menyetujui pengiriman.

@@ -4,7 +4,9 @@ import useSpotlightLanguage from '../onboarding/spotlightLanguage';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useTheme } from '../theme/ThemeContext';
+import { Maximize, Minimize, Pause, Play } from 'lucide-react';
 import ThemeSwitcher from '../components/ThemeSwitcher';
+import '../components/workspace-tools.css';
 import { AnnualWizard } from './AnnualWizard';
 import { ProjectManagement } from './ProjectManagement';
 import { EaFolderHeader } from './EaFolderHeader';
@@ -183,6 +185,14 @@ export default function EnterpriseArchitecture({ authorizedRoutes, onExit, userI
   const [project, setProject] = useState('');
   const [unitStep, setUnitStep] = useState(0);
   const shell = useRef<HTMLElement>(null);
+  const [isFullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    const syncFullscreen = () => setFullscreen(document.fullscreenElement === document.documentElement
+      || (shell.current !== null && document.fullscreenElement === shell.current));
+    syncFullscreen();
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, []);
   const scroll = useRef<HTMLElement>(null);
   const workspaceTitle = useRef<HTMLHeadingElement>(null);
   const atlasOrigin = useRef<Workspace>('annual');
@@ -313,17 +323,31 @@ export default function EnterpriseArchitecture({ authorizedRoutes, onExit, userI
     } catch { /* The workspace remains available in the app shell. */ }
   };
   const paused = !motion || isStaticTheme || hidden;
+  const animationLabel = isStaticTheme ? (en ? 'Static theme' : 'Tema statis')
+    : motion ? (en ? 'Pause animation' : 'Jeda animasi') : (en ? 'Resume animation' : 'Lanjutkan animasi');
+  const fullscreenLabel = isFullscreen ? (en ? 'Exit fullscreen' : 'Keluar dari layar penuh')
+    : (en ? 'Fullscreen' : 'Layar penuh');
   const nav = navigation.find(item => item.id === page);
   return <section ref={shell} className="ea-shell" data-motion={!paused ? 'on' : 'off'} data-preparing={preparing || undefined} data-intro={intro || undefined} data-returning={returning || undefined} aria-label="Enterprise Architecture" aria-hidden={preparing || undefined}>
     <div className="ea-atmosphere" aria-hidden="true"><div className="ea-meteors"><i /><i /><i /></div></div>
     <main className="ea-main" ref={scroll}>
-      <header className="ea-toolbar"><span className="ea-kicker">Enterprise Architecture</span><div className="ea-actions lobby-command-tools">
+      <header className="ea-toolbar"><span className="ea-kicker">Enterprise Architecture</span><div className="ea-actions lobby-command-tools lobby-quick-tools">
         <label>{en ? 'RKAT year' : 'Tahun RKAT'}<select value={year} onChange={e => { setYear(Number(e.target.value)); setPlanEditor(false); setPlan(null); setKpi(null); setActivity(null); setUnitStep(0); }}>
           {Array.from({ length: 5 }, (_, i) => start + i).map(y => <option key={y}>{y}</option>)}</select></label>
-        <div className="ea-theme-control lobby-theme-switcher"><ThemeSwitcher compact align="right" label={en ? 'Appearance' : 'Tampilan'} menuZIndex={12050} /></div>
-        <button type="button" className="studio-header-button" aria-pressed={motion && !isStaticTheme} disabled={isStaticTheme} onClick={() => setMotion(!motion)}>{en ? 'Animation' : 'Animasi'} {motion && !isStaticTheme ? 'On' : 'Off'}</button>
-        <button type="button" className="studio-header-button" onClick={() => void fullscreen()}>Fullscreen</button>
-        <button type="button" className="studio-header-button" disabled={workspace.pending} onClick={() => { dock.cancel(); if (document.fullscreenElement === document.documentElement || document.fullscreenElement === shell.current) void document.exitFullscreen(); onExit(); }}>↙ {en ? 'Back to Lobby' : 'Kembali ke Lobby'}</button>
+        <div className="ea-toolbar-icons">
+          <div className="lobby-theme-switcher" title={en ? 'Appearance' : 'Tampilan'}>
+            <ThemeSwitcher compact align="right" menuZIndex={12050} />
+          </div>
+          <button type="button" className="studio-header-button" aria-label={animationLabel} title={animationLabel}
+            disabled={isStaticTheme} onClick={() => setMotion(!motion)}>
+            {motion && !isStaticTheme ? <Pause size={16} aria-hidden /> : <Play size={16} aria-hidden />}
+          </button>
+          <button type="button" className="studio-header-button" aria-label={fullscreenLabel} title={fullscreenLabel}
+            onClick={() => void fullscreen()}>
+            {isFullscreen ? <Minimize size={16} aria-hidden /> : <Maximize size={16} aria-hidden />}
+          </button>
+        </div>
+        <button type="button" className="studio-header-button ea-lobby-exit" disabled={workspace.pending} onClick={() => { dock.cancel(); if (document.fullscreenElement === document.documentElement || document.fullscreenElement === shell.current) void document.exitFullscreen(); onExit(); }}>{en ? 'Back to Lobby' : 'Kembali ke Lobby'}</button>
       </div></header>
       {preparing ? <StrategyAtlas canOpen={canOpen} year={year} start={start} paused={paused} counts={[plans.length, kpis.length, projects.length, cascade.length]} onNavigate={navigate} /> : workspace.status === 'loading' ? <p role="status">Memuat workspace PostgreSQL…</p> :
         workspace.status === 'unavailable' || !workspace.canEdit ? <div className="ea-actions">

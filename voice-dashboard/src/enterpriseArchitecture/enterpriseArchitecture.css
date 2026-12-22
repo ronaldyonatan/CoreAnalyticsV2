@@ -236,7 +236,37 @@ html[data-ea-popup="back"]::view-transition-new(ea-atlas-0), html[data-ea-popup=
 }
 .ea-main { padding-inline: clamp(1rem,3.3vw,3.8rem); }
 .ea-toolbar { padding-bottom: .65rem; border-bottom: 1px solid var(--ea-line); margin-bottom: 1rem; }
-.ea-theme-control { flex: 0 0 auto; }
+/* Use the same 36px controls as the Lobby, independent of EA form sizing. */
+.ea-toolbar .lobby-command-tools.lobby-quick-tools { flex-wrap: wrap; gap: 6px; }
+.ea-toolbar .lobby-quick-tools label,
+.ea-toolbar .lobby-quick-tools .ea-lobby-exit {
+  color: var(--core-text-secondary); font: 600 11px ui-monospace, monospace; white-space: nowrap;
+}
+.ea-toolbar .lobby-quick-tools select {
+  height: 32px; padding: 0 6px; font: inherit; color: var(--ea-ink);
+  background: color-mix(in srgb,var(--ea-panel) 60%,transparent); border-radius: 8px;
+}
+.ea-toolbar-icons {
+  display: flex; align-items: center; gap: 3px; margin-inline: 3px;
+}
+.ea-toolbar .ea-toolbar-icons :is(button.studio-header-button,button.ds-theme-trigger) {
+  display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; height: 36px; width: 36px; min-height: 36px; padding: 0;
+  border: none; border-radius: 50%; color: var(--core-text-secondary); background: transparent;
+}
+.ea-toolbar .ea-toolbar-icons button:is(:hover:not(:disabled),[aria-expanded=true],:focus-visible) {
+  color: var(--core-primary-strong); background: color-mix(in srgb,var(--core-primary) 11%,transparent);
+}
+.ea-toolbar .lobby-quick-tools .ea-lobby-exit {
+  height: 36px; padding: 0 6px; border: none; background: none;
+}
+.ea-toolbar .lobby-quick-tools .ea-lobby-exit:hover {
+  color: var(--core-primary-strong); text-decoration: underline; text-underline-offset: 5px;
+}
+@media (max-width: 520px) {
+  .ea-toolbar .lobby-command-tools.lobby-quick-tools { width: 100%; justify-content: flex-start; }
+  .ea-toolbar .lobby-quick-tools label { margin-right: auto; }
+}
 .ea-intro h1 { font-size: clamp(2rem,3.4vw,3.5rem); line-height: 1.05; letter-spacing: -.05em; }
 .ea-intro p:not(.ea-kicker) { max-width: 40rem; }
 .ea-atlas { height: clamp(330px,44vh,430px); min-height: 330px; background:transparent; }

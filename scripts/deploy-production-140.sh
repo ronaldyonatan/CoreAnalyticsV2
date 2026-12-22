@@ -7,8 +7,8 @@ mode=${1:---check}
 backup=${2:-}
 if [[ $mode == --rollback ]]; then
   [[ $# == 2 && $backup =~ ^/root/coreanalytics-rollback-140\.[a-zA-Z0-9_-]+$ ]] || exit 2
-elif [[ $# -gt 1 || ! $mode =~ ^--(check|preflight|deploy|status)$ ]]; then
-  echo 'Gunakan --check | --preflight | --deploy | --status | --rollback DIREKTORI' >&2
+elif [[ $# -gt 1 || ! $mode =~ ^--(check|connect|disconnect|preflight|deploy|status)$ ]]; then
+  echo 'Gunakan --check | --connect | --disconnect | --preflight | --deploy | --status | --rollback DIREKTORI' >&2
   exit 2
 fi
 [[ $(cat .env.native-mode) == STUDIO_COMPOSE_TARGET=1 ]]
@@ -18,14 +18,59 @@ local_docker() { docker --context desktop-linux "$@"; }
 stage=$(mktemp -d /tmp/ca140.XXXXXXXX)
 socket="$stage/ssh"
 owned=0
+phase=local
+session="$HOME/.ssh/coreanalytics-140-control"
+ssh_options=(-o StrictHostKeyChecking=yes -o ConnectTimeout=12 -o ServerAliveInterval=20 -o ServerAliveCountMax=3)
 cleanup() {
   local result=$?
   if [[ $owned == 1 ]]; then ssh -S "$socket" -O exit "$target" >/dev/null 2>&1 || true; fi
   rm -rf "$stage"
-  if [[ $result == 255 ]]; then echo 'Periksa SSH dan jalankan --status sebelum mengulangi deploy.' >&2; fi
+  if [[ $result == 255 ]]; then
+    case "$phase" in
+      login) echo 'Sesi SSH belum terbentuk. Periksa akses SSH, VPN dan autentikasi server. Belum ada file yang dikirim atau migrasi yang dijalankan.' >&2 ;;
+      upload) echo 'SSH terputus saat menyiapkan paket. Migrasi belum dimulai.' >&2 ;;
+      server) echo 'SSH terputus saat skrip server berjalan. Periksa --status sebelum mengulangi deploy.' >&2 ;;
+    esac
+  fi
   exit "$result"
 }
 trap cleanup EXIT
+master_active() {
+  [[ -S $1 && -O $1 && ! -L $1 ]] && ssh -S "$1" -O check "$target" >/dev/null 2>&1
+}
+if [[ $mode == --disconnect ]]; then
+  if master_active "$session"; then ssh -S "$session" -O exit "$target"; fi
+  exit 0
+fi
+if [[ $mode != --check ]]; then
+  phase=login
+  if master_active "$session"; then
+    socket="$session"
+  elif [[ $mode == --connect ]]; then
+    # Explicit password session for the Mac operator. Do not offer agent keys first.
+    socket="$session"
+    echo 'Membuka sesi SSH untuk rilis 1.4.0. Masukkan sandi hanya di Terminal Mac.'
+    ssh -MNf -S "$socket" "${ssh_options[@]}" -o ControlPersist=10m \
+      -o PreferredAuthentications=keyboard-interactive,password -o NumberOfPasswordPrompts=1 "$target"
+  elif master_active /tmp/coreanalytics-release-ssh; then
+    socket=/tmp/coreanalytics-release-ssh
+  else
+    ssh -MNf -S "$socket" "${ssh_options[@]}" -o ControlPersist=600 "$target"
+    owned=1
+  fi
+  master_active "$socket" || exit 255
+  client=(-o "ControlPath=$socket" -o ControlMaster=no -o BatchMode=yes -o ProxyCommand=false)
+  ssh -nT "${client[@]}" "$target" 'set -e; cd /root/project/coreanalytics; test "$(cat .env.native-mode)" = STUDIO_COMPOSE_TARGET=2; test -r scripts/compose-native.sh; echo "SSH tersambung. Target production terverifikasi."'
+  if [[ $mode == --connect ]]; then
+    echo 'Sesi siap digunakan. Sesi ditutup setelah 10 menit tanpa aktivitas, atau gunakan --disconnect.'
+    exit 0
+  fi
+  if [[ $mode == --status ]]; then
+    ssh -nT "${client[@]}" "$target" 'set -e; cd /root/project/coreanalytics; bash scripts/compose-native.sh ps --format "table {{.Service}}\t{{.Image}}\t{{.Status}}"'
+    exit 0
+  fi
+  phase=local
+fi
 cp scripts/{server-140.py,server-134-windows.py,probe-134-windows.py,verify-image-131.py,images-134-windows.lock,images-134-briefing.lock,images-140.lock} docker-compose.140.prod.yml "$stage/"
 python3 -B -c 'import runpy,sys; runpy.run_path(sys.argv[1])["locked"]()' "$stage/server-140.py"
 python3 -B scripts/migration-140.py > "$stage/migration.sql"
@@ -57,13 +102,7 @@ if [[ $mode != --status && $mode != --rollback ]]; then
   echo 'Paket native 1.4.0 dan migrasi 126–132 siap. SaaS lokal dan konfigurasi privat tidak disalin.'
 fi
 if [[ $mode == --check ]]; then exit 0; fi
-if [[ -S /tmp/coreanalytics-release-ssh ]] && ssh -S /tmp/coreanalytics-release-ssh -O check "$target" 2>/dev/null; then
-  socket=/tmp/coreanalytics-release-ssh
-else
-  ssh -MNf -S "$socket" -o ServerAliveInterval=20 -o ControlPersist=600 -o StrictHostKeyChecking=yes "$target"
-  owned=1
-fi
-client=(-o "ControlPath=$socket" -o ControlMaster=no -o BatchMode=yes -o ProxyCommand=false)
+phase=upload
 remote=$(ssh "${client[@]}" "$target" 'set -e; umask 077; cd /root/project/coreanalytics; test "$(cat .env.native-mode)" = STUDIO_COMPOSE_TARGET=2; mktemp -d /tmp/ca140.XXXXXXXX')
 [[ $remote =~ ^/tmp/ca140\.[a-zA-Z0-9]+$ ]]
 scp "${client[@]}" "$stage/"{*.py,*.lock,*.sql,*.yml} "$target:$remote/"
@@ -81,4 +120,5 @@ if [[ $mode == --deploy || $mode == --preflight ]]; then
     local_docker save "${missing[@]}" | gzip -1 | ssh "${client[@]}" "$target" 'set -o pipefail; gunzip | docker load'
   fi
 fi
+phase=server
 ssh -t "${client[@]}" "$target" "python3 -Bu '$remote/server-140.py' '$mode' $backup"

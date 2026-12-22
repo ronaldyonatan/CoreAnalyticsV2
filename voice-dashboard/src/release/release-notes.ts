@@ -207,7 +207,7 @@ export const APP_RELEASE: ReleaseNote = {
     ] },
     { title: 'Executive Briefing dan navigasi', items: [
       'Ajukan pertanyaan kepada CORA lewat teks atau suara. Dashboard mengikuti pertanyaan tentang laba, pendapatan, serta perbandingan rumah sakit dan layanan LASIK.',
-      'Lihat profil dan pengaturan di menu tiga titik. Tombol Kembali ke Lobby tetap terlihat di Data Studio.',
+      'Lihat profil dan pengaturan di menu tiga titik. Tombol Kembali ke Lobby tetap terlihat di Data Studio dan Enterprise Architecture. Di Enterprise Architecture, ikon ringkas mengatur tema, animasi, dan layar penuh.',
     ] },
     { title: 'Kesehatan data dan analisis · sesuai konfigurasi', items: [
       'Klik ikon Data Health untuk memeriksa pembaruan terakhir, baris duplikat, dan saran kombinasi kolom unik untuk Forensics.',
