@@ -1,0 +1,77 @@
+# Native PostgreSQL and OSS only. Never mount local tenant or Telegram state.
+services:
+  voice-auth:
+    environment:
+      STUDIO_LINEAGE: oss
+      STUDIO_ANALYZE: oss
+      STUDIO_DATASET_HEALTH: oss
+      CORE_DATA_ALERTS: oss
+      STUDIO_PRESENTATION_DESIGNER: oss
+  parquet-reader:
+    environment:
+      STUDIO_ANALYZE: oss
+  dataset-health-worker:
+    image: ${CORE_PARQUET_READER_IMAGE:?Set release reader}
+    platform: linux/amd64
+    entrypoint: ["python3", "-B", "dataset_health_worker.py"]
+    user: "${CORE_STUDIO_UID:-185}:${CORE_STUDIO_GID:-185}"
+    read_only: true
+    init: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1200m
+    cpus: 1
+    pids_limit: 96
+    env_file: ${CORE_STUDIO_WORKER_ENV_FILE:?Set worker env}
+    extra_hosts:
+      - "${CORE_STUDIO_DOCKER_PG_HOST}=${CORE_STUDIO_DOCKER_PG_HOSTADDR}"
+    environment:
+      CORE_PG_POOL_SERVICE: dataset-health-worker
+      CORE_PG_POOL_PROFILE: production
+      STUDIO_DATASET_HEALTH: oss
+      STUDIO_HISTORICAL_MODE: oss
+      STUDIO_PARQUET_STORAGE: ${STUDIO_PARQUET_STORAGE:?Set OSS}
+      STUDIO_PARQUET_OSS_BUCKET: ${STUDIO_PARQUET_OSS_BUCKET:?Set bucket}
+      STUDIO_PARQUET_OSS_ENDPOINT: ${STUDIO_PARQUET_OSS_ENDPOINT:?Set endpoint}
+      STUDIO_PARQUET_OSS_PREFIX: ${STUDIO_PARQUET_OSS_PREFIX:-coreanalytics/parquet}
+      STUDIO_BATCH_STORAGE_ROOT: /var/lib/coreanalytics/validation
+      STUDIO_HISTORICAL_AUDIT_ROOT: /var/lib/coreanalytics/audit
+      C1_PIPELINE_WORKER_HOST: ${CORE_STUDIO_DOCKER_PG_HOST}
+      C1_PIPELINE_WORKER_PORT: ${CORE_STUDIO_DOCKER_PG_PORT:-5432}
+      C1_PIPELINE_WORKER_SSLROOTCERT: /run/studio/pg-ca.crt
+      OPENBLAS_NUM_THREADS: "1"
+    volumes:
+      - ${CORE_STUDIO_PG_CA_FILE}:/run/studio/pg-ca.crt:ro
+      - ${CORE_FORENSICS_ROOT:?Set scratch directory}/audit:/var/lib/coreanalytics/audit
+      - ${CORE_FORENSICS_ROOT}/review:/var/lib/coreanalytics/validation
+      - ${CORE_FORENSICS_ROOT}/scratch:/tmp
+  data-alert-worker:
+    image: ${CORE_VOICE_AUTH_RUNTIME_IMAGE:?Set release API}
+    platform: linux/amd64
+    entrypoint: ["python", "-B", "-m", "app.services.data_notifications"]
+    restart: unless-stopped
+    init: true
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    mem_limit: 512m
+    pids_limit: 64
+    env_file: ${CORE_STUDIO_APP_ENV_FILE:?Set API env}
+    extra_hosts:
+      - "${CORE_STUDIO_DOCKER_PG_HOST}=${CORE_STUDIO_DOCKER_PG_HOSTADDR}"
+    environment:
+      CORE_PG_POOL_PROFILE: production
+      CORE_PG_POOL_SERVICE: data-alert-worker
+      CORE_DATA_ALERTS: oss
+      STUDIO_PARQUET_STORAGE: ${STUDIO_PARQUET_STORAGE:?Set OSS}
+      CORE_IDENTITY_PG_HOST: ${CORE_STUDIO_DOCKER_PG_HOST}
+      CORE_IDENTITY_PG_PORT: ${CORE_STUDIO_DOCKER_PG_PORT:-5432}
+      CORE_IDENTITY_PG_SSLROOTCERT: /run/studio/pg-ca.crt
+      C1_STUDIO_CONNECTION_VAULT_KEY_FILE: /run/studio/vault.key
+      C1_STUDIO_PREVIEW_KEY_FILE: /run/studio/preview.key
+      OPENBLAS_NUM_THREADS: "1"
+    volumes:
+      - ${CORE_STUDIO_PG_CA_FILE}:/run/studio/pg-ca.crt:ro
+      - ${CORE_STUDIO_VAULT_KEY_FILE}:/run/studio/vault.key:ro
+      - ${CORE_STUDIO_PREVIEW_KEY_FILE}:/run/studio/preview.key:ro

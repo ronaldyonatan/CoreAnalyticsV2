@@ -76,8 +76,8 @@ def settings(dataset_id):
 
 
 def health_enabled():
-    return (refresh_enabled() and os.getenv('STUDIO_PARQUET_STORAGE') == 'local'
-            and os.getenv('STUDIO_DATASET_HEALTH') == 'YES_LOCAL_ONLY')
+    return (refresh_enabled() and (os.getenv('STUDIO_PARQUET_STORAGE'), os.getenv('STUDIO_DATASET_HEALTH'))
+            in (('local','YES_LOCAL_ONLY'), ('oss','oss')))
 
 
 def health_control(actor, command):
@@ -141,6 +141,7 @@ def _duplicate_page(snapshot, scan, group, page, field_page):
     from pathlib import Path
     import requests
 
+    from app.services.dataset_analyze import analysis_reader
     if not health_enabled() or os.getenv('STUDIO_PARQUET_ALLOW_HTTP', '').lower() != 'true':
         raise PermissionError()
     token = Path(os.environ['STUDIO_PARQUET_READER_TOKEN_FILE']).read_text().strip()
@@ -152,7 +153,7 @@ def _duplicate_page(snapshot, scan, group, page, field_page):
                 keys=keys, groups=scan['result']['groups'], group=group, page=page, field_page=field_page)
     with requests.Session() as session:
         session.trust_env = False
-        with session.post(os.environ.get('STUDIO_HEALTH_READER_URL','http://dataset-health-reader:8090')+'/internal/duplicates', json=body,
+        with session.post(analysis_reader()+'/internal/duplicates', json=body,
                           headers={'X-Studio-Reader-Token': token}, timeout=(3,20),
                           allow_redirects=False, stream=True) as response:
             if response.status_code == 409:
@@ -232,7 +233,7 @@ def dataset_duplicates(dataset_id):
 
 @dataset_refresh_bp.route('/analyze/<kind>/<uuid:dataset_id>', methods=['GET','POST'])
 def dataset_analyze(kind,dataset_id):
-    if os.getenv('STUDIO_ANALYZE')!='YES_LOCAL_ONLY':
+    if os.getenv('STUDIO_ANALYZE') not in ('YES_LOCAL_ONLY','oss'):
         return _respond({'success':False,'code':'ANALYZE_DISABLED'},404)
     from app.services.dataset_analyze import execute
     from app.services.studio_pipelines import PipelineError

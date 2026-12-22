@@ -1,6 +1,6 @@
 // Versions are reconstructed from dashboard image tags and source changes in
 // Git. These dates are Git snapshot dates, not unverified registry push times.
-export const RELEASE_NOTES_VERSION = '1.3.4';
+export const RELEASE_NOTES_VERSION = '1.4.0';
 
 export interface ReleaseNote {
   version: string;
@@ -192,6 +192,38 @@ const RELEASE_1_3_3: ReleaseNote = {
 
 export const APP_RELEASE: ReleaseNote = {
   version: RELEASE_NOTES_VERSION,
+  date: '2026-12-22',
+  title: 'Dari pemeriksaan data hingga presentasi',
+  summary: 'Telusuri asal angka, lihat dampak perubahan, dan tampilkan grafik langsung dalam rapat. Fitur yang tersedia mengikuti konfigurasi dan hak akses Anda.',
+  sections: [
+    { title: 'Data Studio', items: [
+      'Buka Lineage untuk menelusuri hubungan dataset, pipeline, grafik, dashboard, presentasi, dan KPI. Perluas cabang, geser diagram, lalu klik objek untuk melihat detailnya.',
+      'Atur siapa yang dapat menggunakan koneksi dan dataset. Pemilik dapat mengalihkan kepemilikan kepada pengguna yang memenuhi syarat.',
+      'Saat menguji kueri SQL Server, lihat petunjuk jika pratinjau gagal. Penyimpanan ke Parquet mengikuti izin setiap koneksi.',
+    ] },
+    { title: 'Workspace dan rapat', items: [
+      'Susun slide di Presentation Designer dengan grafik dari Chart Library. Gunakan filter tahun atau cabang untuk memperbarui grafik dan judul.',
+      'Buat rapat langkah demi langkah, lampirkan presentasi, lalu jalankan slide dengan keyboard atau clicker.',
+    ] },
+    { title: 'Executive Briefing dan navigasi', items: [
+      'Ajukan pertanyaan kepada CORA lewat teks atau suara. Dashboard mengikuti pertanyaan tentang laba, pendapatan, serta perbandingan rumah sakit dan layanan LASIK.',
+      'Lihat profil dan pengaturan di menu tiga titik. Tombol Kembali ke Lobby tetap terlihat di Data Studio.',
+    ] },
+    { title: 'Kesehatan data dan analisis · sesuai konfigurasi', items: [
+      'Klik ikon Data Health untuk memeriksa pembaruan terakhir, baris duplikat, dan saran kombinasi kolom unik untuk Forensics.',
+      'Buka Analyze untuk membuat pivot dan grafik berdampingan. Telusuri transaksi, bandingkan periode, lalu simpan atau bagikan analisis beserta tata letaknya.',
+      'Buka lonceng untuk melihat temuan aktif dan riwayat penyelesaian selama 30 hari. Telegram dapat mengirim peringatan, kabar pemulihan, dan laporan pukul 07.00 WIB.',
+    ] },
+    { title: 'Organisasi · uji coba lokal', items: [
+      'Masuk lewat satu halaman dan pilih organisasi yang diizinkan. Admin mengelola undangan, domain email, serta akses internal per organisasi.',
+      'Owner dapat memantau kuota pengguna dan penyimpanan serta menerima peringatan melalui Telegram dan email.',
+    ] },
+  ],
+  evidence: { label: 'Catatan versi', references: ['CoreAnalytics 1.4.0'], description: 'Ketersediaan modul bergantung pada lingkungan dan konfigurasi organisasi.' },
+};
+
+const RELEASE_1_3_4: ReleaseNote = {
+  version: '1.3.4',
   date: '2026-12-14',
   title: 'Board ringkas, Gantt mingguan dan booking meeting',
   summary: 'Lihat lebih banyak task di Board, atur skala Gantt per minggu dan buka form meeting dari kalender.',
@@ -216,6 +248,7 @@ export const APP_RELEASE: ReleaseNote = {
 
 export const RELEASE_HISTORY: readonly ReleaseNote[] = [
   APP_RELEASE,
+  RELEASE_1_3_4,
   RELEASE_1_3_3,
   RELEASE_1_3_2,
   RELEASE_1_3_1,

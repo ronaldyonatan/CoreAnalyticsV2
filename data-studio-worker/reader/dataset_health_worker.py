@@ -130,10 +130,11 @@ def measure(files, keys, date_column, *, row_count=None, refresh_keys=None):
         return metrics
 
 
-def inspect_snapshot(root, audits, job):
+def inspect_snapshot(root, audits, job, storage=None):
     run, node, _ = validate_request(dict(run_id=job['run_id'], node_id=job['output_node_id'], page=1))
-    with artifact_lock(audits.root, job['output_version_id']):
-        schema, groups, count = build_output_index(str(root), run, node)
+    from server import artifact_root
+    with artifact_lock(audits.root, job['output_version_id']), artifact_root(root,storage,run,node) as work:
+        schema, groups, count = build_output_index(str(work), run, node)
         expected = job['schema_json']
         if isinstance(expected, str):
             expected = json.loads(expected)
@@ -146,23 +147,32 @@ def inspect_snapshot(root, audits, job):
 
 
 def main():
-    if os.getenv('STUDIO_DATASET_HEALTH') != 'YES_LOCAL_ONLY':
+    storage = None
+    if os.getenv('STUDIO_DATASET_HEALTH') == 'oss':
+        from historical_validation_main import oss_configuration
+        from oss_parquet_storage import configured_storage
+        from core_pg_pool import connect
+        storage = configured_storage()
+        options, root, audits = oss_configuration(os.environ, storage)
+    elif os.getenv('STUDIO_DATASET_HEALTH') == 'YES_LOCAL_ONLY':
+        options, root, audits = configuration(os.environ)
+        connect = psycopg.connect
+    else:
         raise RuntimeError('HEALTH_DISABLED')
-    options, root, audits = configuration(os.environ)
-    options['application_name'] = 'dataset_health_local'
+    options['application_name'] = 'dataset_health'
     while True:
         try:
-            with psycopg.connect(**options) as conn:
+            with connect(**options) as conn:
                 job = conn.execute('SELECT ca_studio.dataset_health_claim()').fetchone()[0]
             if not job:
                 time.sleep(15)
                 continue
             try:
-                result = json.dumps(inspect_snapshot(root, audits, job))
+                result = json.dumps(inspect_snapshot(root, audits, job, storage))
             except Exception as error:
                 logging.error('Scan unavailable (%s)', type(error).__name__)
                 result = None
-            with psycopg.connect(**options) as conn:
+            with connect(**options) as conn:
                 conn.execute('SELECT ca_studio.dataset_health_finish(%s::uuid,%s::jsonb)', (job['token'], result))
         except Exception as error:
             logging.error('Monitor unavailable (%s)', type(error).__name__)

@@ -171,7 +171,7 @@ def migrate(env, user, password, *, commit):
     print('Migrasi PostgreSQL',action)
 
 
-def healthy(port, expected, since):
+def healthy(port, expected, since, version='1.3.4'):
     uid = '00000000-0000-4000-8000-000000000000'
     api = f'http://127.0.0.1:{port}/voice-api/api/'
     routes = {'enterprise-architecture/access':'401','user-appearance/'+uid:'401',
@@ -197,7 +197,7 @@ def healthy(port, expected, since):
                    '-H','Content-Type: application/json','--data','{}',api+'management/groups') != '401':
                 time.sleep(2)
                 continue
-            if (run('curl','-fsS','--max-time','4',f'http://127.0.0.1:{port}/coreanalytics-version.txt')=='1.3.4'
+            if (run('curl','-fsS','--max-time','4',f'http://127.0.0.1:{port}/coreanalytics-version.txt')==version
                 and all(run('curl','-sS','--max-time','4','-o','/dev/null','-w','%{http_code}',api+url)==code
                         for url,code in routes.items())):
                 return

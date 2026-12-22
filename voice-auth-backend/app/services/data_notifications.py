@@ -44,6 +44,10 @@ RECOVERIES = {
 
 
 def enabled():
+    if os.getenv('CORE_DATA_ALERTS') == 'oss':
+        return (os.getenv('STUDIO_PARQUET_STORAGE') == 'oss'
+                and os.getenv('CORE_PG_POOL_PROFILE') == 'production'
+                and os.getenv('CORE_PG_POOL_SERVICE') in ('voice-auth','data-alert-worker'))
     return (os.getenv('CORE_DATA_ALERTS') == 'YES_LOCAL_ONLY'
             and os.getenv('STUDIO_PARQUET_STORAGE') == 'local'
             and os.getenv('CORE_IDENTITY_PG_HOST') == 'postgres-db')

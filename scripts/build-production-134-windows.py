@@ -35,10 +35,14 @@ def pin(digest):
     return name
 
 
-def frontend(*, briefing=False):
+def frontend(*, briefing=False, studio_release=False):
     flags = ['CONNECTIONS_TRIAL','PIPELINE_DRAFTS','PIPELINE_RUNTIME','PIPELINE_DIRECT','SCHEDULER',
              'CHARTS','DASHBOARD_DRAFTS','SQL_QUERY_PREVIEW','SQL_QUERY_SAVE']
     env = {k:v for k,v in os.environ.items() if not k.startswith('VITE_')}
+    if studio_release:
+        env.update(VITE_STUDIO_HEALTH_CENTER='YES_LOCAL_ONLY', VITE_STUDIO_ANALYZE='YES_LOCAL_ONLY',
+                   VITE_STUDIO_PRESENTATION_DESIGNER='YES_LOCAL_ONLY', VITE_STUDIO_LINEAGE='YES_LOCAL_ONLY',
+                   VITE_DATA_ALERTS='YES_LOCAL_ONLY', VITE_LOCAL_ORGANIZATIONS='disabled', VITE_SIGNUP_PREVIEW='disabled')
     if briefing:
         env['VITE_BRIEFING_DATA'] = 'enabled'
     env.update({'VITE_STUDIO_NATIVE_'+k:'YES_LOCAL_ONLY' for k in flags})

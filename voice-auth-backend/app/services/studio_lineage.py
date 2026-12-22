@@ -8,7 +8,7 @@ from app.services.presentation_designer import designer
 
 
 def enabled():
-    return os.getenv('STUDIO_LINEAGE') == 'YES_LOCAL_ONLY' and dataset_analyze.enabled()
+    return os.getenv('STUDIO_LINEAGE') in ('YES_LOCAL_ONLY','oss') and dataset_analyze.enabled()
 
 
 def routes(cur, actor):

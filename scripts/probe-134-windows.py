@@ -5,7 +5,7 @@ import sys
 import time
 
 service = os.environ['CORE_PG_POOL_SERVICE']
-worker = service in ('studio-worker','studio-scheduler','historical-validation-worker')
+worker = service in ('studio-worker','studio-scheduler','historical-validation-worker','dataset-health-worker')
 expected = 'coreanalytics_pipeline_worker' if worker else 'coreanalytics_app'
 stage = 'configuration'
 
@@ -18,9 +18,10 @@ def verify():
         from oss_parquet_storage import candidates_enabled, configured_storage, finish_activation
         if not candidates_enabled() or not configured_storage().candidates().prefix.endswith('/_candidates'):
             raise ValueError('candidate storage unavailable')
-    if service == 'historical-validation-worker':
+    if service in ('historical-validation-worker','dataset-health-worker'):
         import core_pg_pool as adapter
-        from historical_validation_main import oss_configuration, check_privileges, configured_storage
+        from historical_validation_main import oss_configuration, check_privileges
+        from oss_parquet_storage import configured_storage
         options, root, audits = oss_configuration(os.environ, configured_storage())
         if not all(os.access(p, os.W_OK) for p in (root, audits.root, '/tmp')):
             raise ValueError('scratch unavailable')
@@ -58,7 +59,7 @@ def verify():
         database, role = conn.execute("""SELECT d.datconnlimit, r.rolconnlimit
             FROM pg_database d CROSS JOIN pg_roles r
             WHERE d.datname=current_database() AND r.rolname=current_user""").fetchone()
-        worker_names = ('studio-worker','studio-scheduler','historical-validation-worker')
+        worker_names = ('studio-worker','studio-scheduler','historical-validation-worker','dataset-health-worker')
         required = sum(cap for key,cap in adapter.LIMITS.items() if (key in worker_names)==worker)
         if (database>=0 and database<sum(adapter.LIMITS.values())) or (role>=0 and role<required):
             raise RuntimeError('pool budget exceeds configured limits')

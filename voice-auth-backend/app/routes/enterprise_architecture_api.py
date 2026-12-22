@@ -95,7 +95,8 @@ def _membership(cursor, user_id, *, project=False):
     return cursor.fetchone()
 
 
-PRESENTATIONS = os.getenv("STUDIO_PRESENTATION_DESIGNER") == "YES_LOCAL_ONLY"
+PRESENTATIONS = (os.getenv('STUDIO_PARQUET_STORAGE', 'local'), os.getenv('STUDIO_PRESENTATION_DESIGNER')) in (
+    ('local','YES_LOCAL_ONLY'), ('oss','oss'))
 if PRESENTATIONS:
     from app.services import presentation_designer
     presentation_designer.register(enterprise_architecture_bp, _session_user, _membership, _reply)

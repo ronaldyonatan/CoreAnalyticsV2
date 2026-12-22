@@ -3,6 +3,35 @@ import type { ReleaseNote } from './release-notes';
 type Translation = Omit<ReleaseNote, 'version' | 'date'>;
 
 export const ENGLISH_RELEASES: Record<string, Translation> = {
+  '1.4.0': {
+    title: 'From data checks to presentations',
+    summary: 'Trace figures to their sources, see what a change affects and present live charts in meetings. Available features depend on configuration and permissions.',
+    sections: [
+      { title: 'Data Studio', items: [
+        'Open Lineage to trace datasets, pipelines, charts, dashboards, presentations and KPIs. Expand branches, pan the diagram and select an object for details.',
+        'Manage who can use connections and datasets. Owners can transfer ownership to eligible users.',
+        'SQL Server previews provide guidance when a query fails. Saving to Parquet depends on approval for each connection.',
+      ] },
+      { title: 'Workspace and meetings', items: [
+        'Build slides in Presentation Designer using charts from Chart Library. Year and branch filters update charts and titles.',
+        'Create a meeting step by step, attach a presentation and advance slides with a keyboard or clicker.',
+      ] },
+      { title: 'Executive Briefing and navigation', items: [
+        'Ask CORA by text or voice. The dashboard adapts to questions about profit, revenue, hospital groups and LASIK services.',
+        'Find your profile and settings in the three-dot menu. Back to Lobby stays visible in Data Studio.',
+      ] },
+      { title: 'Data health and analysis · where enabled', items: [
+        'Select the Data Health icon to check freshness, inspect duplicate rows and find potential unique keys for Forensics.',
+        'Open Analyze to explore a pivot table and chart side by side. Drill into transactions, compare periods and save or share the analysis with its layout.',
+        'Open the bell for active issues and 30 days of resolved alerts. Telegram can deliver alerts, recovery notices and a daily report at 07:00 Jakarta time.',
+      ] },
+      { title: 'Organizations · local preview', items: [
+        'Sign in on one page and choose an authorized organization. Admins manage invitations, email domains and internal access by organization.',
+        'Owners can track user and storage quotas and receive alerts by Telegram and email.',
+      ] },
+    ],
+    evidence: { label: 'Release notes', references: ['CoreAnalytics 1.4.0'], description: 'Module availability depends on the environment and organization settings.' },
+  },
   '1.3.4': {
     title: 'Compact Board, weekly Gantt and meeting bookings',
     summary: 'View more tasks on the Board, switch Gantt to weeks and book meetings from the calendar.',

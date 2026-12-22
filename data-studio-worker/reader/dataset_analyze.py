@@ -263,7 +263,7 @@ def analyze(schema, groups, count, spec):
             timer.cancel()
 
 
-def register(app, root, audits, token):
+def register(app, root, audits, token, storage=None):
     slot = BoundedSemaphore(1)
 
     @app.post('/internal/analyze')
@@ -275,8 +275,9 @@ def register(app, root, audits, token):
         try:
             data = request.get_json(silent=True)
             run,node,_ = validate_request(dict(run_id=data['run_id'],node_id=data['node_id'],page=1))
-            with artifact_lock(audits,str(UUID(data['version']))):
-                schema, groups, count = build_output_index(str(root),run,node)
+            from server import artifact_root
+            with artifact_lock(audits,str(UUID(data['version']))), artifact_root(root,storage,run,node) as work:
+                schema, groups, count = build_output_index(str(work),run,node)
                 if count != data['row_count']:
                     return jsonify(success=False),409
                 result = analyze(schema,groups,count,data['spec'])

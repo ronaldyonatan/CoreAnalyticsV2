@@ -14,11 +14,19 @@ ERRORS = {400:'ANALYZE_INVALID',409:'ANALYZE_STALE',422:'ANALYZE_LIMIT',429:'ANA
 
 
 def enabled():
-    return (os.getenv('STUDIO_ANALYZE') == 'YES_LOCAL_ONLY'
-            and os.getenv('STUDIO_PARQUET_STORAGE') == 'local'
+    return ((os.getenv('STUDIO_PARQUET_STORAGE'), os.getenv('STUDIO_ANALYZE'))
+            in (('local','YES_LOCAL_ONLY'), ('oss','oss'))
             and os.getenv('STUDIO_PARQUET_ALLOW_HTTP','').lower() == 'true'
             and os.getenv('C1_STUDIO_NATIVE_PIPELINE_DIRECT') == 'YES_LOCAL_ONLY'
             and os.getenv('C1_STUDIO_NATIVE_CONNECTIONS_ENABLED') == 'YES_LOCAL_ONLY')
+
+
+def analysis_reader():
+    if os.getenv('STUDIO_PARQUET_STORAGE') == 'oss':
+        if os.getenv('STUDIO_PARQUET_READER_URL') != 'http://parquet-reader:8090':
+            raise PermissionError()
+        return 'http://parquet-reader:8090'
+    return os.getenv('STUDIO_HEALTH_READER_URL','http://dataset-health-reader:8090')
 
 
 def _read(record, spec, schema):
@@ -29,7 +37,7 @@ def _read(record, spec, schema):
                 row_count=record['row_count'],version=record['output_version_id'],spec=spec)
     with requests.Session() as session:
         session.trust_env = False
-        with session.post(os.environ.get('STUDIO_HEALTH_READER_URL','http://dataset-health-reader:8090')+'/internal/analyze',json=body,
+        with session.post(analysis_reader()+'/internal/analyze',json=body,
                           headers={'X-Studio-Reader-Token':token},timeout=(3,30),
                           allow_redirects=False,stream=True) as response:
             if response.status_code in ERRORS:

@@ -171,12 +171,18 @@ def create_app(root, audits, token):
         raise RuntimeError('READER_DISABLED')
     app = Flask(__name__)
     app.config['MAX_CONTENT_LENGTH'] = 65536
-    cache = Cache()
 
     @app.after_request
     def no_store(response):
         response.headers['Cache-Control']='no-store'
         return response
+
+    register_duplicates(app, root, audits, token)
+    return app
+
+
+def register_duplicates(app, root, audits, token, storage=None):
+    cache = Cache()
 
     @app.post('/internal/duplicates')
     def duplicates():
@@ -191,8 +197,9 @@ def create_app(root, audits, token):
                 raise ValueError('INVALID_KEYS')
             if any(type(data[k]) is not int or not 1<=data[k]<=2**53 for k in ('group','page','field_page','groups')):
                 raise ValueError('INVALID_PAGE')
-            with artifact_lock(audits,version):
-                schema,groups,count = build_output_index(str(root),run,node)
+            from server import artifact_root
+            with artifact_lock(audits,version), artifact_root(root,storage,run,node) as work:
+                schema,groups,count = build_output_index(str(work),run,node)
                 names = [f['name'] for f in schema['fields']]
                 if count!=data['row_count'] or not all(k in names for k in keys):
                     raise ValueError('VERSION_CHANGED')
@@ -200,6 +207,16 @@ def create_app(root, audits, token):
                     with artifact_lock(audits,version):
                         return build_positions(groups,names,keys)
                 identity = (run,node,version,tuple(keys))
+                # OSS parts exist only for this request. Do not defer reads past cleanup.
+                if storage is not None:
+                    index = build_positions(groups,names,keys)
+                    try:
+                        if index.count!=data['groups']:
+                            raise ValueError('VERSION_CHANGED')
+                        result = compare_page(index,groups,names,keys,data['group'],data['page'],data['field_page'])
+                        return jsonify(success=True,data=result)
+                    finally:
+                        index.close()
                 index = cache.get(identity,build)
                 if index is None:
                     return jsonify(success=True,pending=True),202
@@ -212,7 +229,6 @@ def create_app(root, audits, token):
         except Exception as exc:
             logging.error('Duplicate detail unavailable (%s)',type(exc).__name__)
             return jsonify(success=False),503
-    return app
 
 
 def local_app():

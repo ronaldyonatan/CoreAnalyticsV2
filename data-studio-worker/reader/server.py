@@ -188,6 +188,14 @@ def create_app(root, token, storage=None, audits=None):
             app.logger.exception('Historical audit read failed')
             return jsonify(success=False,code='VALIDATION_AUDIT_UNAVAILABLE'),503
 
+    if storage is not None and os.getenv('STUDIO_ANALYZE') == 'oss':
+        if audits is None or os.getenv('STUDIO_HISTORICAL_MODE') != 'oss':
+            raise RuntimeError('OSS reader audit directory required')
+        from dataset_analyze import register
+        from health_duplicates import register_duplicates
+        register(app, root, audits.root, token, storage)
+        register_duplicates(app, root, audits.root, token, storage)
+
     return app
 
 

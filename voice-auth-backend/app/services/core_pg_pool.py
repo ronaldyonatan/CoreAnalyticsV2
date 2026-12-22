@@ -5,16 +5,18 @@ import logging
 import os
 import threading
 
-# A single instance of each service uses at most 22 connections (12 worker).
+# A single instance of each service uses at most 24 connections (13 worker).
 # Only enabled by the explicit Compose overlays.
 LIMITS = {
     "voice-auth": 8,
+    "dataset-health-worker": 1,
+    "data-alert-worker": 1,
     "studio-worker": 6,
     "studio-scheduler": 2,
     "historical-validation-worker": 4,
     "ea-invitation-worker": 2,
 }
-_WORKER_SERVICES = {"studio-worker", "studio-scheduler", "historical-validation-worker"}
+_WORKER_SERVICES = {"studio-worker", "studio-scheduler", "historical-validation-worker", "dataset-health-worker"}
 _lock = threading.Lock()
 _pool = None
 _pid = None

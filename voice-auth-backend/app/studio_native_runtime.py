@@ -35,7 +35,7 @@ def register_native_studio(app):
             from app.routes.local_saas_admin import admin_bp
             app.register_blueprint(admin_bp)
         app.register_blueprint(org_bp)
-    if os.getenv('CORE_DATA_ALERTS') == 'YES_LOCAL_ONLY':
+    if os.getenv('CORE_DATA_ALERTS') in ('YES_LOCAL_ONLY','oss'):
         from app.routes.data_notifications_api import notifications_bp
         app.register_blueprint(notifications_bp)
     if os.getenv('STUDIO_DATASET_REFRESH') in ('YES_LOCAL_ONLY', 'oss'):
@@ -52,7 +52,7 @@ def register_native_studio(app):
             return None
         if request.endpoint in ('local_org.dispatch','local_org.native_studio') and os.getenv('CORE_LOCAL_ORGANIZATIONS') == 'YES_LOCAL_ONLY':
             return None
-        if request.method=='POST' and request.endpoint=='data_notifications.notifications' and os.getenv('CORE_DATA_ALERTS')=='YES_LOCAL_ONLY':
+        if request.method=='POST' and request.endpoint=='data_notifications.notifications' and os.getenv('CORE_DATA_ALERTS') in ('YES_LOCAL_ONLY','oss'):
             return None
         if request.endpoint == 'user_appearance.update_avatar' and (
                 os.getenv('CORE_USER_AVATAR_LOCAL') == 'YES_LOCAL_ONLY' or os.getenv('CORE_USER_AVATAR_ENABLED') == 'YES'):
@@ -61,7 +61,7 @@ def register_native_studio(app):
         if request.method == 'PUT' and request.endpoint == 'enterprise_architecture.workspace':
             return None
         if (request.endpoint == 'enterprise_architecture.presentations' and request.method in ('POST','PUT')
-                and os.getenv('STUDIO_PRESENTATION_DESIGNER') == 'YES_LOCAL_ONLY'):
+                and os.getenv('STUDIO_PRESENTATION_DESIGNER') in ('YES_LOCAL_ONLY','oss')):
             return None
         if request.method == 'POST' and request.endpoint in (
             'auth.forgot_password_request', 'auth.forgot_password_verify', 'auth.forgot_password_reset',
@@ -100,7 +100,7 @@ def register_native_studio(app):
             'C1_STUDIO_NATIVE_ACCESS_ENABLED'
         ) == 'YES_LOCAL_ONLY':
             return None
-        if request.endpoint=='dataset_refresh.lineage' and request.method=='POST' and os.getenv('STUDIO_LINEAGE')=='YES_LOCAL_ONLY':
+        if request.endpoint=='dataset_refresh.lineage' and request.method=='POST' and os.getenv('STUDIO_LINEAGE') in ('YES_LOCAL_ONLY','oss'):
             return None
         if request.endpoint in ('dataset_refresh.dataset_analyze', 'dataset_refresh.saved_analysis') and request.method == 'POST':
             from app.services.dataset_analyze import enabled as analysis_enabled

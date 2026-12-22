@@ -34,6 +34,7 @@ compose=(docker --context desktop-linux compose -p coreanalyticsv2 --env-file st
 services=(voice-auth voice-dashboard)
 case "${1:-}" in
   '') python3 -B scripts/unified-studio/shared.py ;;
+  --dashboard-only) services=(voice-dashboard) ;;
   --with-alerts) services+=(data-alert-worker) ;;
   --with-query-worker)
     # Keep the worker's existing JDBC guard and storage stack, replacing only the local source binding.
