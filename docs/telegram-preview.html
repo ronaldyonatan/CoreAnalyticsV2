@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CoreAnalytics · Pratinjau laporan Telegram</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:24px;background:#0b1420;color:#f5fbff;font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:900px;margin:auto}section{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+header,footer,nav,.top,.line,.brand{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{margin:0 0 18px}h1{margin:0;font-size:20px;letter-spacing:-.5px}small{color:#aec4d6;font-size:13px}
+nav{gap:6px;flex-wrap:wrap}button{font:inherit;font-size:13px;color:inherit;background:#162637;cursor:pointer;border:1px solid #30465c;border-radius:20px;padding:7px 13px}button[aria-pressed=true]{background:#2e4d62;color:white;border-color:#89d3f3}
+article{min-width:0}.chat{background:#1c3042;border:1px solid #ffffff20;padding:5px;border-radius:19px;overflow:hidden}
+.card{position:relative;isolation:isolate;overflow:hidden;border-radius:14px;padding:18px 20px;background:radial-gradient(ellipse at 85% 30%,var(--glow),transparent 51%),linear-gradient(120deg,#09243d,#08172c 70%)}
+.card:before{content:"";position:absolute;inset:0;background-image:radial-gradient(white .65px,transparent 1px),radial-gradient(#88defe .85px,transparent 1.3px);background-size:37px 59px,99px 69px;background-position:12px 7px,39px 9px;opacity:.3;z-index:-1}
+.top{height:28px;font-size:12px;color:#c2d8e8}.brand{font-weight:750;letter-spacing:-.35px;font-size:16px;color:white;gap:6px}
+.logo{width:44px;height:30px;background:url(../voice-dashboard/img/logo.png) center/auto 29px no-repeat}
+.hero{position:relative;padding:31px 0 26px}.hero span{font-size:11px;font-weight:700;letter-spacing:1.6px;color:#bed8e9}
+h2{font-size:clamp(25px,3.4vw,34px);color:var(--tone);line-height:1.13;letter-spacing:-1px;margin:6px 0 7px}
+.hero p{margin:0;font-size:16px;font-weight:500}
+.orb{width:86px;height:86px;position:absolute;right:10px;top:33px;border-radius:50%;background:radial-gradient(circle at 28% 20%,#ffffffed,transparent 41%),radial-gradient(circle at 45% 33%,var(--tone) 0 30%,var(--deep) 75%,#102741);box-shadow:inset -4px -5px 12px #001d3959,inset 2px 2px 4px #ffffff8a,0 0 34px var(--glow);display:grid;place-items:center}
+.orb:before,.orb:after{content:'';position:absolute;inset:-10px;border:1px solid var(--tone);opacity:.34;border-radius:50%}.orb:after{inset:-18px;opacity:.18}
+svg{width:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.orb svg{width:55%;stroke-width:2.8;color:#072239}
+.line{justify-content:flex-start;border-top:1px solid #a4ddff29;padding:14px 0 12px;gap:13px}
+.line>svg{color:#91dfff}.line div{flex:1}.line b{display:block;font-size:16px;letter-spacing:-.25px}
+.line span{display:block;font-size:14px;color:#c1d7e7;margin-top:3px}
+.line em{font-size:13px;font-weight:650;font-style:normal;color:var(--accent)}
+.caption{padding:10px 10px 6px;font-size:15px;line-height:1.5}.caption b{display:block}.caption time{float:right;color:#a3bbc9;font-size:12px;margin-top:5px}
+footer{margin-top:14px}article>small{display:block;margin:0 0 8px 3px}
+@media(max-width:780px){header{align-items:flex-start;flex-direction:column}section{grid-template-columns:1fr}main{max-width:450px}body{padding:14px}.orb{width:70px;height:70px}.card{padding:16px}}
+@media(max-width:390px){.orb{width:52px;height:52px;top:44px}.hero span{font-size:10px}.line{gap:8px}.top{font-size:11px}.brand{font-size:14px}.logo{display:none}.line span{font-size:13px}.hero h2{max-width:calc(100% - 77px)}}
+</style>
+<main>
+<header><h1>Pratinjau Telegram</h1><nav aria-label="Contoh status"></nav></header>
+<section aria-live="polite"></section>
+<footer><small>Contoh desain · Angka aman dari tes lokal 21 Desember 2026. Kondisi lain berupa simulasi.</small></footer>
+</main>
+<script>
+const icons={ok:'M5 12l5 5L20 7',fail:'M12 5v8M12 18v.2',review:'M4 6h16M4 12h10M4 18h7',wait:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',db:'M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0M3 6v12a9 3 0 1 0 18 0V6M3 12a9 3 0 1 0 18 0',shield:'M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM8 11l3 3 5-5'};
+const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[k]+'"/></svg>';
+const themes={
+ ok:['#69f2c3','#0b9684','Aman','0 temuan aktif','🟢','Tidak ada tindakan yang diperlukan.',['2 dataset diperiksa','Aman'],['1 dataset diperiksa','Aman']],
+ fail:['#ff9298','#dc375a','Ada kegagalan','2 temuan aktif','🔴','Cek pembaruan dataset, lalu tinjau perubahan historis di Data Forensics.',['1 pembaruan gagal','Gagal'],['1 perubahan menunggu PIC','Tinjau']],
+ review:['#ffb775','#cf621e','Perlu ditinjau','1 temuan aktif','🟠','Buka Data Forensics untuk meninjau perubahan historis.',['2 dataset diperiksa','Aman'],['1 perubahan menunggu PIC','Tinjau']],
+ wait:['#ffe08c','#cc8b2b','Belum lengkap','1 pemeriksaan tersisa','🟡','Tunggu hasil Data Health sebelum menyimpulkan bahwa data aman.',['1 dari 2 dataset diperiksa','Proses'],['1 dataset diperiksa','Aman']]
+};
+const labels=['Kegagalan','Perlu review','Belum lengkap'];
+function card(k){
+ const [tone,deep,title,count,dot,action,...rows]=themes[k];
+ return `<article><small>${k==='ok'?'Hasil tes lokal':'Simulasi'}</small><div class="chat"><div class="card" style="--tone:${tone};--deep:${deep};--glow:${tone}42">
+ <div class="top"><div class="brand"><div class="logo"></div>CoreAnalytics</div>21 Des 2026 · 07.00 WIB</div>
+ <div class="hero"><span>LAPORAN HARIAN</span><h2>${title}</h2><p>${count}</p><div class="orb">${icon(k)}</div></div>
+ ${rows.map(([text,tag],i)=>`<div class="line">${icon(i?'shield':'db')}<div><b>${i?'Data Forensics':'Data Health'}</b><span>${text}</span></div><em style="--accent:${({Aman:themes.ok,Gagal:themes.fail,Tinjau:themes.review,Proses:themes.wait})[tag][0]}">${tag}</em></div>`).join('')}
+ </div><div class="caption"><b>${dot} ${title} · ${count}</b>${action} <time>07:00</time></div></div></article>`
+}
+const nav=document.querySelector('nav');
+function show(k){document.querySelector('section').innerHTML=card('ok')+card(k);for(const b of nav.children)b.setAttribute('aria-pressed',String(b.value===k))}
+['fail','review','wait'].forEach((k,i)=>{const b=document.createElement('button');b.value=k;b.textContent=labels[i];b.onclick=()=>show(k);nav.append(b)});show('fail')
+</script></html>

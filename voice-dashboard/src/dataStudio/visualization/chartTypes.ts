@@ -76,6 +76,17 @@ export type SavedChart = {
   updated_at?: string;
   config: ChartConfig;
 };
+export const CHART_GROUPS: Array<{ name: string; kinds: ChartKind[] }> = [
+  { name: 'Filter Cards', kinds: ['filter_dropdown', 'filter_date'] },
+  { name: 'Grafik gabungan', kinds: ['calendar_combo', 'profile_mix'] },
+  { name: 'Besaran & Peringkat', kinds: ['column', 'bar', 'grouped', 'lollipop', 'pareto'] },
+  { name: 'Perjalanan Nilai', kinds: ['line', 'step', 'area', 'cumulative_line', 'cumulative_bar', 'variance', 'waterfall'] },
+  { name: 'Profil & Perbandingan', kinds: ['radar', 'slope', 'combo', 'composed'] },
+  { name: 'Bagian & Komposisi', kinds: ['stacked', 'pie', 'donut', 'stacked100', 'area100', 'treemap', 'waffle', 'funnel'] },
+  { name: 'Intensitas & Detail', kinds: ['heatmap', 'table'] },
+  { name: 'Indikator & Target', kinds: ['kpi', 'radial', 'bullet', 'progress'] },
+];
+
 export const CHART_KINDS: Array<{ value: ChartKind; name: string }> = [
   { value: 'filter_dropdown', name: 'Filter · Dropdown' }, { value: 'filter_date', name: 'Filter · Tanggal' },
   { value:'calendar_combo', name:'Daily Combo · Harian / mingguan / bulanan' },

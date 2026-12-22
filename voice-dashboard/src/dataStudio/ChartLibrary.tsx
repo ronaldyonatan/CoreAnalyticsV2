@@ -1,3 +1,6 @@
+import { coreConfirm } from '../components/coreDialog';
+import { ImpactDialog } from './LineageImpact';
+import { lineageEnabled } from './lineageLoader';
 import OwnershipGrid from './OwnershipGrid';
 import './ownership-all-modules.css';
 import { UniverseRefreshButton } from '../design-system/components/universe/UniverseRefreshButton';
@@ -14,7 +17,7 @@ import { SharedChart } from './visualization/SharedChart';
 import { useTheme } from '../theme/ThemeContext';
 import { Chart3DFullscreen, isChart3DSupported } from './chart3d/Chart3DFullscreen';
 import ChartCalculatedColumns from './ChartCalculatedColumns';
-import { CHART_KINDS, emptyConfig, defaultChartProperties, chartColumns, chartQuerySpec } from './visualization/chartTypes';
+import { CHART_GROUPS, CHART_KINDS, emptyConfig, defaultChartProperties, chartColumns, chartQuerySpec } from './visualization/chartTypes';
 import type {
   ChartConfig,
   ChartProperties,
@@ -40,16 +43,6 @@ const OPERATORS: Array<{ value: ChartFilterOperator; label: string }> = [
   { value: 'contains', label: 'Mengandung' },
 ];
 
-const CHART_GROUPS: Array<{ name: string; kinds: ChartKind[] }> = [
-  { name: 'Filter Cards', kinds: ['filter_dropdown', 'filter_date'] },
-  { name: 'Grafik gabungan', kinds: ['calendar_combo', 'profile_mix'] },
-  { name: 'Besaran & Peringkat', kinds: ['column', 'bar', 'grouped', 'lollipop', 'pareto'] },
-  { name: 'Perjalanan Nilai', kinds: ['line', 'step', 'area', 'cumulative_line', 'cumulative_bar', 'variance', 'waterfall'] },
-  { name: 'Profil & Perbandingan', kinds: ['radar', 'slope', 'combo', 'composed'] },
-  { name: 'Bagian & Komposisi', kinds: ['stacked', 'pie', 'donut', 'stacked100', 'area100', 'treemap', 'waffle', 'funnel'] },
-  { name: 'Intensitas & Detail', kinds: ['heatmap', 'table'] },
-  { name: 'Indikator & Target', kinds: ['kpi', 'radial', 'bullet', 'progress'] },
-];
 const ORDERED_CHARTS: ChartKind[] = ['cumulative_line', 'cumulative_bar', 'variance', 'slope'];
 const ANALYTICAL_CHARTS: ChartKind[] = [...ORDERED_CHARTS, 'combo', 'progress'];
 
@@ -672,8 +665,9 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
     }
   };
 
-  const remove = async (id: string) => {
-    if (!window.confirm('Hapus chart ini dari Library?')) return;
+  const [impact,setImpact]=useState<{chart:SavedChart;remove:boolean}|null>(null);
+  const remove = async (id: string,confirmed=false) => {
+    if (!confirmed&&!await coreConfirm('Hapus chart ini dari Library?')) return;
     setBusy(true);
     setError('');
     try {
@@ -814,6 +808,8 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
             </div>
           ) : visibleCharts.length ? (
             <div className="ca-chart-list">
+              {impact&&createPortal(<ImpactDialog root={{kind:'chart',id:impact.chart.chart_id,name:impact.chart.name}}
+                onClose={()=>setImpact(null)} onDelete={impact.remove?()=>{setImpact(null);void remove(impact.chart.chart_id,true)}:undefined}/>,document.body)}
               {visibleCharts.map(chart => (
                 <article key={chart.chart_id} className="ca-chart-card">
                   <div className="ca-chart-card-icon"><ChartThumbnail kind={chart.config.chart_type} /></div>
@@ -826,7 +822,8 @@ export default function ChartLibrary({userId}:{userId?:string} = {}) {
                     <button type="button" onClick={() => void openSaved(chart.chart_id)}>Buka Analyzer</button>
                     {chart.provider === 'legacy' && importedCharts.some(item => item.chart_id === chart.chart_id && item.version === chart.version)
                       && <button type="button" onClick={() => setImportedPreview(chart)}>Pratinjau lokal</button>}
-                    <button type="button" disabled={busy} onClick={() => void remove(chart.chart_id)}>Hapus</button>
+                    {lineageEnabled&&chart.provider==='native'&&<button type="button" onClick={()=>setImpact({chart,remove:false})}>Lineage</button>}
+                    <button type="button" disabled={busy} onClick={() => lineageEnabled&&chart.provider==='native'?setImpact({chart,remove:true}):void remove(chart.chart_id)}>Hapus</button>
                   </div>
                 </article>
               ))}

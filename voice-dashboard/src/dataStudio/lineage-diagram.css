@@ -1,0 +1,133 @@
+.impact {
+  --lf-bg:var(--core-bg,#0a192b);
+  --lf-card:color-mix(in srgb,var(--lf-bg) 94%,currentColor);
+  --lf-muted:color-mix(in srgb,currentColor 68%,transparent);
+  --lf-warn:var(--ui-warning,#e9ad45);
+}
+.impact[data-flow=true]{display:flex;flex-direction:column;gap:10px}
+.impact[data-flow=true] > * {flex:none}
+.impact[data-full=true] {
+  position:fixed;inset:0;z-index:12050;max-width:none;max-height:none;margin:0;border:0;
+  width:100%;height:100dvh;box-sizing:border-box;background:var(--lf-bg);overscroll-behavior:contain;
+  display:flex;flex-direction:column;overflow:auto;padding:clamp(12px,1.4vw,26px)
+}
+.impact[data-full=true] > .lf-main,.impact[data-full=true] > .impact-grid {flex:1 0 315px;height:auto}
+.impact[data-full=true] .impact-grid {min-height:350px;grid-template-rows:minmax(0,1fr)}
+.impact[data-full=true] .impact-grid :is(.impact-list,.impact-detail){max-height:none}
+.impact .lf-actions,.impact .lf-mode,.lf-tools,.lf-tools>span,.lf-tools>div {display:flex;align-items:center;gap:7px}
+.impact .lf-actions{flex-wrap:wrap}
+.impact .lf-mode{gap:2px; padding:2px; border:1px solid var(--il);border-radius:9px}
+.impact .lf-mode button {border:0;min-height:29px;padding:5px 10px;border-radius:6px}
+.impact .lf-mode button[aria-pressed=true],.impact .lf-full {color:var(--ia);background:color-mix(in srgb,var(--ia) 12%,transparent)}
+.impact .lf-actions input {width:170px}
+.impact .lf-actions label {flex-wrap:nowrap}
+.impact .lf-actions select {max-width:min(45cqi,260px)}
+/* Keep the canvas and its toolbar independent of the inspector's size. */
+.impact .lf-main {
+  position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
+  height:clamp(340px,calc(90dvh - 440px),780px);overflow:hidden;border-radius:13px;
+  border:1px solid var(--il);background:color-mix(in srgb,var(--lf-bg) 85%,transparent)
+}
+.impact .lf-frame {display:contents}
+.impact .lf-detail-layer {
+  grid-area:1/1/2/2;position:absolute;inset:8px;z-index:2;pointer-events:none
+}
+.impact .lf-main .impact-detail {
+  position:absolute;left:100%;top:0;transform:translateX(-100%);pointer-events:auto;
+  display:flex;flex-direction:column;overflow:hidden;padding:0;
+  width:clamp(280px,29%,420px);height:min(84%,500px);max-height:none;
+  background-color:var(--lf-bg);box-shadow:0 4px 20px #0004
+}
+.impact .lf-frame[data-detail-left=true] + .lf-detail-layer .impact-detail {left:0;transform:none}
+.lf-detail-bar,.lf-detail-grip {display:flex;align-items:center;gap:6px}
+.lf-detail-bar {flex:none;border-bottom:1px solid var(--il);padding:0 7px;background:var(--ip)}
+.lf-detail-grip {flex:1;padding:6px 3px;min-height:46px;cursor:grab;touch-action:none;user-select:none}
+.lf-detail-grip:active {cursor:grabbing}
+.lf-detail-grip:focus-visible {outline:2px solid var(--ia);outline-offset:-3px;border-radius:6px}
+.lf-detail-grip svg {color:var(--ia)}
+.impact .lf-detail-grip small {font-weight:600;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.impact .lf-detail-bar button {flex:none;padding:6px 8px}
+.lf-detail-body {min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:14px}
+.impact .lf-detail-body>small {font-weight:600;letter-spacing:.09em;margin:4px 0 10px}
+.lf-stage {
+  position:relative;min-height:0;overflow:clip;isolation:isolate;user-select:none;touch-action:none;cursor:grab;
+  background:radial-gradient(circle,color-mix(in srgb,var(--ia) 15%,transparent) .85px,transparent 1px) center / 21px 21px,
+    radial-gradient(ellipse at 36% 48%,color-mix(in srgb,var(--ia) 6%,transparent),transparent 66%);
+}
+.lf-stage[data-dragging],.impact .lf-stage[data-dragging] button {cursor:grabbing}
+.lf-stage:focus-visible {outline:2px solid var(--ia);outline-offset:-2px}
+.lf-plane,.lf-lines {position:absolute;left:0;top:0;transform-origin:0 0}
+.lf-plane {pointer-events:none}
+.lf-plane .lf-lines {overflow:visible;max-width:none}
+.lf-lines .lf-line {stroke:color-mix(in srgb,var(--ia) 56%,var(--il));stroke-width:1.65;fill:none}
+.lf-lines .lf-tip {fill:var(--ia)}
+.lf-lines .lf-line.active {stroke:var(--ia);stroke-width:2.4}
+.lf-lines .lf-line.possible {stroke:var(--lf-warn);stroke-dasharray:5 5}
+.lf-lines .lf-tip.possible {fill:var(--lf-warn)}
+.impact .lf-plane button.lf-node {
+  --tone:var(--ia);
+  position:absolute;pointer-events:auto;gap:10px;padding:9px 12px;min-height:0;max-height:none;
+  justify-content:flex-start;text-align:left;border-radius:11px;line-height:1.3;
+  background:color-mix(in srgb,var(--tone) 5%,var(--lf-card));border:1px solid color-mix(in srgb,var(--tone) 45%,var(--il));
+  box-shadow:0 3px 10px #0001;transition:opacity .12s;
+}
+.impact .lf-plane .lf-node:is([data-kind=chart],[data-kind=dashboard]) {--tone:#47d6ad}
+.impact .lf-plane .lf-node:is([data-kind=metric],[data-kind=pipeline],[data-kind=analysis]) {--tone:#b59afc}
+.impact .lf-plane .lf-node:is([data-kind=deck],[data-kind=meeting],[data-kind=briefing]) {--tone:#f2ad70}
+.impact .lf-plane .lf-node:is([data-kind=kpi],[data-kind=activity]) {--tone:#ef95c1}
+.impact .lf-plane .lf-node:is([data-kind=schedule],[data-kind=policy]) {--tone:#8da9e1}
+.impact .lf-plane .lf-node[data-root=true] {--tone:var(--ia);border:2px solid var(--ia);box-shadow:0 0 0 4px var(--ip),0 0 30px var(--ip)}
+.impact .lf-plane button.lf-node:is(:hover,:focus-visible,[aria-pressed=true]) {
+  border-color:var(--tone);background:color-mix(in srgb,var(--tone) 19%,var(--lf-card));box-shadow:0 0 0 2px var(--tone)
+}
+.impact .lf-plane button.lf-node[data-muted=true]:not(:focus-visible,:hover) {opacity:.35}
+.lf-plane .lf-node i {width:34px;height:34px;border-radius:9px;flex:none;display:grid;place-items:center;background:color-mix(in srgb,var(--tone) 14%,transparent)}
+.impact .lf-plane .lf-node svg,.lf-plane .lf-node small {color:color-mix(in srgb,var(--tone) 77%,currentColor)}
+.impact .lf-plane .lf-node small {font-size:11px;letter-spacing:.03em;font-weight:600;opacity:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.lf-plane .lf-node b {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:14px;margin-top:1px}
+.impact .lf-plane button.lf-node[data-slim=true] {padding:3px 9px;border-radius:7px;gap:7px}
+.lf-plane .lf-node[data-slim=true] i {width:20px;height:20px;border-radius:5px}
+.lf-plane .lf-node[data-slim=true] b {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
+.lf-plane .lf-node em {font-style:normal;color:var(--lf-warn);font-weight:700;font-size:15px}
+.lf-tools {border-top:1px solid var(--il);padding:7px 10px;justify-content:space-between;flex-wrap:wrap}
+.lf-tools span {font-size:12px;color:var(--lf-muted)}
+.lf-tools div {margin-left:auto;gap:4px}
+.impact .lf-tools button {padding:5px 8px;min-height:30px}
+.lf-tools output {width:50px;text-align:center;font-variant-numeric:tabular-nums;font-weight:600}
+.impact .lf-zoom button:not(.lf-fit) {background:var(--ip);color:var(--ia);width:32px;height:32px;padding:0}
+.impact .lf-zoom button:not(.lf-fit):enabled:hover {background:var(--ia);color:var(--lf-bg)}
+.lf-zoom .lf-fit {margin-left:4px}
+.lf-empty {text-align:center;margin:75px auto}
+@container (max-width:1080px) {
+  .lf-tools>span {display:none}
+}
+@container (max-width:650px){
+  .impact .lf-actions input {margin-left:0}
+  .impact .lf-main {height:375px}
+  .impact .lf-main .lf-frame + .lf-detail-layer .impact-detail {left:0;top:100%;transform:translateY(-100%);width:min(100%,350px);height:46%}
+  .impact .lf-main .lf-frame[data-detail-top=true] + .lf-detail-layer .impact-detail {top:0;transform:none}
+  .impact .lf-actions {gap:4px}
+  .impact .lf-mode button,.impact .lf-actions button {padding:5px 8px}
+}
+.impact .lf-plane button.lf-node[data-tight=true] {padding:0 7px;border-radius:5px}
+.impact .lf-plane button.lf-node[data-tight=true] i {height:17px;width:17px;background:none}
+.impact .lf-plane button.lf-node:not([data-slim=true]) b {line-height:1.16}
+.impact .lf-plane button.lf-node[data-root=true] b {font-weight:750}
+.impact .lf-plane button.lf-node:not([data-slim=true]) {padding-block:4px}
+.impact .lf-plane button.lf-branch {
+  position:absolute;transform:translate(-50%,-50%);pointer-events:auto;
+  min-height:0;height:24px;padding:0;gap:1px;z-index:1;border-radius:14px;
+  color:var(--ia);background:var(--lf-card);border:1px solid color-mix(in srgb,var(--ia) 75%,var(--lf-card));
+  font-size:12px;font-weight:700;line-height:1;
+}
+.impact .lf-plane button.lf-branch[aria-expanded=false],
+.impact .lf-plane button.lf-branch:is(:hover,:focus-visible){
+  background:var(--ia);color:var(--lf-bg);box-shadow:0 0 0 3px var(--ip)
+}
+.impact .lf-plane button.lf-node:has(+ .lf-branch[data-side=out], + .lf-branch + .lf-branch[data-side=out]) {padding-right:12px}
+.impact .lf-plane button.lf-node:has(+ .lf-branch[data-side=in]) {padding-left:13px}
+.impact .lf-plane button.lf-node.lf-group {border-style:dashed;font-weight:600}
+.lf-group span {flex:1}
+.lf-tools .lf-disclosure {margin:0;flex-wrap:wrap}
+.lf-tools .lf-disclosure small {margin-left:6px}
+.lf-tools>span {margin-left:auto}

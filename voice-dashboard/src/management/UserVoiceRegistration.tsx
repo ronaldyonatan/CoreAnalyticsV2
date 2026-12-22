@@ -1,3 +1,4 @@
+import { coreConfirm } from '../components/coreDialog';
 import React, {
   useMemo,
   useRef,
@@ -396,12 +397,12 @@ export default function UserVoiceRegistration() {
   }
 
 
-  function skipVoiceEnrollment() {
+  async function skipVoiceEnrollment() {
     if (busy || recording || !user) {
       return;
     }
 
-    const confirmed = window.confirm(
+    const confirmed = await coreConfirm(
       "Lewati voice enrollment? User tetap dapat menggunakan "
       + "account dan login dengan username/password, tetapi "
       + "voice authentication belum tersedia sampai voice profile "

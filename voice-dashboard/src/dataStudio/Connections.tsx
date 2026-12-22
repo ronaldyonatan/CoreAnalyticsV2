@@ -1,3 +1,5 @@
+import { ImpactDialog } from './LineageImpact';
+import { lineageEnabled } from './lineageLoader';
 import useSpotlightLanguage from '../onboarding/spotlightLanguage';
 import { ConnectionForm, ConnectionPreview, Icon } from './ConnectionForm';
 import { connectorLabels, connectorPort, empty, enterprisePreviews, nativeTrial, pendingConnectors, universalPreviews, type Form } from './connectionFormData';
@@ -14,7 +16,7 @@ import { UniverseHeader, UniverseToolbar, UniverseCatalogHeader, UniverseCatalog
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { readNavigation, writeNavigation } from '../navigationSession';
 
-type Connection = { version?: number; credential_state?: 'READY' | 'REKEY_REQUIRED' | 'UNVERIFIED'; effective_role?: string; connection_id: string; connection_name: string; connection_type: string; server_host: string; server_port: number; database_name: string; login_username: string; is_active: boolean; encrypt_transport: boolean; trust_server_certificate: boolean; created_at?: string };
+type Connection = { version?: number; credential_state?: 'READY' | 'REKEY_REQUIRED' | 'UNVERIFIED'; effective_role?: string; connection_id: string; connection_name: string; connection_type: string; server_host: string; server_port: number; database_name: string; login_username: string | null; is_active: boolean; encrypt_transport: boolean; trust_server_certificate: boolean; created_at?: string };
 type CatalogItem = { id: string; label: string; category: string; description: string; capabilities: string[]; enabled: boolean };
 const BASE = nativeTrial ? '/voice-api/api/studio/native-connections' : '/voice-api/api/studio/connections';
 const connectionErrors: Record<string, string> = {
@@ -115,11 +117,13 @@ export default function Connections({ active = true, userId }: { active?: boolea
   const [formDirty, setFormDirty] = useState(false);
   const [status, setStatus] = useState('all');
   const [showArchive,setShowArchive] = useState(false);
+  const [impact,setImpact]=useState<Connection|null>(null);
   const [archiveTarget,setArchiveTarget] = useState<Connection|null>(null);
   const catalogItems = useMemo(() => catalog.filter(item => (catalogCategory === 'All' || connectionGroup(item.id) === catalogCategory) && (item.label + ' ' + item.description).toLowerCase().includes(catalogQuery.trim().toLowerCase())), [catalog, catalogCategory, catalogQuery]);
   const catalogGroups = useMemo(() => connectionGroups.map(group => ({...group, items: catalogItems.filter(item => connectionGroup(item.id) === group.id)})).filter(group => group.items.length > 0), [catalogItems]);
   const activeCount = items.filter(item => item.is_active).length;
   const selectedConnection = items.find(item => item.connection_id === selectedConnectionId);
+  const canManageConnection = !nativeTrial || selectedConnection?.effective_role === 'OWNER' || selectedConnection?.effective_role === 'ADMIN';
   const rekeyRequired = nativeTrial && items.some(item => item.connection_id === editingId && item.credential_state === 'REKEY_REQUIRED');
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -186,7 +190,7 @@ export default function Connections({ active = true, userId }: { active?: boolea
     setNotice('');
     setEditingId(item.connection_id);
     setSelectedConnector(item.connection_type.toLowerCase());
-    setForm({ connection_name:item.connection_name,server_host:item.server_host,server_port:item.server_port,database_name:item.database_name,login_username:item.login_username,password:'',encrypt_transport:item.encrypt_transport,trust_server_certificate:item.trust_server_certificate,connection_timeout_seconds:(item as Connection & {connection_timeout_seconds?:number}).connection_timeout_seconds ?? 10 });
+    setForm({ connection_name:item.connection_name,server_host:item.server_host,server_port:item.server_port,database_name:item.database_name,login_username:item.login_username ?? '',password:'',encrypt_transport:item.encrypt_transport,trust_server_certificate:item.trust_server_certificate,connection_timeout_seconds:(item as Connection & {connection_timeout_seconds?:number}).connection_timeout_seconds ?? 10 });
     setAdding(true);
   }
   useEffect(() => {
@@ -259,7 +263,8 @@ export default function Connections({ active = true, userId }: { active?: boolea
       {adding && <ConnectionForm selectedConnector={selectedConnector} form={form} editingId={editingId}
         rekeyRequired={rekeyRequired} busy={busy} update={update} test={test} save={save} setError={setError}/>}
 
-      {archiveTarget && <ArchiveConfirmation kind="koneksi" name={archiveTarget.connection_name}
+      {impact&&<ImpactDialog root={{kind:'connection',id:impact.connection_id,name:impact.connection_name}} onClose={()=>setImpact(null)}/>}
+      {archiveTarget && <ArchiveConfirmation objectId={archiveTarget.connection_id} kind="koneksi" name={archiveTarget.connection_name}
         onCancel={()=>setArchiveTarget(null)}
         onConfirm={()=>{setArchiveTarget(null);void changeArchive(archiveTarget,true);}}/>}
       {!adding && !catalogOpen && !preview && <>
@@ -277,12 +282,22 @@ export default function Connections({ active = true, userId }: { active?: boolea
             <UniverseCatalogEntry mark={<UniverseDatabaseMark type={item.connection_type} title={item.connection_type}/>} title={item.connection_name} subtitle={`${item.connection_type.toLowerCase() === 'bigquery' ? 'BigQuery · ' + item.server_host : (connectorLabels[item.connection_type.toLowerCase()] || item.connection_type) + ' · ' + item.server_host + ':' + item.server_port}`}
               metadata={[{label:'Database',value:item.database_name}]} badge={<span className={'u-dataset-badge '+(item.is_active?'is-active':'is-inactive')}>{showArchive?'ARSIP':item.is_active?'ACTIVE':'INACTIVE'}</span>}
               selected={item.connection_id===selectedConnectionId} onClick={()=>setSelectedConnectionId(item.connection_id)}/>
-            {!nativeTrial && <div className="studio-ownership-grid-cell"><OwnershipGrid objectType="CONNECTION" objectId={item.connection_id}/></div>}
+            {!showArchive && <div className="studio-ownership-grid-cell">
+              {nativeTrial
+                ? <NativeObjectSharing kind="CONNECTION" id={item.connection_id} compact onTransferred={()=>void reload()} objectName={item.connection_name}/>
+                : <OwnershipGrid objectType="CONNECTION" objectId={item.connection_id}/>}
+            </div>}
           </div>)} inspector={<UniverseCatalogInspector emptyHeading="Explore your connections" emptyDescription="Pilih koneksi di sebelah kiri untuk melihat konfigurasi, status, dan tindakan yang tersedia.">
             {selectedConnection && <div className="connection-inspector-deck">
               <div className="connection-inspector-body">
                 <div className="connection-inspector-kicker">DATA INTELLIGENCE / INSPECTOR</div>
                 <div className="connection-inspector-heading"><div className="connection-inspector-name"><h2>{selectedConnection.connection_name}</h2><small>{connectorLabels[selectedConnection.connection_type.toLowerCase()] || selectedConnection.connection_type}</small></div><div className="connection-inspector-mark" aria-hidden="true"><UniverseDatabaseMark type={selectedConnection.connection_type} title={selectedConnection.connection_type}/></div></div>
+                {nativeTrial && !showArchive && <>
+                  <div className="connection-inspector-section">OWNERSHIP &amp; ACCESS</div>
+                  <NativeObjectSharing key={selectedConnection.connection_id} kind="CONNECTION" id={selectedConnection.connection_id}
+                    compact onTransferred={()=>void reload()} objectName={selectedConnection.connection_name} showOwnerName/>
+                  {lineageEnabled&&<button type="button" className="u-dataset-action" onClick={()=>setImpact(selectedConnection)}>Lineage &amp; Impact</button>}
+                </>}
                 <div className="connection-inspector-metrics">
                   <div><span>STATUS</span><strong className={selectedConnection.is_active ? 'connection-inspector-active' : ''}>{showArchive ? 'ARSIP' : selectedConnection.is_active ? 'ACTIVE' : 'INACTIVE'}</strong></div>
                   <div><span>CONNECTOR</span><strong>{connectorLabels[selectedConnection.connection_type.toLowerCase()] || selectedConnection.connection_type}</strong></div>
@@ -290,11 +305,10 @@ export default function Connections({ active = true, userId }: { active?: boolea
                   <div><span>SECURITY</span><strong>{selectedConnection.encrypt_transport ? 'Encrypted' : 'Standard transport'}</strong></div>
                 </div>
                 <div className="connection-inspector-section">TECHNICAL DETAILS</div>
-                <dl><dt>{selectedConnection.connection_type.toLowerCase() === 'bigquery' ? 'Project' : 'Server'}</dt><dd>{selectedConnection.connection_type.toLowerCase() === 'bigquery' ? selectedConnection.server_host : `${selectedConnection.server_host}:${selectedConnection.server_port}`}</dd><dt>Username</dt><dd>{selectedConnection.login_username || '—'}</dd>{nativeTrial && <><dt>Credential</dt><dd>{selectedConnection.credential_state === 'READY' ? 'Vault ready' : selectedConnection.credential_state === 'UNVERIFIED' ? 'Tersimpan, belum diverifikasi' : 'Isi kredensial melalui Edit / Rekey'}</dd></>}</dl>
-                <div className="connection-inspector-section">OWNERSHIP &amp; ACCESS</div>
-                {nativeTrial ? <NativeObjectSharing key={selectedConnection.connection_id} kind="CONNECTION" id={selectedConnection.connection_id}/> : <div className="studio-ownership-inspector"><span>OWNER / ACCESS</span><OwnershipPicker objectType="CONNECTION" objectId={selectedConnection.connection_id}/></div>}
+                <dl><dt>{selectedConnection.connection_type.toLowerCase() === 'bigquery' ? 'Project' : 'Server'}</dt><dd>{selectedConnection.connection_type.toLowerCase() === 'bigquery' ? selectedConnection.server_host : `${selectedConnection.server_host}:${selectedConnection.server_port}`}</dd>{canManageConnection && <><dt>Username</dt><dd>{selectedConnection.login_username || '—'}</dd></>}{nativeTrial && canManageConnection && <><dt>Credential</dt><dd>{selectedConnection.credential_state === 'READY' ? 'Vault ready' : selectedConnection.credential_state === 'UNVERIFIED' ? 'Tersimpan, belum diverifikasi' : 'Isi kredensial melalui Edit / Rekey'}</dd></>}</dl>
+                {!nativeTrial && <div className="studio-ownership-inspector"><span>OWNER / ACCESS</span><OwnershipPicker objectType="CONNECTION" objectId={selectedConnection.connection_id}/></div>}
               </div>
-              {(!nativeTrial || selectedConnection.effective_role === 'OWNER' || selectedConnection.effective_role === 'ADMIN') && <div className="connection-inspector-dock"><div className="connection-inspector-section">CONNECTION DETAILS</div><div className="u-dataset-inspector-actions connection-inspector-buttons">{nativeTrial ? <>
+              {canManageConnection && <div className="connection-inspector-dock"><div className="connection-inspector-section">CONNECTION DETAILS</div><div className="u-dataset-inspector-actions connection-inspector-buttons">{nativeTrial ? <>
                 {!showArchive && <>
                   <button type="button" className="u-dataset-action" disabled={busy || selectedConnection.is_active} onClick={()=>startEdit(selectedConnection)}>Edit / Rekey</button>
                   <button type="button" className="u-dataset-action" disabled={busy || (!selectedConnection.is_active && selectedConnection.credential_state === 'REKEY_REQUIRED')}

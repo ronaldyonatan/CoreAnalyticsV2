@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import './archive-confirmation.css';
 
-export default function ArchiveConfirmation({ kind, name, onCancel, onConfirm }: {
+import LineageImpact from './LineageImpact';
+import { lineageEnabled } from './lineageLoader';
+export default function ArchiveConfirmation({ kind, name, objectId, onCancel, onConfirm }: {
   kind: 'pipeline' | 'dataset' | 'koneksi';
-  name: string;
+  name: string; objectId?:string;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -11,7 +13,8 @@ export default function ArchiveConfirmation({ kind, name, onCancel, onConfirm }:
   const title = useId();
   const description = useId();
   const [confirmation, setConfirmation] = useState('');
-  const confirmed = confirmation === 'DELETE';
+  const [checking,setChecking]=useState(lineageEnabled&&!!objectId);
+  const confirmed = confirmation === 'DELETE'&&!checking;
 
   useEffect(() => {
     const element = dialog.current;
@@ -28,6 +31,7 @@ export default function ArchiveConfirmation({ kind, name, onCancel, onConfirm }:
     aria-describedby={description} onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); close(onCancel); }}>
     <h2 id={title}>Arsipkan {kind}?</h2>
     <p id={description}><strong>{name}</strong> akan dipindahkan ke Arsip dan dapat dipulihkan.</p>
+    {lineageEnabled&&objectId&&<LineageImpact compact onChecking={setChecking} root={{kind:kind==='koneksi'?'connection':kind,id:objectId,name}}/>}
     <form onSubmit={event => {
       event.preventDefault();
       if (confirmed) close(onConfirm);

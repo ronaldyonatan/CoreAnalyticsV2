@@ -1,0 +1,66 @@
+.impact {
+  --ia:var(--ui-accent,var(--core-accent,#59ccea));
+  --il:color-mix(in srgb,currentColor 19%,transparent);
+  --ip:color-mix(in srgb,var(--ia) 8%,transparent);
+  container-type:inline-size;
+  color:var(--ui-text,var(--core-text,inherit));
+  display:grid; gap:12px; font-size:13px; line-height:1.5; min-width:0;
+  padding:18px; overflow-wrap:anywhere; max-height:100%; overflow:auto;
+}
+.impact * {box-sizing:border-box;min-width:0}
+.impact svg {flex-shrink:0}
+.impact .impact-row,.impact .impact-row strong,.impact label,.impact-path,.impact-filters,.impact-path span,.impact-alert {
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px
+}
+.impact .impact-row {justify-content:space-between}
+.impact .impact-row strong {font-size:16px;letter-spacing:normal}
+.impact .impact-row strong svg,.impact-node svg,.impact-path svg,.impact details summary,.impact-filters b {color:var(--ia)}
+.impact small {display:block;font-size:12px;line-height:1.45;opacity:.82}
+.impact .impact-source b {display:block;font-size:19px}
+.impact .impact-alert {border:1px solid var(--il);border-left:3px solid var(--ia);background:var(--ip);padding:11px 14px;border-radius:8px}
+.impact-alert span {flex:1}
+.impact .impact-alert svg,.impact .impact-warn {color:var(--ui-warning,#efb850)}
+.impact :is(button,select,input) {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;height:auto;
+  padding:7px 11px;max-width:100%;width:auto;background:transparent;color:inherit;
+  border:1px solid var(--il);border-radius:8px;cursor:pointer;font:inherit;letter-spacing:normal;
+  text-transform:none;white-space:normal
+}
+.impact select {max-width:min(330px,75cqi)}
+.impact option {background:var(--ui-panel,#112936);color:var(--ui-text,#ecfbff)}
+.impact input {margin-left:auto;cursor:text}
+.impact button:is(:hover,[aria-pressed=true]) {background:var(--ip);border-color:var(--ia)}
+.impact button:disabled {opacity:.5;cursor:default}
+.impact-grid {display:grid;grid-template-columns:minmax(270px,37%) 1fr;gap:14px}
+.impact-list,.impact-detail,.impact details {border-radius:12px;border:1px solid var(--il);padding:14px}
+.impact-list,.impact-detail {overflow:auto;max-height:clamp(305px,46dvh,620px);scrollbar-width:thin}
+.impact-list>small,.impact-detail>small {font-weight:600;letter-spacing:.09em;margin:4px 0 10px}
+.impact-list button.impact-node {width:100%;text-align:left;gap:12px;margin-bottom:7px;justify-content:flex-start}
+.impact-node span {flex:1;font-weight:600}
+.impact-node span small {font-weight:400}
+.impact-detail {background:radial-gradient(ellipse at top right,var(--ip),transparent 65%)}
+.impact .impact-detail h3 {font-size:20px;line-height:1.2;margin:0;letter-spacing:normal}
+.impact .impact-detail p {margin:6px 0 17px}
+.impact-path {margin:6px 0 16px}
+.impact-path b {background:var(--ip);padding:7px 10px;border-radius:6px}
+.impact-edge {display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--il);padding:10px 0}
+.impact-edge small {width:100%}
+.impact details summary {cursor:pointer;font-weight:600}
+.impact details .impact-row {margin-top:8px}
+.studio-archive-confirmation:has(.impact) {width:min(820px,calc(100% - 32px))}
+.impact.impact-compact {padding:12px 0;gap:8px}
+.impact-compact .impact-source {display:none}
+.impact-compact .impact-list,.impact-compact .impact-detail {max-height:295px}
+@container (max-width:680px){
+  .impact-grid {grid-template-columns:1fr}
+  .impact-grid .impact-list {max-height:210px}
+  .impact input {margin:0;width:100%}
+}
+dialog.impact-dialog {
+  position:fixed;inset:0;width:min(1150px,94vw);max-height:90dvh;overflow:auto;
+  margin:auto;padding:0;background:var(--ui-panel,var(--core-surface-strong,#102337));color:var(--ui-text,var(--core-text,#edfaff));
+  border:1px solid var(--ui-border,var(--core-border,#428097));border-radius:14px;
+}
+.impact-dialog::backdrop {background:#020914a6}
+.impact-dialog-bar {display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:color-mix(in srgb,currentColor 5%,transparent)}
+.impact-dialog-bar strong {color:var(--studio-warning,#e2b65e)}

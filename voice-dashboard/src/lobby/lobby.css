@@ -232,11 +232,6 @@
 .studio-window[data-aurora-deck="v5"] .lobby-folder-management .user-management-root .user-catalog-row td:last-child{border-radius:0 9px 9px 0}
 @media(max-width:767.98px){.studio-window[data-aurora-deck="v5"] .lobby-folder-management .user-catalog-mobile-list{display:grid;gap:5px}}
 .studio-window[data-aurora-deck="v5"] .lobby-folder-management .user-catalog-mobile-row{border:0!important;border-radius:9px;background:linear-gradient(90deg,color-mix(in srgb,var(--core-surface-strong) 67%,transparent),color-mix(in srgb,var(--core-panel) 35%,transparent) 72%,transparent)}
-/* Appearance is a small dropdown alongside the other secondary actions. */
-.lobby-command-tools .lobby-theme-switcher{width:auto}
-.lobby-command-tools .lobby-theme-switcher .ds-theme-trigger{width:auto;min-height:32px;padding:6px 10px;border-color:transparent;background:transparent;color:var(--core-text-secondary);box-shadow:none;font:700 9px ui-monospace,monospace}
-.lobby-command-tools .lobby-theme-switcher .ds-theme-trigger:hover{color:var(--core-primary-strong);background:color-mix(in srgb,var(--core-primary) 9%,transparent)}
-.lobby-command-tools .lobby-theme-switcher .ds-theme-trigger:focus-visible{outline:2px solid var(--core-primary-strong);outline-offset:2px}
 /* Keep registration readable within the folder without a second full-screen panel. */
 .lobby-folder-management .user-registration-view .management-stage{min-height:0!important;overflow:visible!important}
 .lobby-folder-management .user-registration-view .management-page-header{position:relative!important;top:auto!important;min-height:48px!important;padding:7px 12px!important;border:1px solid var(--core-border)!important;border-radius:9px!important}

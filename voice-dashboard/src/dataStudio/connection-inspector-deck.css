@@ -57,3 +57,32 @@
  .studio-window .connections-page.is-connection-list .connection-inspector-body {overflow-y:auto;overscroll-behavior:contain;flex:1 1 0;}
  .studio-window .connections-page.is-connection-list .connection-inspector-dock {flex:0 0 auto;}
 }
+
+.connections-page .connection-access-summary {
+  width:100%;
+  margin-bottom:18px;
+}
+.connections-page .connection-access-summary .ownership-trigger {
+  width:100%;
+  min-width:0;
+  padding:10px 12px;
+  text-align:left;
+  gap:10px;
+  border:1px solid color-mix(in srgb,var(--ci-rule) 60%,transparent);
+  background:color-mix(in srgb,var(--ci-accent) 5%,transparent);
+  color:var(--ci-ink);
+}
+.connections-page .connection-access-summary .ownership-trigger:is(:hover,:focus-visible,[aria-expanded=true]) {
+  border-color:var(--ci-accent);
+}
+.connections-page .connection-access-person {
+  display:grid;
+  flex:1;
+  min-width:0;
+  gap:4px;
+  font-size:13px;
+  overflow-wrap:anywhere;
+}
+.connections-page .connection-access-person small {font-size:10px;color:var(--ci-muted)}
+.connections-page .connection-access-action {display:inline-flex;align-items:center;gap:5px;color:var(--ci-accent);font-size:12px}
+.native-access-popup .connection-access-name {display:block;overflow-wrap:anywhere;margin:8px 0;font-size:13px}

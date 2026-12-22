@@ -1,3 +1,4 @@
+import { coreConfirm } from '../components/coreDialog';
 import { useEffect, useState } from 'react';
 import { CalendarRange, Database, ArrowRight, FileBox } from 'lucide-react';
 import { nativeStoredUrl } from './datasetCatalog';
@@ -96,7 +97,7 @@ export default function DatasetRefresh({id,name,onEdit,onSaved,onBusy}:{
   function update(patch:Partial<Config>){setDraft(v=>v&&({...v,...patch}));setNotice('');setError('');}
   async function save(){
     if(!current||!draft||saving||!valid||!changed)return;
-    if(!incremental && !window.confirm('Beralih ke Full? Pembaruan berikutnya akan mengganti seluruh Parquet dengan hasil query. Pastikan query mencakup semua riwayat.'))return;
+    if(!incremental && !await coreConfirm('Beralih ke Full? Pembaruan berikutnya akan mengganti seluruh Parquet dengan hasil query. Pastikan query mencakup semua riwayat.'))return;
     setSaving(true);onBusy?.(true);setNotice('');setError('');
     try{
       reset(await settings(id,{revision:current.revision,mode:draft.mode,...(incremental?{

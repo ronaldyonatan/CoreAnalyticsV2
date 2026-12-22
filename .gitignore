@@ -42,3 +42,5 @@ CoreAnalyticsData/
 /.release-backups/pg-pool-local/
 *.bak
 *.backup_*
+
+/.release-backups/unified-local/

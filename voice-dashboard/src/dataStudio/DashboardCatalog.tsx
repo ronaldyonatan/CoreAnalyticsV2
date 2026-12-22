@@ -1,3 +1,4 @@
+import { coreConfirm } from '../components/coreDialog';
 import { useCallback, useEffect, useState } from 'react';
 import { readNavigation, writeNavigation } from '../navigationSession';
 import DashboardDesigner from './DashboardDesigner';
@@ -129,7 +130,7 @@ export default function DashboardCatalog({ onDirtyChange, initialDashboardId, in
   };
   const remove = async (draft: Draft) => {
     if (draft.remoteId && (draft.accessLevel ?? 30) < 30) return;
-    if (!window.confirm(`Hapus ${draft.remoteId ? 'dashboard' : 'draft'} “${draft.name.trim() || 'Dashboard baru'}”?`)) return;
+    if (!await coreConfirm(`Hapus ${draft.remoteId ? 'dashboard' : 'draft'} “${draft.name.trim() || 'Dashboard baru'}”?`)) return;
     if (busy) return;
     setBusy(true); setCatalogError('');
     try {

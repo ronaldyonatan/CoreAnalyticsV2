@@ -1,3 +1,4 @@
+import { coreConfirm } from '../components/coreDialog';
 import { useEffect, useState } from 'react';
 import { managementCsrfHeaders } from '../management/managementCsrf';
 import ArchiveConfirmation from './ArchiveConfirmation';
@@ -116,7 +117,7 @@ export function NativeDatasetArchiveButton({ datasetId, name, archived, pipeline
       {archived ? 'Pulihkan dataset' : 'Arsipkan dataset'}
     </button>
     {error && <p className="datasets-catalog-archive-feedback" role="alert">{error}</p>}
-    {confirmation && <ArchiveConfirmation kind="dataset" name={name}
+    {confirmation && <ArchiveConfirmation objectId={datasetId} kind="dataset" name={name}
       onCancel={() => setConfirmation(null)} onConfirm={() => void archive(confirmation.version)}/>}
   </>;
 }
@@ -203,7 +204,7 @@ export default function NativeDatasetSettings({ datasetId, onChanged, onDirtyCha
         if (settings.archived) void save('RESTORE');
         else setConfirmArchive(true);
       }}>{settings.archived ? 'Pulihkan ke katalog' : 'Arsipkan dataset'}</button>
-      {confirmArchive && <ArchiveConfirmation kind="dataset" name={settings.dataset_name}
+      {confirmArchive && <ArchiveConfirmation objectId={datasetId} kind="dataset" name={settings.dataset_name}
         onCancel={() => setConfirmArchive(false)}
         onConfirm={() => { setConfirmArchive(false); void save('ARCHIVE'); }}/>}
       <h3>Riwayat versi</h3>
@@ -211,8 +212,8 @@ export default function NativeDatasetSettings({ datasetId, onChanged, onDirtyCha
         Versi {revision.version} · {revisionLabels[revision.action]} · <time dateTime={revision.created_at}>{new Date(revision.created_at).toLocaleString('id-ID')}</time>
       </li>)}</ul>
     </> : !error && <p role="status">Memuat pengaturan…</p>}
-    {error && <button type="button" className="datasets-action" disabled={busy} onClick={() => {
-      if (dirty && !window.confirm('Buang perubahan pada pengaturan dataset?')) return;
+    {error && <button type="button" className="datasets-action" disabled={busy} onClick={async () => {
+      if (dirty && !await coreConfirm('Buang perubahan pada pengaturan dataset?')) return;
       setError('');
       setNotice('');
       setSettings(null);

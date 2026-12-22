@@ -38,6 +38,8 @@ export default function MarketingLanding({ onLogin }: { onLogin: () => void }) {
   const [activeSection, setActiveSection] = useState<SectionId>('home');
   const [presenting, setPresenting] = useState(false);
   const [showSignUpNotice, setShowSignUpNotice] = useState(false);
+  const signupPreview = import.meta.env.VITE_SIGNUP_PREVIEW === 'YES_LOCAL_ONLY';
+  const signUp = () => signupPreview ? window.location.assign('/?core_view=signup') : setShowSignUpNotice(true);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [analyticsTab, setAnalyticsTab] = useState<'performance' | 'tracking' | 'operations'>('performance');
   const presentingRef = useRef(false);
@@ -140,9 +142,9 @@ export default function MarketingLanding({ onLogin }: { onLogin: () => void }) {
             </button>
           ))}
         </nav>
-        <div className="ca-landing-header-actions">
+        <div className="ca-landing-header-actions" data-signup-preview={signupPreview || undefined}>
           <button type="button" className="ca-landing-link" onClick={onLogin}>Login</button>
-          <button type="button" className="ca-landing-btn ca-landing-btn--primary" onClick={() => setShowSignUpNotice(true)}>Sign Up</button>
+          <button type="button" className="ca-landing-btn ca-landing-btn--primary" onClick={signUp}>Sign Up</button>
           <button type="button" className="ca-landing-mobile-toggle" aria-label="Toggle menu" aria-expanded={mobileMenu} onClick={() => setMobileMenu(value => !value)}>☰</button>
         </div>
       </header>
@@ -323,9 +325,9 @@ export default function MarketingLanding({ onLogin }: { onLogin: () => void }) {
             <p>Connect information, empower decisions, and experience the next generation of business intelligence.</p>
             <div className="ca-landing-cta-row">
               <button type="button" className="ca-landing-btn ca-landing-btn--primary" onClick={onLogin}>Login to CoreAnalytics <span aria-hidden="true">↗</span></button>
-              <button type="button" className="ca-landing-btn ca-landing-btn--secondary" onClick={() => setShowSignUpNotice(true)}>Sign Up</button>
+              <button type="button" className="ca-landing-btn ca-landing-btn--secondary" onClick={signUp}>Sign Up</button>
             </div>
-            <small>CoreAnalyticsV2 preview · Cosmic Black · SaaS signup not yet connected</small>
+            <small>CoreAnalyticsV2 preview · Cosmic Black · {signupPreview ? 'Sign Up with sample data' : 'SaaS signup not yet connected'}</small>
           </div>
         </section>
       </main>

@@ -70,11 +70,11 @@ print(name)
         for filename in ('c1_studio_native_connections_api.py',):
             copy('voice-auth-backend/app/routes/'+filename, backend / filename)
         copy('voice-auth-backend/app/studio_native_runtime.py', backend / 'studio_native_runtime.py')
-        for filename in ('studio_native_sqlserver_query.py','studio_local_sqlserver_query.py','studio_dashboard_designer.py','studio_chart_query.py'):
+        for filename in ('studio_native_query_policy.py','studio_native_sqlserver_query.py','studio_local_sqlserver_query.py','studio_dashboard_designer.py','studio_chart_query.py'):
             copy('voice-auth-backend/app/services/'+filename, backend / filename)
         (backend/'Dockerfile').write_text('FROM coreanalytics-voice-auth:sql-preview-local\n'
             'COPY studio_native_runtime.py /app/app/\nCOPY c1_studio_native_connections_api.py /app/app/routes/\n'
-            'COPY studio_native_sqlserver_query.py studio_local_sqlserver_query.py studio_dashboard_designer.py studio_chart_query.py /app/app/services/\n')
+            'COPY studio_native_query_policy.py studio_native_sqlserver_query.py studio_local_sqlserver_query.py studio_dashboard_designer.py studio_chart_query.py /app/app/services/\n')
         for filename in ('studio_batch_bindings.py','studio_native_pipeline_dispatcher.py','studio_dispatcher.py','studio_local_sqlserver_query.py'):
             copy('voice-auth-backend/app/services/'+filename, worker / filename)
         copy('data-studio-worker/app/batch_sources.py', worker / 'batch_sources.py')

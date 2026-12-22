@@ -15,6 +15,7 @@ from app.services.studio_batch_bindings import bind_run
 
 # Only fixed public codes are retained. Never log raw exceptions, JDBC traces, or source bindings.
 PUBLIC_FAILURE_CODES=frozenset((
+    'STORAGE_QUOTA','QUOTA_CHECK_UNAVAILABLE',
     'WINDOW_EMPTY_REQUIRES_REVIEW','WINDOW_DUPLICATE_KEY','WINDOW_REMOVALS_REQUIRE_REVIEW',
     'WINDOW_SCHEMA_MISMATCH','WINDOW_KEY_MOVED_ACROSS_BOUNDARY','WINDOW_READ_FAILED',
     'WINDOW_BASELINE_CHANGED','WINDOW_UNSUPPORTED','WINDOW_ROW_COUNT_MISMATCH','WINDOW_NULL_KEY_OR_DATE','WINDOW_OUT_OF_RANGE',
@@ -193,6 +194,7 @@ class Dispatcher:
         self.bind=binder or (lambda owner,run_id,graph:bind(owner,run_id,graph,lambda:self.store.heartbeat(self.worker_id,run_id)))
         self.timeout=max(1,min(int(timeout),86400));self.heartbeat_seconds=heartbeat_seconds
         self.window_ingest = None
+        self.storage_guard = None
 
     def once(self):
         if self.window_ingest is not None:
@@ -219,6 +221,10 @@ class Dispatcher:
                 raise ValueError('BATCH_RECOVERY_REQUIRED')
             candidate = None if external else candidate_publication(self,run_id)
             outputs=committed_outputs(self.root,run_id,graph,candidate=candidate)
+            if self.storage_guard:
+                # Recovery may see files from an earlier attempt. Never remove
+                # those when a plan has changed since the original dispatch.
+                self.storage_guard.check()
             if outputs is not None:
                 if external and self.authorize_pipeline is not None:raise ValueError('BATCH_RECOVERY_REQUIRED')
                 if self.authorize_pipeline is not None:
@@ -298,6 +304,8 @@ class Dispatcher:
             if outputs is None:raise ValueError('BATCH_MANIFEST_MISSING')
             if self.authorize_pipeline is not None:
                 self.authorize_pipeline(job['requested_by'],job.get('pipeline_id'),run_id,self.worker_id)
+            if self.storage_guard:
+                self.storage_guard.check(run_id)
             rejected=any((output.get('metrics',{}).get('records_rejected',0) or output.get('metrics',{}).get('records_uncertain',0) or output.get('metrics',{}).get('finalize_failed',False)) for output in outputs)
             self.store.complete(self.worker_id,run_id,'FAILED' if rejected else 'SUCCEEDED',None if rejected and self.authorize_pipeline is not None else outputs,error_code='BATCH_DESTINATION_REJECTED' if rejected else None)
         except Exception as exc:

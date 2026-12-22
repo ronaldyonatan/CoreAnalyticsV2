@@ -1,3 +1,4 @@
+import { coreAlert, coreConfirm } from './components/coreDialog';
 import { grantedRoutes } from './menuAccess';
 import { CompanySourceContext } from './dataStudio/companySource';
 import type { CompanyMode } from './dataStudio/companyPanels';
@@ -8,23 +9,16 @@ import type { CoraVoiceState } from './theme/orbState';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 
-import LoginPortal, { LoginAtmosphere } from './LoginPortal';
+import LoginPortal from './LoginPortal';
+import UniverseScene from './UniverseScene';
 import type { AuthenticatedUser } from './LoginPortal';
 import DashboardManager from './components/DashboardManager';
 import { useVoiceCommand, type LocalVoiceCommands } from './hooks/useVoiceCommand';
 import { ThemeProvider, useTheme } from './theme/ThemeContext';
 import ThemeSwitcher from './components/ThemeSwitcher';
-import VenusAtmosphere from './theme/VenusAtmosphere';
-import SolarEmberAtmosphere from './theme/SolarEmberAtmosphere';
-import SupernovaAtmosphere from './theme/SupernovaAtmosphere';
-import SaturnAtmosphere from './theme/SaturnAtmosphere';
-import WorkspaceStarField from './theme/WorkspaceStarField';
-import './theme/shared-universe-atmosphere.css';
-import { ComponentStyles } from './design-system/ComponentStyles';
 import { DashboardEnvironment } from './design-system/DashboardEnvironment';
 import { getShellComposition, getSurfaceFamily } from './theme/themes';
 import MyAccount from './components/MyAccount';
-import AppReleaseNotes from './components/AppReleaseNotes';
 import VoiceCommandGuide from './components/VoiceCommandGuide';
 import VoiceCommandToggle, { VoiceControlContext } from './components/VoiceCommandToggle';
 import { isCoraWakePhrase, isCoraWakeOnly, isArchive101Command, isIncompleteArchiveCommand } from './voiceCommand/specialArchive';
@@ -56,6 +50,7 @@ import IOLUsage from './components/IOLUsage';
 import UserManagement from './management/UserManagement';
 import GroupManagement from './management/GroupManagement';
 import DataStudioWorkspace from './dataStudio/DataStudioWorkspace';
+import type {AlertTarget} from './components/DataNotifications';
 import Lobby from './lobby/Lobby';
 import EnterpriseArchitecture from './enterpriseArchitecture/EnterpriseArchitecture';
 import { ARCHITECTURE_ROUTE } from './enterpriseArchitecture/access';
@@ -63,27 +58,6 @@ import { checkWorkspaceAccess } from './enterpriseArchitecture/workspaceReposito
 import DashboardFolder from './lobby/DashboardFolder';
 import ExecutiveBriefing from './executiveIntelligence/components/ExecutiveBriefing';
 
-function SharedThemeSky({ themeId }: { themeId: string }) {
-  const sky = useRef<HTMLDivElement>(null);
-  const [paused, setPaused] = useState(false);
-  useEffect(() => {
-    const scene = sky.current?.parentElement;
-    if (!scene) return;
-    const sync = () => setPaused(Boolean(scene.querySelector(
-      '.ea-rkat-dialog[open], .ea-qa-dialog[open], .ea-shell:not([data-preparing])[data-motion="off"], .studio-content[data-paused], .lobby-command-content[data-lobby-folder-open]',
-    )));
-    const observer = new MutationObserver(sync);
-    observer.observe(scene, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'data-motion', 'data-paused', 'data-lobby-folder-open', 'data-preparing'] });
-    sync();
-    return () => observer.disconnect();
-  }, []);
-  return <div ref={sky} className="core-shared-universe-atmosphere" data-paused={paused || undefined} aria-hidden="true">
-    <div className="core-shared-sky-layer">
-      {themeId === 'solaris' ? <VenusAtmosphere paused={paused} /> : themeId === 'lunar-dawn' ? <SolarEmberAtmosphere paused={paused} /> : themeId === 'jec-skywave' ? <SupernovaAtmosphere paused={paused} /> : themeId === 'saturn-veil' ? <SaturnAtmosphere paused={paused} /> : <LoginAtmosphere paused={paused} motionRate={.75} auroraLightweight sharedStars />}
-    </div>
-    <WorkspaceStarField paused={paused} />
-  </div>;
-}
 import { queueExecutiveBriefingAutoRun } from './executiveIntelligence/engine/executiveBriefingTrigger';
 
 interface HealthcareItem {
@@ -555,6 +529,7 @@ function AppContent() {
   const [revenueVoiceRequest, setRevenueVoiceRequest] = useState<{ transcript: string }>();
   const [openStudioDesigner, setOpenStudioDesigner] = useState(false);
   const [designerTarget, setDesignerTarget] = useState<string | undefined>();
+  const [alertTarget,setAlertTarget] = useState<AlertTarget>();
   const [designerTargetNative, setDesignerTargetNative] = useState(false);
   const [dashboardFolderOrigin, setDashboardFolderOrigin] = useState<DOMRect | null>(null);
   const [universeWarp, setUniverseWarp] = useState(false);
@@ -617,6 +592,14 @@ function AppContent() {
         if (!alive) return;
         const cached = readStoredAuthenticatedUser();
         if (!verified) {
+          if (import.meta.env.VITE_LOCAL_ORGANIZATIONS==='YES_LOCAL_ONLY'
+              && new URLSearchParams(location.search).get('core_view')==='login'
+              && new URLSearchParams(location.search).get('mode')!=='manual') {
+            const {organizationApi}=await import('./marketing/organizationApi');
+            const profile=await organizationApi('session',{}).catch(()=>null);
+            if (!alive) return;
+            if (profile) { location.replace('/?core_view=organization'); return; }
+          }
           setAuthenticatedUser(null);
           setIsLoggedIn(false);
           localStorage.removeItem('core_authenticated_user');
@@ -730,10 +713,18 @@ function AppContent() {
     if (isStaticTheme || window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.ea-shell[data-motion="off"]')) { setLobbyPage('home'); return; }
     setArchitectureReturning('travel');
   }, [architectureReturning, architectureEntering, isStaticTheme]);
-  const enterStudio = useCallback(() => {
+  useEffect(() => {
+    if (!isLoggedIn || lobbyPage !== 'app' || effectiveRoute !== 'data_studio') setAlertTarget(undefined);
+  }, [isLoggedIn,lobbyPage,effectiveRoute]);
+  const enterStudio = useCallback((target?:AlertTarget) => {
     if (studioEntering || studioReturning || warping.current || !canAccess('data_studio')) return;
     setDesignerTarget(undefined);
     setOpenStudioDesigner(false);
+    if (target) {
+      setAlertTarget(target);
+      navigateTo('data_studio');
+      return;
+    }
     if (isStaticTheme || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { navigateTo('data_studio'); return; }
     setStudioEntering('prepare');
   }, [studioEntering, studioReturning, canAccess, isStaticTheme, navigateTo]);
@@ -1373,7 +1364,7 @@ function AppContent() {
       const data = await response.json().catch(() => null);
       if (!response.ok || data?.success !== true || data?.code !== 'LOGGED_OUT') throw new Error('LOGOUT_FAILED');
     } catch {
-      window.alert(getAppLanguage() === 'id'
+      await coreAlert(getAppLanguage() === 'id'
         ? 'Logout gagal. Sesi belum dipastikan berakhir; periksa koneksi lalu coba lagi.'
         : 'Sign out failed. The session may still be active; check your connection and try again.');
       logoutInFlight.current = false;
@@ -1403,6 +1394,7 @@ function AppContent() {
       // Reactive identity and widget state are cleared even when storage is unavailable.
     }
     logoutInFlight.current = false;
+    return true;
   }, [stopListening, closeCora]);
 
   // Healthcare master. Kept as a reusable callback so the dashboard can retry
@@ -1617,10 +1609,19 @@ function AppContent() {
     <VoiceControlContext.Provider value={{ isListening, isEnabled, toggleListening: toggleVoice, status: voiceStatus, coraWake }}>
       {archiveVoiceFeedback}
       {showWorkspace && createPortal(
-        <div className="core-universe-scene">
-          <ComponentStyles name="login-gateway" />
-          <SharedThemeSky themeId={themeId} />
+        <UniverseScene>
           {showLobby && <Lobby
+            onOrganizationLogin={import.meta.env.VITE_LOCAL_ORGANIZATIONS==='YES_LOCAL_ONLY' ? async ()=>{
+              const id = getAppLanguage() === 'id';
+              if (!await coreConfirm(id
+                ? 'Keluar dari akun ini untuk masuk dengan email organisasi?'
+                : 'Sign out of this account to sign in with your organization email?', {
+                  icon: 'organization',
+                  title: id ? 'Masuk ke organisasi' : 'Organization sign-in',
+                  confirmLabel: id ? 'Keluar dan lanjutkan' : 'Sign out and continue',
+                })) return;
+              if (await handleResetToLogin()) location.replace('/?core_view=login&mode=manual');
+            }:undefined}
             architectureEntering={architectureEntering || Boolean(studioEntering)}
             architectureReturning={architectureReturning || studioReturning}
             onArchitecture={canArchitecture ? enterArchitecture : undefined}
@@ -1645,15 +1646,19 @@ function AppContent() {
             onManageGroups={canAccess('group_management') ? openGroupManagement : undefined}
             onManageUsers={canAccess('user_management') ? openUserManagement : undefined}
             openDesigner={openStudioDesigner}
+            initialAlert={alertTarget}
             initialDashboardId={designerTarget}
             initialDashboardNative={designerTargetNative}
+            profile={authenticatedUser ? {
+              name:authenticatedUser.display_name || authenticatedUser.username,
+              userId:authenticatedUser.user_id, detail:authenticatedUser.username
+            } : undefined}
             tourUserId={authenticatedUser?.user_id}
             authorizedRoutes={authorizedRouteList}
             transition={studioReturning || studioEntering}
             onExit={returnFromStudio}
           />}
-          <AppReleaseNotes workspace />
-        </div>, document.body
+        </UniverseScene>, document.body
       )}
       {universeWarp && createPortal(<div className="universe-warp" style={lobbyPage === 'architecture' ? { zIndex: 12001 } : undefined} aria-hidden="true"><div className="universe-warp-rays"/><div className="universe-warp-core"/></div>, document.body)}
       <MyAccount

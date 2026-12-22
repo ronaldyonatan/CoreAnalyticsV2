@@ -10,6 +10,9 @@ from pyspark import StorageLevel
 class BatchProgress:
     def __init__(self, root, run_id, actor):
         self.actor = str(uuid.UUID(actor))
+        # Shared API reads only this tenant's progress files, never its Parquet volume.
+        if (root / '.progress').is_dir() and not (root / '.progress').is_symlink():
+            root = root / '.progress'
         self.root = root
         self.path = root / f'.flow-{run_id}.json'
         self.nodes = {}

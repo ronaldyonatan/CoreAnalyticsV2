@@ -132,7 +132,12 @@ def read_sources(spark,definitions,root,staging=None):
                 except (ValueError,TypeError,AttributeError):
                     raise BatchError('QUERY_SOURCE_CONFIGURATION_INVALID') from None
                 login = os.getenv('STUDIO_DATASET_QUERY_EXECUTION_LOGIN','')
-                if requested != allowed or not login or item['execution_login'] != login:
+                if native_trial and requested != allowed and Path('/run/studio/sql-query-logins.json').is_file():
+                    from app.studio_native_query_policy import additional_logins
+                    login = additional_logins().get(requested)
+                elif requested != allowed:
+                    raise BatchError('QUERY_SOURCE_CONFIGURATION_INVALID')
+                if not login or item['execution_login'] != login:
                     raise BatchError('QUERY_SOURCE_CONFIGURATION_INVALID')
                 if 'identity_mode' in item and (item['identity_mode'] != 'connection' or not isinstance(item['username'], str) or item['username'].casefold() != login.casefold()):
                     raise BatchError('QUERY_SOURCE_CONFIGURATION_INVALID')

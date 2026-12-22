@@ -1,0 +1,19 @@
+# Additional override for local Docker Desktop only.
+services:
+  voice-auth:
+    networks:
+      default: {}
+      studio-bridge: {}
+    environment:
+      CORE_LOCAL_STUDIO_BRIDGE: YES_LOCAL_ONLY
+    volumes:
+      - ./.release-backups/unified-local/bridge:/run/tenant-services:ro
+      - ${CORE_LOCAL_QUERY_POLICY:-./scripts/unified-studio/empty-sql-logins.json}:/run/studio/sql-query-logins.json:ro
+  studio-worker:
+    image: coreanalytics-studio-worker:sql-policy-local
+    volumes:
+      - ${CORE_LOCAL_QUERY_POLICY:-./scripts/unified-studio/empty-sql-logins.json}:/run/studio/sql-query-logins.json:ro
+networks:
+  studio-bridge:
+    external: true
+    name: ca-local-studio-bridge

@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react';
+import { sqlQueryError } from './sqlQueryError';
+import { useEffect, useRef, useState } from 'react';
+import LineageImpact from './LineageImpact';
+import { lineageEnabled } from './lineageLoader';
 import SqlQueryWorkbench from './SqlQueryWorkbench';
 import { nativeConnectionsBase, nativeStoredUrl } from './datasetCatalog';
 import type { SqlRelation } from './sqlCompletionScope';
@@ -15,8 +18,8 @@ async function request(url:string, method='GET', body?:unknown, signal?:AbortSig
   return result.data;
 }
 
-export default function NativeSQLQueryDetails({datasetId, pending, onDirtyChange, onChanged}: {
-  datasetId:string; pending:boolean; onDirtyChange:(dirty:boolean)=>void; onChanged?:()=>Promise<void>;
+export default function NativeSQLQueryDetails({datasetId, datasetName, pending, onDirtyChange, onChanged}: {
+  datasetId:string; datasetName:string; pending:boolean; onDirtyChange:(dirty:boolean)=>void; onChanged?:()=>Promise<void>;
 }) {
   const [definition,setDefinition]=useState<Definition|null>(null);
   const [query,setQuery]=useState('');
@@ -24,6 +27,7 @@ export default function NativeSQLQueryDetails({datasetId, pending, onDirtyChange
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
+  const previewRevision=useRef(0);
   const [editing,setEditing]=useState(false);
   const url=`${nativeStoredUrl(datasetId)}/sql-query`;
   useEffect(()=>{
@@ -42,7 +46,8 @@ export default function NativeSQLQueryDetails({datasetId, pending, onDirtyChange
   async function runPreview() {
     if(!definition || !query.trim() || busy) return;
     setBusy(true);setError('');setPreview(null);
-    try { setPreview(await request(`${nativeConnectionsBase}/${encodeURIComponent(definition.connection_id)}/sql-query-preview`,'POST',{query})); }
+    const revision=++previewRevision.current;
+    try { const result=await request(`${nativeConnectionsBase}/${encodeURIComponent(definition.connection_id)}/sql-query-preview`,'POST',{query}); if(revision===previewRevision.current)setPreview(result); }
     catch(err) {setError(err instanceof Error ? err.message : 'QUERY_PREVIEW_UNAVAILABLE');}
     finally {setBusy(false);}
   }
@@ -62,17 +67,17 @@ export default function NativeSQLQueryDetails({datasetId, pending, onDirtyChange
   }
   const message=error==='NATIVE_DATASET_VERSION_CONFLICT' ? 'Query telah diubah di sesi lain. Muat ulang dataset sebelum menyimpan.'
     : error==='NATIVE_DATASET_JOB_ACTIVE' ? 'Tunggu ingest yang sedang berjalan selesai sebelum mengubah query.'
-    : error.startsWith('QUERY_LOCAL_') ? 'Gunakan SELECT dan JOIN langsung pada tabel dalam database connection ini.'
-    : error ? `Permintaan tidak dapat diselesaikan: ${error}.` : '';
+    : error ? sqlQueryError(error) ?? `Permintaan tidak dapat diselesaikan: ${error}.` : '';
   return <section className="dataset-overview-panel" aria-label="Query dataset">
     <h2>SQL Query</h2>
     <p>Perubahan disimpan sebagai versi baru dan data diperbarui melalui ingest.</p>
     {!definition && !error && <p role="status">Memuat query…</p>}
     {definition && !editing && <><pre className="dataset-saved-query" aria-label="Query tersimpan"><code>{definition.query}</code></pre>
       <button type="button" className="datasets-action" disabled={busy || pending} onClick={()=>{setEditing(true);setNotice('');setError('');}}>Edit query</button></>}
-    {definition && editing && <><SqlQueryWorkbench value={query} onChange={value=>{setQuery(value);setPreview(null);onDirtyChange(value!==definition.query);}}
+    {definition && editing && <><SqlQueryWorkbench value={query} onChange={value=>{previewRevision.current++;setQuery(value);setPreview(null);onDirtyChange(value!==definition.query);}}
       onRun={()=>void runPreview()} busy={busy} preview={preview} knownColumns={preview?.columns ?? []} sourceColumns={{}} sources={[]}
       searchColumns={search} connectionType="sqlserver" error={message} usesConnectionCredentials saveAvailable nativeReadonlyTrial/>
+      {lineageEnabled&&<LineageImpact compact queryEdit previewColumns={preview?.columns} root={{kind:'dataset',id:datasetId,name:datasetName}}/>}
       <div className="ea-actions"><button type="button" className="datasets-action" disabled={busy} onClick={()=>{setQuery(definition.query);setPreview(null);setEditing(false);setError('');onDirtyChange(false);}}>Batal</button><button type="button" className="datasets-action" disabled={busy || pending || !query.trim() || query===definition.query} onClick={()=>void save()}>{busy ? 'Menyimpan…' : 'Save changes & refresh data'}</button></div></>}
     {definition && pending && <p role="status">Tunggu ingest yang sedang berjalan selesai sebelum mengubah query.</p>}
     {!definition && message && <p role="alert">{message}</p>}{notice && <p role="status">{notice}</p>}

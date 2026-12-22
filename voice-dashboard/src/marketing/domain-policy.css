@@ -1,0 +1,21 @@
+.su-page .org-domains {
+  display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr);
+  padding:18px;border:1px solid var(--su-border);border-radius:14px;
+  background:var(--su-tint);overflow-wrap:anywhere;
+}
+.org-domains :is(strong,span),.org-domain-line {display:flex;gap:8px;align-items:center;color:var(--su-cyan)}
+.org-domains p {margin:0;font-size:13px;line-height:1.5}
+.org-domains .org-domain-line {justify-content:space-between;flex-wrap:wrap}
+.org-domains label,.org-domain-record,.ol-add-user .ol-address {display:grid;gap:7px;min-width:0;font-size:14px}
+.org-domains label input {max-width:420px}
+.org-domains .su-back {justify-self:start}
+.org-domain-record code {white-space:normal;overflow-wrap:anywhere;user-select:all;padding:8px;border-radius:6px;background:var(--core-bg,#031423);color:var(--core-text,#fff)}
+.ol-address>div {display:flex;align-items:center;gap:6px;min-width:0}
+.ol-address input {flex:1;width:0}
+.ol-address b,.ol-address select {color:var(--su-cyan);overflow-wrap:anywhere;max-width:62%}
+.ol-address small[role=alert] {color:var(--core-danger,#ef7777)}
+@media (max-width:540px) {
+  .ol-address>div {flex-direction:column;align-items:stretch}
+  .ol-address input,.ol-address select {flex:none;width:100%;max-width:100%}
+  .ol-address b {align-self:flex-end;max-width:100%}
+}

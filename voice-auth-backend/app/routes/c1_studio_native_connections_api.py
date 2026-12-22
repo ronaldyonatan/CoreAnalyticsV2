@@ -22,6 +22,7 @@ from app.services.identity_pg_connection import identity_connect
 from app.services.identity_pg_repository import identity_pg
 from app.services.session_security import current_session
 from app.services import studio_native_stored
+from app.services.studio_native_query_policy import approved_connections
 from app.services.studio_row_access_policy import (
     RowRestriction, parse_resolved_policy, text_column_predicate, validate_policy_spec,
 )
@@ -231,7 +232,19 @@ def index():
         raise ValueError("NATIVE_CONNECTION_INVALID")
     if visibility == "archived":
         return _result(call(actor, "LIST", fields={"visibility": visibility}))
-    return _result(call(actor, "LIST"))
+    result = call(actor, "LIST")
+    # Send only a capability on visible connections, never the execution login.
+    if result.get('success') is True:
+        allowed = approved_connections()
+        for row in result['data']:
+            key = str(row['connection_id']).lower()
+            row['sql_query_enabled'] = bool(
+                key in allowed
+                and (row.get('connector_type') or row.get('connection_type') or '').lower() == 'sqlserver'
+                and (not allowed[key] or row.get('login_username') == allowed[key])
+                and os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_PREVIEW') == 'YES_LOCAL_ONLY'
+                and os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_SAVE') == 'YES_LOCAL_ONLY')
+    return _result(result)
 
 
 @native_connections_bp.post("/<uuid:connection_id>/archive")
@@ -452,10 +465,15 @@ def source_sharing(kind, object_id):
     if request.args:
         principal_type = request.args.get("principal_type")
         search = request.args.get("search", "").strip()
-        if (set(request.args) != {"principal_type", "search"} or principal_type not in ("USER", "GROUP")
+        fields = {"principal_type", "search"}
+        if request.args.get("purpose") == "transfer" and kind in ("CONNECTION", "DATASET") and principal_type == "USER":
+            fields.add("purpose")
+        if (set(request.args) != fields or principal_type not in ("USER", "GROUP")
                 or not 2 <= len(search) <= 100):
             raise ValueError("NATIVE_DATASET_INPUT_INVALID")
         command = {"action": "DIRECTORY", "principal_type": principal_type, "search": search}
+        if "purpose" in fields:
+            command["purpose"] = "transfer"
     payload = json.dumps(command, separators=(",", ":"), ensure_ascii=False)
     epoch, nonce = int(time.time()), uuid.uuid4()
     message = f"studio-source-sharing-v1|{actor}|{kind}|{object_id}|{epoch}|{nonce}|{payload}"
@@ -628,7 +646,8 @@ def save_sql_query_dataset(connection_id):
     if (os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_SAVE') != 'YES_LOCAL_ONLY'
             or os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_PREVIEW') != 'YES_LOCAL_ONLY'):
         return _respond({'success': False, 'code': 'QUERY_DATASET_NOT_READY'}, 503)
-    if str(connection_id).lower() != os.getenv('STUDIO_DATASET_QUERY_CONNECTION_ID', '').strip().lower():
+    allowed = approved_connections()
+    if str(connection_id) not in allowed:
         return _respond({'success': False, 'code': 'QUERY_CONNECTION_NOT_ENABLED'}, 403)
     body = request.get_json(silent=True)
     if (not isinstance(body, dict) or set(body) != {'dataset_name', 'description', 'query'}
@@ -644,6 +663,8 @@ def save_sql_query_dataset(connection_id):
     if target.get('connector_type') != 'sqlserver':
         raise ValueError('QUERY_SOURCE_UNSUPPORTED')
     from app.services.studio_local_sqlserver_query import verify_local_base_tables
+    if allowed[str(connection_id)] and target.get('login_username') != allowed[str(connection_id)]:
+        return _respond({'success': False, 'code': 'QUERY_CONNECTION_NOT_ENABLED'}, 403)
     with _source_policy():
         verify_local_base_tables(_target(target), body['query'])
     from app.services.studio_native_sqlserver_preview import preview
@@ -666,7 +687,8 @@ def stored_sql_query(dataset_id):
     if current.get('success') is not True:
         return _result(current)
     connection = current['data']['connection_id']
-    if connection.lower() != os.getenv('STUDIO_DATASET_QUERY_CONNECTION_ID', '').strip().lower():
+    allowed = approved_connections()
+    if connection.lower() not in allowed:
         return _respond({'success': False, 'code': 'QUERY_CONNECTION_NOT_ENABLED'}, 403)
     if request.method == 'GET':
         return _result(current)
@@ -682,6 +704,8 @@ def stored_sql_query(dataset_id):
     target = _runtime_body(record, connection)
     if target.get('connector_type') != 'sqlserver':
         raise ValueError('QUERY_SOURCE_UNSUPPORTED')
+    if allowed[connection.lower()] and target.get('login_username') != allowed[connection.lower()]:
+        return _respond({'success': False, 'code': 'QUERY_CONNECTION_NOT_ENABLED'}, 403)
     with _source_policy():
         verify_local_base_tables(_target(target), body['query'])
     from app.services.studio_native_sqlserver_preview import preview

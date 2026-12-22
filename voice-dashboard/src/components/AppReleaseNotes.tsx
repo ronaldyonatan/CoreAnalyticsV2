@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { History, X } from 'lucide-react';
 import { APP_RELEASE, RELEASE_HISTORY, RELEASE_HISTORY_NOTE, formatReleaseDate } from '../release/release-notes';
 import { ENGLISH_RELEASES } from '../release/release-notes-en';
 import useSpotlightLanguage from '../onboarding/spotlightLanguage';
@@ -18,7 +19,6 @@ export default function AppReleaseNotes({ workspace = false }: { workspace?: boo
   const t = (id: string, english: string) => en ? english : id;
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const summaryId = useId();
   const pickerId = useId();
   const historyId = useId();
   const [selectedVersion, setSelectedVersion] = useState(APP_RELEASE.version);
@@ -39,7 +39,24 @@ export default function AppReleaseNotes({ workspace = false }: { workspace?: boo
       aria-label={t(`Versi aplikasi ${APP_RELEASE.version}, lihat riwayat pembaruan`, `Application version ${APP_RELEASE.version}, view release history`)}
       title={t('Lihat catatan rilis', 'View release notes')}
       aria-haspopup="dialog"
-      onClick={() => { setSelectedVersion(APP_RELEASE.version); setVisibleCount(VERSION_PAGE_SIZE); dialog.current?.showModal(); }}
+      onClick={event => {
+        const folder = dialog.current;
+        if (!folder || folder.open) return;
+        setSelectedVersion(APP_RELEASE.version);
+        setVisibleCount(VERSION_PAGE_SIZE);
+        folder.showModal();
+        folder.querySelector('.ds-release-sidebar')?.scrollTo(0, 0);
+        folder.querySelector('.ds-release-content')?.scrollTo(0, 0);
+        if (document.documentElement.dataset.performance === 'static' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const badge = event.currentTarget.getBoundingClientRect();
+        const target = folder.getBoundingClientRect();
+        const x = badge.left + badge.width / 2 - target.left - target.width / 2;
+        const y = badge.top + badge.height / 2 - target.top - target.height / 2;
+        folder.animate([
+          { transform: `translate(${x}px, ${y}px) scale(.06)`, opacity: .7 },
+          { transform: 'none', opacity: 1 },
+        ], { duration: 240, easing: 'cubic-bezier(.22,.68,.16,1)' });
+      }}
     >
       {APP_RELEASE.version}
     </button>
@@ -47,28 +64,22 @@ export default function AppReleaseNotes({ workspace = false }: { workspace?: boo
       ref={dialog}
       className="ds-release-dialog"
       aria-labelledby={titleId}
-      aria-describedby={summaryId}
       onClick={(event) => {
         if (event.target !== event.currentTarget) return;
         const rect = event.currentTarget.getBoundingClientRect();
         if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) event.currentTarget.close();
       }}
     >
-      <div className="ds-release-header">
-        <div className="ds-release-heading">
-          <span className="ds-release-mark" aria-hidden="true">
-            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8M5.6 18.4l2.8-2.8m7.2-7.2 2.8-2.8" /><circle cx="12" cy="12" r="3.5" /></svg>
-          </span>
-          <div>
-            <p className="ds-release-eyebrow">COREANALYTICS</p>
-            <h2 id={titleId}>{t('Catatan rilis', 'Release notes')}</h2>
-            <p id={summaryId} className="ds-release-intro">{t('Temukan fitur baru, peningkatan, dan perbaikan di setiap versi.', 'Discover new features, improvements, and fixes in each release.')}</p>
-          </div>
+      <header className="studio-window-header ds-release-header">
+        <div className="studio-window-heading">
+          <History size={16} aria-hidden="true"/>
+          <h2 id={titleId}>{t('Catatan rilis', 'Release notes')}</h2>
+          <span className="ds-release-tab-version">v{release.version}</span>
         </div>
-        <button type="button" className="ds-release-close" aria-label={t('Tutup catatan perubahan', 'Close release notes')} onClick={() => dialog.current?.close()} autoFocus>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        <button type="button" className="studio-window-close ds-release-close" aria-label={t('Tutup catatan rilis', 'Close release notes')} onClick={() => dialog.current?.close()} autoFocus>
+          <X size={16} aria-hidden="true"/>
         </button>
-      </div>
+      </header>
       <div className="ds-release-layout">
         <aside className="ds-release-sidebar" aria-label={t('Riwayat versi aplikasi', 'Application version history')}>
           <p className="ds-release-nav-label">{t('RIWAYAT VERSI', 'VERSION HISTORY')}</p>

@@ -49,6 +49,9 @@ def configuration(environ):
 
 
 def check_privileges(conn, *, expected_database='coreanalytics', expected_role=WORKER_ROLE, direct_sources=False):
+    if os.getenv('CA_SHARED_SLOT'):
+        from local_profile import DATABASE, WORKER
+        expected_database, expected_role = DATABASE, WORKER
     # Fail closed if the credential is not the designated restricted login.
     row = conn.execute('''
         SELECT current_database(),current_user,session_user,

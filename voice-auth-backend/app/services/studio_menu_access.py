@@ -43,6 +43,10 @@ def allowed_menus(blueprint, endpoint, method, kind):
                         'update_dataset_settings', 'dataset_pdp_draft', 'dataset_pdp_state',
                         'dataset_pdp_directory', 'refresh_stored_dataset'):
             return (DATASETS,)
+    if blueprint == 'dataset_refresh' and endpoint == 'lineage':
+        return (DATASETS, PIPELINES, CONNECTIONS) if read else (DATASETS,)
+    if blueprint == 'dataset_refresh' and endpoint in ('dataset_health','dataset_duplicates','dataset_analyze','saved_analysis'):
+        return (DATASETS,)
     if blueprint == 'dataset_refresh':
         return (DATASETS, SCHEDULER)
     if blueprint == 'historical_validation':

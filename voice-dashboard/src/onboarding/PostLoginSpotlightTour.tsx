@@ -42,7 +42,7 @@ const POST_COPY: Record<SpotlightLanguage, Record<PostLoginTourStepId, {title:st
     'studio-charts': {title:'Chart Library',description:'Buat dan kelola chart serta filter yang dapat digunakan pada dashboard.'},
     'studio-designer': {title:'Dashboard Designer',description:'Tata chart, filter, dan konten dalam dashboard, lalu simpan dan kelola aksesnya.'},
     'studio-scheduler': {title:'Scheduler',description:'Kelola jadwal serta pantau riwayat proses dataset dan pipeline.'},
-    'studio-finish': {title:'Data Studio siap digunakan',description:'Pilih modul untuk mulai bekerja. Gunakan tombol Tur di Data Studio untuk mengulang panduan ini.'},
+    'studio-finish': {title:'Data Studio siap digunakan',description:'Pilih modul untuk mulai bekerja. Pilih Lainnya (⋯) → Tur untuk mengulang panduan ini.'},
     finish: {title:'Siap menjelajah',description:'Anda sudah mengenal ruang utama CoreAnalytics. Gunakan Tur aplikasi di Lobby untuk membuka panduan ini kembali.',tip:'Menu yang ditampilkan mengikuti hak akses akun Anda.'},
   },
   en: {
@@ -63,7 +63,7 @@ const POST_COPY: Record<SpotlightLanguage, Record<PostLoginTourStepId, {title:st
     'studio-charts': {title:'Chart Library',description:'Create and manage charts and filters for dashboards.'},
     'studio-designer': {title:'Dashboard Designer',description:'Arrange charts, filters, and content in a dashboard, then save it and manage its access.'},
     'studio-scheduler': {title:'Scheduler',description:'Manage schedules and review dataset and pipeline run history.'},
-    'studio-finish': {title:'Data Studio is ready',description:'Choose a module to get started. Use the Tour button in Data Studio to replay this guide.'},
+    'studio-finish': {title:'Data Studio is ready',description:'Choose a module to get started. Choose More (⋯) → Tour to replay this guide.'},
     finish: {title:'Ready to explore',description:'You have seen the main CoreAnalytics spaces. Use the application tour in the Lobby to replay this guide.',tip:'The menus shown follow your account permissions.'},
   },
 };

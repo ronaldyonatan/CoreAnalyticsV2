@@ -1,3 +1,4 @@
+import { coreConfirm } from '../components/coreDialog';
 import {  UniverseTable , UniverseToolbar } from '../design-system/components/universe';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { pipelineApi, pipelineMessage, pipelineUuid } from './pipelineMetadata';
@@ -98,7 +99,7 @@ export default function JobMonitor({ onExplore, onExploreSource, onOpenCanvas, v
     setSelectedRun(mostRecent.run_id); setDetailLoading(true);
   }, [mostRecent?.run_id, selectedRun, view, jobsLoading]);
   async function cancel(id: string) {
-    if (!window.confirm('Batalkan job yang sedang berjalan?')) return;
+    if (!await coreConfirm('Batalkan job yang sedang berjalan?')) return;
     setBusy(id);
     try { await pipelineApi('/jobs/' + pipelineUuid(id) + '/cancel', {}); setAttempt(v => v + 1); }
     catch (err) { setError(pipelineMessage(err)); } finally { setBusy(''); }

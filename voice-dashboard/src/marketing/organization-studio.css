@@ -1,0 +1,58 @@
+.ol-page .ol-folder.ol-studio {width:min(1150px,96vw)}
+.ol-studio .su-content {min-height:min(640px,84dvh)}
+.os-root {display:grid;gap:10px;min-width:0}
+.os-root .os-bar,.os-root nav,.os-root .os-inline,.os-children {display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.os-root .os-bar {justify-content:space-between}
+.os-root .os-inline {color:#b4d5e4;font-size:13px}
+.os-root nav button,.os-root .os-item {display:flex;gap:9px;padding:12px 14px;align-items:center;border:1px solid transparent;border-radius:10px;background:#071b2e;color:#cbe7fd;font-size:14px;min-height:44px}
+.os-root nav button b {color:var(--su-cyan);font:600 12px ui-monospace,monospace}
+.ol-studio .os-root button[aria-pressed=true],.os-root button[aria-pressed]:hover {border-color:#60dbff;background:#123e57;color:#f1faff}
+.os-root .os-grid {display:grid;grid-template-columns:minmax(220px,25%) minmax(0,1fr);gap:26px;border:0;border-top:1px solid var(--su-border);min-width:0;margin:0;padding:20px 0 0;min-height:365px}
+.os-grid aside,.os-grid section,.os-grid form,.os-grid label,.os-grid .os-file {display:flex;flex-direction:column;align-items:stretch;gap:16px;min-width:0}
+.os-grid aside {gap:9px;padding-right:18px;border-right:1px solid var(--su-border);max-height:54dvh;overflow:auto}
+.os-grid aside .su-back {justify-content:center;flex-shrink:0}
+.os-root .os-item {align-items:flex-start;text-align:left;flex-direction:column;gap:5px;flex-shrink:0}
+.os-item span,.os-preview th span {color:#a1c5db;font-size:12px;font-weight:400;display:block}
+.ol-studio .os-grid h2 {font-size:23px;font-weight:600;letter-spacing:-.03em;color:#eef9ff;margin:0}
+.os-grid label {gap:6px}
+.os-grid form {max-width:610px}
+.os-grid form button {align-self:flex-start}
+.os-grid .os-file {border-radius:12px;border:1px dashed #47819f;padding:15px;gap:10px;background:#071c31}
+.os-grid input[type=file] {height:auto;padding:9px;font-size:13px}
+.os-grid input::file-selector-button {background:#145071;color:#f4fcff;border:none;border-radius:6px;padding:7px 10px;cursor:pointer;margin-right:10px}
+.os-grid .os-selects {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:12px}
+.os-grid details summary {cursor:pointer;color:var(--su-cyan);font-size:14px;margin-bottom:10px}
+.os-grid details button {margin-top:10px}
+.os-grid .os-preview {border:1px solid var(--su-border);border-radius:12px;overflow:auto;max-height:36dvh}
+.os-preview table {border-collapse:collapse;width:100%;text-align:left;color:#e1f2ff;font-size:14px;font-variant-numeric:tabular-nums}
+.os-preview :is(th,td) {padding:11px 15px;white-space:nowrap}
+.os-preview th {background:#103952;position:sticky;top:0;color:#a7efff}
+.os-preview tr:nth-child(even) {background:#0d2b43}
+.os-preview td {border-top:1px solid #223e54}
+@media(max-width:760px) {
+  .os-root .os-grid {grid-template-columns:minmax(0,1fr);gap:18px}
+  .os-grid aside {max-height:160px;padding:0;border-right:0}
+  .os-root nav {gap:6px}
+  .os-root nav button {font-size:12px;padding:8px;gap:6px}
+  .os-root .os-bar>label {max-width:100%}
+  .os-root .os-inline {gap:6px}
+}
+.ol-page .ol-folder.ol-studio {width:min(1260px,96vw)}
+.os-root nav {gap:6px}
+.os-root nav button {font-size:13px;padding:10px}
+.os-tools .os-flow,.os-tools .os-legend,.os-tools .os-keys {display:flex;align-items:center;flex-wrap:wrap;gap:10px;color:#85dff6;font-size:13px}
+.os-tools .os-flow span,.os-legend span {background:#10334e;border:1px solid #24627e;padding:9px 12px;border-radius:10px;color:#d7f3ff}
+.os-tools .os-keys {max-height:190px;overflow:auto}
+.os-tools label.ol-check {flex-direction:row;align-items:center;background:#092238;padding:6px 10px;border-radius:7px}
+.os-tools .os-plot {height:clamp(200px,32dvh,360px);width:100%;min-width:0;flex-shrink:0}
+.os-legend i {display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px}
+.os-history,.os-history details>div,.os-diffs {display:grid;gap:10px;min-width:0}
+.os-history details {border:1px solid var(--su-border);border-radius:12px;background:#081e32;padding:14px}
+.os-history summary {font-size:13px}
+.os-history details:not([open]) summary {margin:0}
+.os-history [data-state=failed],.os-history [data-state=invalid] {color:#ffadb2}
+.os-history [data-state=changes],.os-history [data-state=running] {color:#ffcd71}
+.os-history [data-state=done],.os-history [data-state=clean] {color:#75efbc}
+.os-diffs span {display:block;padding-left:14px;color:#c9edff}
+.os-grid section>* {min-width:0}
+.os-tools input[type=time] {color-scheme:dark}

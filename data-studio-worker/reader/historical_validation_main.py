@@ -4,8 +4,7 @@ import os
 import time
 from pathlib import Path
 
-from historical_audit_storage import LocalAuditStorage, OssAuditStorage
-from oss_parquet_storage import configured_storage
+from historical_audit_storage import LocalAuditStorage
 from historical_validation_store import HistoricalStore
 from historical_validation_worker import process_one
 
@@ -23,6 +22,7 @@ FUNCTIONS = (
 
 
 def oss_configuration(env, storage):
+    from historical_audit_storage import OssAuditStorage
     if (env.get('STUDIO_HISTORICAL_MODE') != 'oss' or env.get('STUDIO_PARQUET_STORAGE') != 'oss'
             or env.get('STUDIO_HISTORICAL_VALIDATION_LOCAL') or storage is None):
         raise ValueError('VALIDATION_OSS_DISABLED')
@@ -56,15 +56,25 @@ def configuration(env):
     try: port=int(env.get('C1_PIPELINE_WORKER_PORT','5432'))
     except ValueError: raise ValueError('VALIDATION_PORT_INVALID') from None
     if port != 5432: raise ValueError('VALIDATION_LOCAL_ONLY')
-    return ({'host':'postgres-db','port':port,'dbname':'coreanalytics','user':'coreanalytics_pipeline_worker',
+    options = {'host':'postgres-db','port':port,'dbname':'coreanalytics','user':'coreanalytics_pipeline_worker',
              'password':env['C1_PIPELINE_WORKER_PASSWORD'],'connect_timeout':5,
-             'options':'-c statement_timeout=10000','application_name':'historical_validation_worker'},root,audit_store)
+             'options':'-c statement_timeout=10000','application_name':'historical_validation_worker'}
+    if env.get('CA_SHARED_SLOT'):
+        from local_profile import physical
+        options.update(sslmode='verify-full',sslrootcert='/run/studio/pg-ca.crt',gssencmode='disable')
+        if not env.get('CORE_PG_POOL_SERVICE'):
+            options = physical(options, True)
+    return options,root,audit_store
 
 
 def check_privileges(conn):
     row=conn.execute('''SELECT current_database(),current_user,session_user,rolcanlogin,rolsuper,rolcreaterole,rolcreatedb,rolbypassrls
                         FROM pg_catalog.pg_roles WHERE rolname=current_user''').fetchone()
-    if not row or tuple(row) != ('coreanalytics','coreanalytics_pipeline_worker','coreanalytics_pipeline_worker',True,False,False,False,False):
+    database, worker = 'coreanalytics', 'coreanalytics_pipeline_worker'
+    if os.getenv('CA_SHARED_SLOT'):
+        from local_profile import DATABASE, WORKER
+        database, worker = DATABASE, WORKER
+    if not row or tuple(row) != (database,worker,worker,True,False,False,False,False):
         raise RuntimeError('VALIDATION_WORKER_ROLE_INVALID')
     if conn.execute('SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles r ON r.oid=m.member WHERE r.rolname=current_user)').fetchone()[0]:
         raise RuntimeError('VALIDATION_WORKER_ROLE_INVALID')
@@ -84,6 +94,7 @@ def main():
         from psycopg import connect
     storage = None
     if os.getenv('STUDIO_HISTORICAL_MODE') == 'oss':
+        from oss_parquet_storage import configured_storage
         storage = configured_storage()
         options,root,audits = oss_configuration(os.environ, storage)
     else:

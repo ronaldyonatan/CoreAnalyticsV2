@@ -95,6 +95,9 @@
     .login-portal-root .login-jec-orb-stage .jec-brand-orb { width: calc(var(--scene-width) * .27); }
     .login-portal-root .login-aurora-orb-stage { transform: scale(.76); }
     .login-portal-root .login-core-layer > .w-screen { width: 100%; height: 100%; }
+    /* Three.js writes the already-zoomed bounds in px. Size its canvas to
+       the stage so CSS zoom is applied once, preserving the drawing buffer. */
+    .login-portal-root .login-neural-stage canvas { width: 100% !important; height: 100% !important; }
     .login-portal-root .login-tour-replay { zoom: var(--scene-scale); }
   }
 }

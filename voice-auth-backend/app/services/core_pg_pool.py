@@ -71,6 +71,11 @@ def _get_pool(service, params):
             or not params.get("password")):
         raise ValueError("PG_POOL_PROFILE_INVALID")
 
+    if os.getenv("CA_SHARED_SLOT"):
+        from local_profile import physical
+        if profile != 'local':
+            raise ValueError("SHARED_PROFILE_INVALID")
+        params = physical(params, service in _WORKER_SERVICES)
     params = dict(params, application_name="ca_pool:" + service, prepare_threshold=None)
     with _lock:
         if _pool is not None:
@@ -79,6 +84,9 @@ def _get_pool(service, params):
             return _pool
 
         limit = LIMITS[service]
+        if os.getenv("CA_SHARED_SLOT"):
+            limit = min(limit, 4)
+
         pool = ConnectionPool(
             name=service, kwargs=params, min_size=0, max_size=limit,
             timeout=10, max_waiting=20, max_lifetime=1800,
@@ -142,5 +150,7 @@ def connect(**params):
     service = os.getenv("CORE_PG_POOL_SERVICE")
     if service:
         return _checkout(service, params)
+    if os.getenv("CA_SHARED_SLOT"):
+        raise RuntimeError("SHARED_POOL_REQUIRED")
     import psycopg
     return psycopg.connect(**params)

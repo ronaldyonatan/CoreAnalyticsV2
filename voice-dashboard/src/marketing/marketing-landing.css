@@ -454,6 +454,11 @@
    Otherwise the old headline flashes again between flight and crossfade. */
 .ca-marketing-entry { position: relative; isolation: isolate; }
 .ca-marketing-home-layer { position: relative; z-index: 1; opacity: 1; }
+@media(max-width:640px){
+  .ca-landing-header-actions[data-signup-preview]>.ca-landing-btn {display:inline-flex;padding:6px 10px;min-height:36px;font-size:13px}
+  .ca-landing-header:has([data-signup-preview]) {gap:8px;padding-inline:12px}
+  .ca-landing-header:has([data-signup-preview]) .ca-landing-logo img {width:clamp(90px,33vw,146px)}
+}
 .ca-marketing-login-layer { position: fixed; inset: 0; z-index: 100; opacity: 0; pointer-events: none; }
 .ca-marketing-entry[data-phase="preparing"] .ca-marketing-login-layer,
 .ca-marketing-entry[data-phase="flying"] .ca-marketing-login-layer { opacity: 0; pointer-events: none; }

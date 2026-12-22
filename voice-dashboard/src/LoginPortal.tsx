@@ -28,6 +28,7 @@ import {
 
 import * as THREE from 'three';
 
+import { cosmicLoginOffset } from './theme/login-config';
 import { orbState, orbLoginPhase } from './theme/orbState';
 import type { OrbState } from './theme/orbState';
 import { useTheme } from './theme/ThemeContext';
@@ -171,6 +172,18 @@ const MAX_LOGIN_ATTEMPTS = 3;
 const VOICE_API_BASE =
   import.meta.env.VITE_VOICE_API_URL ||
   '/voice-api';
+
+const unifiedLogin = import.meta.env.VITE_LOCAL_ORGANIZATIONS === 'YES_LOCAL_ONLY';
+const organizationEmail = (identifier:string) => unifiedLogin && identifier.includes('@');
+
+function recoverPassword(step:'request'|'verify'|'reset', identifier:string, data:Record<string,string>={}) {
+  const org = organizationEmail(identifier);
+  const body = !org && step==='reset' ? data : {identifier,...data};
+  return fetch(org ? '/voice-api/api/local-org/recovery-'+step : `${VOICE_API_BASE}/api/auth/forgot-password/${step}`, {
+    method:'POST', headers:{'Content-Type':'application/json',...(org?{'X-Core-Organization':'local'}:{})},
+    body:JSON.stringify(body),
+  });
+}
 
 const COLORS = {
   cyan: '#00b7ff',
@@ -1345,34 +1358,25 @@ function CoreMotionGroup({
   phase,
   isListening,
   isSpeaking,
-}: CoreProps) {
+  loginStage = false,
+}: CoreProps & {loginStage?: boolean}) {
   const login = useTheme().theme.login;
   const motionRate = useContext(StudioMotionRate);
   const groupRef = useRef<THREE.Group>(null!);
   const { viewport } = useThree();
 
-  // Core mulai di sisi kanan layar. Ketika CHARGING dimulai,
-  // core bergerak perlahan menuju tengah. Baru pada PORTAL
-  // kamera melakukan zoom-in. Karena Canvas tidak berubah ukuran,
-  // tidak ada lagi loncatan akibat layout/reflow DOM.
+  // The full login canvas follows its DOM labels. Embedded cores keep their
+  // own framing regardless of the browser width.
+  const rightX = loginStage
+    ? viewport.width * cosmicLoginOffset()
+    : viewport.width >= 6 ? Math.min(2.35, viewport.width * 0.235) : 0;
+
   useEffect(() => {
-    if (!groupRef.current) return;
-
-    const initialRightX =
-      viewport.width >= 6
-        ? Math.min(2.35, viewport.width * 0.235)
-        : 0;
-
-    groupRef.current.position.x = initialRightX;
-  }, [viewport.width]);
+    if (groupRef.current) groupRef.current.position.x = rightX;
+  }, [rightX]);
 
   useFrame((_, delta) => {
     if (!groupRef.current) return;
-
-    const rightX =
-      viewport.width >= 6
-        ? Math.min(2.35, viewport.width * 0.235)
-        : 0;
 
     const moveToCenter =
       phase === 'charging' ||
@@ -1437,7 +1441,8 @@ function CoreScene({
   phase,
   isListening,
   isSpeaking,
-}: CoreProps) {
+  loginStage = false,
+}: CoreProps & {loginStage?: boolean}) {
   const login = useTheme().theme.login;
   return (
     <>
@@ -1468,6 +1473,7 @@ function CoreScene({
       <PortalCamera phase={phase} />
 
       <CoreMotionGroup
+        loginStage={loginStage}
         phase={phase}
         isListening={isListening}
         isSpeaking={isSpeaking}
@@ -3359,7 +3365,7 @@ export default function LoginPortal({
   ] = useState(false);
 
   const [loginMode, setLoginMode] =
-    useState<LoginMode>('voice');
+    useState<LoginMode>(unifiedLogin && new URLSearchParams(location.search).get('mode')==='manual'?'manual':'voice');
 
   // Tracks only the voice-auth flow, so mobile voice focus never hides
   // the form during a normal username/password submission.
@@ -4530,9 +4536,8 @@ export default function LoginPortal({
         }
 
         const username = manualUsername.trim();
-
         if (!username) {
-          setStatusMessage('Username wajib diisi.');
+          setStatusMessage(unifiedLogin ? (language==='id'?'Isi username atau email.':'Enter a username or email.') : 'Username wajib diisi.');
           return;
         }
 
@@ -4546,6 +4551,23 @@ export default function LoginPortal({
           setIsAuthenticating(true);
           setPhase('authenticating');
           setStatusMessage('Validating secure credentials...');
+
+          // Never retry an email as a native username. The two session domains are independent.
+          if (organizationEmail(username)) {
+            const {organizationApi,organizationError}=await import('./marketing/organizationApi');
+            try {
+              const session=await organizationApi('login',{email:username,password:manualPassword});
+              if (!session) throw Error('SESSION');
+              window.location.replace('/?core_view=organization');
+            } catch (err) {
+              setManualPassword('');
+              setPhase('idle');
+              setIsAuthenticating(false);
+              setStatusMessage(organizationError(err instanceof Error?err.message:'UNAVAILABLE',language==='en'));
+              SciFiAudio.failure();
+            }
+            return;
+          }
 
           const response = await fetch(
             `${VOICE_API_BASE}/api/auth/login`,
@@ -4674,6 +4696,7 @@ export default function LoginPortal({
         isManualSubmitting,
         manualPassword,
         manualUsername,
+        language,
         rememberAuthenticatedUser,
       ]
     );
@@ -4721,15 +4744,7 @@ export default function LoginPortal({
         setIsResetSubmitting(true);
         setStatusMessage('Requesting secure verification code...');
 
-        const response = await fetch(
-          `${VOICE_API_BASE}/api/auth/forgot-password/request`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ identifier }),
-          }
-        );
-
+        const response = await recoverPassword('request',identifier);
         const data = (await response.json()) as PasswordResetResponse;
         if (!response.ok || !data.success) {
           setStatusMessage(data.message || 'Verification code could not be sent.');
@@ -4770,18 +4785,7 @@ export default function LoginPortal({
         setIsResetSubmitting(true);
         setStatusMessage('Verifying recovery code...');
 
-        const response = await fetch(
-          `${VOICE_API_BASE}/api/auth/forgot-password/verify`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              identifier: resetIdentifier.trim(),
-              code,
-            }),
-          }
-        );
-
+        const response = await recoverPassword('verify',resetIdentifier.trim(),{code});
         const data = (await response.json()) as PasswordResetResponse;
         if (!response.ok || !data.success || !data.reset_token) {
           setStatusMessage(data.message || 'Verification code is invalid or expired.');
@@ -4826,18 +4830,7 @@ export default function LoginPortal({
         setIsResetSubmitting(true);
         setStatusMessage('Updating secure credential...');
 
-        const response = await fetch(
-          `${VOICE_API_BASE}/api/auth/forgot-password/reset`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              reset_token: resetToken,
-              new_password: resetNewPassword,
-            }),
-          }
-        );
-
+        const response = await recoverPassword('reset',resetIdentifier.trim(),{reset_token:resetToken,new_password:resetNewPassword});
         const data = (await response.json()) as PasswordResetResponse;
         if (!response.ok || !data.success) {
           setStatusMessage(data.message || 'Password could not be reset.');
@@ -4845,7 +4838,7 @@ export default function LoginPortal({
           return;
         }
 
-        if (!resetIdentifier.includes('@')) {
+        if (unifiedLogin || !resetIdentifier.includes('@')) {
           setManualUsername(resetIdentifier.trim());
         }
         setManualPassword('');
@@ -4944,6 +4937,7 @@ export default function LoginPortal({
 
   return (
     <div
+      data-step={unifiedLogin?'login':undefined}
       data-orb-state={orbState(phase, isListening)}
       className={`login-portal-root login-phase-${phase} ${mobileVoiceFocus ? 'login-mobile-voice-focus' : ''} fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden font-mono text-sky-100 select-none ${
         login.rootClassName
@@ -5463,9 +5457,7 @@ export default function LoginPortal({
                   onSubmit={handleManualLogin}
                 >
                   <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-[11px] font-bold tracking-[0.18em] text-sky-500/80">
-                      SECURE CREDENTIALS
-                    </span>
+                    <span className="text-[11px] font-bold tracking-[0.18em] text-sky-500/80">SECURE CREDENTIALS</span>
                     <span className={`text-[10px] font-black tracking-[0.16em] ${
                       accountLocked ? 'text-rose-400' : 'text-slate-600'
                     }`}>
@@ -5476,8 +5468,13 @@ export default function LoginPortal({
                   <div className="space-y-2">
                     <div className="relative">
                       <input
+                        name="username" type="text" autoCapitalize="none" spellCheck={false}
                         value={manualUsername}
                         onChange={(event) => {
+                          if (organizationEmail(event.target.value)!==organizationEmail(manualUsername)) {
+                            setLoginAttemptCount(0);
+                            setStatusMessage(language==='id'?'Login manual siap digunakan.':'Manual login is ready.');
+                          }
                           setManualUsername(event.target.value);
                           if (accountLocked) {
                             setAccountLocked(false);
@@ -5486,7 +5483,8 @@ export default function LoginPortal({
                         }}
                         disabled={isManualSubmitting || isVerified}
                         autoComplete="username"
-                        placeholder="USERNAME"
+                        placeholder={unifiedLogin?(language==='id'?'USERNAME ATAU EMAIL':'USERNAME OR EMAIL'):'USERNAME'}
+                        aria-label={unifiedLogin?(language==='id'?'Username atau email':'Username or email'):'Username'}
                         className="h-10 w-full rounded-md border border-sky-500/22 bg-[#00111f]/90 px-3 text-[13px] tracking-[0.10em] text-sky-100 outline-none transition placeholder:text-slate-700 focus:border-sky-300/50 focus:shadow-[0_0_14px_rgba(0,183,255,.06)] disabled:opacity-50"
                       />
                       <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[10px] tracking-[0.12em] text-slate-700">
@@ -5497,6 +5495,7 @@ export default function LoginPortal({
                     <div className="relative">
                       <input
                         type={showPassword ? 'text' : 'password'}
+                        name="password"
                         value={manualPassword}
                         onChange={(event) => setManualPassword(event.target.value)}
                         disabled={isManualSubmitting || isVerified || accountLocked}
@@ -5515,7 +5514,10 @@ export default function LoginPortal({
                     </div>
                   </div>
 
-                  <div className="mt-1.5 flex justify-end">
+                  <div className="mt-1.5 flex items-center justify-end">
+                    {unifiedLogin && <a className="mr-auto text-[11px] font-bold text-sky-300" data-action="register" href="/?core_view=signup">
+                      {language==='id'?'Daftar akun':'Sign up'} ↗
+                    </a>}
                     <button
                       data-tour="login-forgot-password"
                       type="button"
@@ -5527,7 +5529,9 @@ export default function LoginPortal({
                     </button>
                   </div>
 
-                  <div className="mt-2 flex items-center justify-between gap-3">
+                  {organizationEmail(manualUsername) ? <div className="mt-2 text-[11px] text-sky-200/80">
+                    {language==='id'?'Gunakan sandi akun organisasi.':'Use your organization password.'}
+                  </div> : <div className="mt-2 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-1.5">
                       <span className="text-[10px] tracking-[0.12em] text-slate-600">
                         LOGIN ATTEMPTS
@@ -5557,8 +5561,7 @@ export default function LoginPortal({
                         ? 'ADMIN UNLOCK REQUIRED'
                         : `${Math.max(0, MAX_LOGIN_ATTEMPTS - loginAttemptCount)} REMAINING`}
                     </span>
-                  </div>
-
+                  </div>}
                   <button
                     type="submit"
                     disabled={
@@ -5606,7 +5609,7 @@ export default function LoginPortal({
                   </div>
 
                   <div className="rounded-md border border-sky-500/14 bg-[#00111f]/55 px-3 py-2 text-[10px] leading-relaxed tracking-[0.08em] text-slate-500">
-                    Enter your username or registered email. For security, the response is the same whether an account exists or not.
+                    {unifiedLogin ? (language==='id'?'Masukkan username untuk akun lama atau email kerja untuk akun organisasi.':'Enter your username for a classic account or work email for an organization account.') : 'Enter your username or registered email. For security, the response is the same whether an account exists or not.'}
                   </div>
 
                   <div className="relative mt-2">
@@ -5817,7 +5820,7 @@ export default function LoginPortal({
                     CORA // SYSTEM STATUS
                   </div>
                   <div className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-sky-100/85">
-                    {localizeLoginStatus(statusMessage, language)}
+                    <span role="status">{localizeLoginStatus(statusMessage, language)}</span>
                   </div>
                 </div>
               </div>
@@ -6039,7 +6042,7 @@ export default function LoginPortal({
               Aurora and Solaris already use dedicated visual layers. */}
           {login.neuralCore && (
           <div
-            className="pointer-events-none relative h-screen w-screen"
+            className="login-neural-stage pointer-events-none relative h-screen w-screen"
           >
 
             <Canvas
@@ -6064,6 +6067,7 @@ export default function LoginPortal({
               }}
             >
               <CoreScene
+                loginStage
                 phase={phase}
                 isListening={isListening}
                 isSpeaking={isSpeaking}
@@ -6114,10 +6118,9 @@ export default function LoginPortal({
             className={`
               absolute
               bottom-[10%]
-              left-1/2
+              ${login.neuralCore ? 'inset-x-0' : 'left-1/2 -translate-x-1/2'}
               hidden
               lg:block
-              -translate-x-1/2
               text-center
               transition-all
               duration-500

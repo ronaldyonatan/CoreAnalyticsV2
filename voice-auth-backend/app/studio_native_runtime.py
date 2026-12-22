@@ -28,15 +28,31 @@ def register_native_studio(app):
     app.register_blueprint(native_dashboard_bp)
     app.register_blueprint(native_schedule_bp)
     app.register_blueprint(historical_validation_bp)
+    if os.getenv('CORE_LOCAL_ORGANIZATIONS') == 'YES_LOCAL_ONLY' and os.getenv('CORE_IDENTITY_PG_HOST') == 'postgres-db':
+        from app.routes.local_organizations import org_bp
+        if os.getenv('CORE_LOCAL_STUDIO_BRIDGE') == 'YES_LOCAL_ONLY':
+            from app.routes import local_studio_bridge
+            from app.routes.local_saas_admin import admin_bp
+            app.register_blueprint(admin_bp)
+        app.register_blueprint(org_bp)
+    if os.getenv('CORE_DATA_ALERTS') == 'YES_LOCAL_ONLY':
+        from app.routes.data_notifications_api import notifications_bp
+        app.register_blueprint(notifications_bp)
     if os.getenv('STUDIO_DATASET_REFRESH') in ('YES_LOCAL_ONLY', 'oss'):
-        from app.routes.studio_dataset_refresh_api import dataset_refresh_bp, refresh_enabled
+        from app.routes.studio_dataset_refresh_api import dataset_refresh_bp, refresh_enabled, health_enabled
         app.register_blueprint(dataset_refresh_bp)
 
     @app.before_request
     def _main_c1_native_write_fence():
         if request.method in ('GET','HEAD','OPTIONS'):
             return None
+        if request.method == 'POST' and request.endpoint == 'local_saas_admin.console':
+            return None
         if request.path.rstrip('/') in ('/api/auth/login','/api/auth/logout'):
+            return None
+        if request.endpoint in ('local_org.dispatch','local_org.native_studio') and os.getenv('CORE_LOCAL_ORGANIZATIONS') == 'YES_LOCAL_ONLY':
+            return None
+        if request.method=='POST' and request.endpoint=='data_notifications.notifications' and os.getenv('CORE_DATA_ALERTS')=='YES_LOCAL_ONLY':
             return None
         if request.endpoint == 'user_appearance.update_avatar' and (
                 os.getenv('CORE_USER_AVATAR_LOCAL') == 'YES_LOCAL_ONLY' or os.getenv('CORE_USER_AVATAR_ENABLED') == 'YES'):
@@ -83,6 +99,14 @@ def register_native_studio(app):
         if request.endpoint == 'c1_studio_native_access.change_access' and os.getenv(
             'C1_STUDIO_NATIVE_ACCESS_ENABLED'
         ) == 'YES_LOCAL_ONLY':
+            return None
+        if request.endpoint=='dataset_refresh.lineage' and request.method=='POST' and os.getenv('STUDIO_LINEAGE')=='YES_LOCAL_ONLY':
+            return None
+        if request.endpoint in ('dataset_refresh.dataset_analyze', 'dataset_refresh.saved_analysis') and request.method == 'POST':
+            from app.services.dataset_analyze import enabled as analysis_enabled
+            if analysis_enabled():
+                return None
+        if request.endpoint == 'dataset_refresh.dataset_health' and request.method == 'POST' and health_enabled():
             return None
         if request.endpoint == 'dataset_refresh.settings' and request.method == 'POST' and refresh_enabled():
             return None

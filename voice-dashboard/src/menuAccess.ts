@@ -5,7 +5,7 @@ type Menu = { route_key?: string | null };
 export const studioRoutes: Record<Exclude<StudioModuleId, 'overview'>, string> = {
   connections: 'studio_connections', datasets: 'studio_datasets', explorer: 'studio_datasets',
   pipelines: 'studio_pipelines', jobs: 'studio_pipelines', forensics: 'studio_forensics',
-  charts: 'studio_charts', designer: 'studio_designer', presentations: 'studio_designer', scheduler: 'studio_scheduler',
+  charts: 'studio_charts', designer: 'studio_designer', scheduler: 'studio_scheduler',
 };
 export const eaRoutes: Partial<Record<Workspace, string>> = {
   renstra: 'ea_renstra', kpi: 'ea_kpi', annual: 'ea_annual',

@@ -10,7 +10,13 @@ type Detail = Summary & { document: PipelineDocument };
 type Model = { consumers: Detail[]; producer?: Summary; outputs: CatalogDataset[]; partial: boolean };
 const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-export default function DatasetNativeLineage({ dataset }: { dataset: CatalogDataset }) {
+import LineageImpact from './LineageImpact';
+import { lineageEnabled } from './lineageLoader';
+export default function DatasetNativeLineage({dataset}:{dataset:CatalogDataset}){
+  return lineageEnabled ? <LineageImpact root={{kind:'dataset',id:dataset.dataset_id,name:dataset.dataset_name}}/> : <LegacyLineage dataset={dataset}/>;
+}
+
+function LegacyLineage({ dataset }: { dataset: CatalogDataset }) {
   const [model, setModel] = useState<Model | null>(null);
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);

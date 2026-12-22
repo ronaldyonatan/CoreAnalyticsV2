@@ -23,7 +23,11 @@ def main():
         if len(output) > 2 * 1024 * 1024:
             raise ValueError('QUERY_PREVIEW_TOO_LARGE')
     except Exception as exc:
-        code = 'QUERY_EXECUTION_IDENTITY_UNSAFE' if type(exc) is ValueError and str(exc) == 'QUERY_EXECUTION_IDENTITY_UNSAFE' else 'QUERY_PREVIEW_UNAVAILABLE'
+        try:
+            from app.services.studio_native_sqlserver_preview import preview_error_code
+            code = preview_error_code(exc)
+        except Exception:
+            code = 'QUERY_PREVIEW_UNAVAILABLE'
         output = json.dumps({'success': False, 'code': code}).encode('utf8')
     sys.stdout.buffer.write(output)
 

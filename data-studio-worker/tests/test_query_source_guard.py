@@ -83,6 +83,23 @@ class QuerySourceGuardTests(unittest.TestCase):
             read_sources(self.spark, [{**item, 'username': 'other'}], '/tmp')
         self.spark.read.format.assert_not_called()
 
+    def test_local_extra_connection_requires_matching_login_and_connection_mode(self):
+        from types import SimpleNamespace
+        other = '33333333-3333-4333-8333-333333333333'
+        item = {**source(), 'connection_id': other, 'username': 'reader',
+                'identity_mode': 'connection', 'execution_login': 'reader'}
+        policy = SimpleNamespace(additional_logins=lambda: {other:'reader'})
+        with patch.dict(os.environ, {**self.env, 'C1_NATIVE_SQLSERVER_QUERY_TRIAL':'YES_LOCAL_ONLY'}, clear=True), \
+             patch.dict('sys.modules', {'app.studio_native_query_policy':policy}), \
+             patch('app.batch_sources.Path.is_file', return_value=True):
+            read_sources(self.spark, [item], '/tmp')
+            self.reader.load.assert_called_once()
+            for wrong in ({'username':'other'}, {'execution_login':'other'}, {'identity_mode':'other'},
+                          {'connection_id':'44444444-4444-4444-8444-444444444444'}):
+                with self.assertRaisesRegex(BatchError, 'QUERY_SOURCE_CONFIGURATION_INVALID'):
+                    read_sources(self.spark, [{**item, **wrong}], '/tmp')
+            self.reader.load.assert_called_once()
+
     def test_trailing_comment_cannot_hide_the_closing_wrapper(self):
         with patch.dict(os.environ, self.env, clear=True):
             read_sources(self.spark, [{**source(), 'query': 'SELECT(1) AS value -- comment'}], '/tmp')

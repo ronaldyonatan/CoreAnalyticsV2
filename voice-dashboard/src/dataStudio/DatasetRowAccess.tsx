@@ -1,3 +1,4 @@
+import { coreConfirm } from '../components/coreDialog';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { StudioManagementContext } from './StudioManagementContext';
 import { grantValues, grantsFromPolicies, policiesFromGrants, rowDraftRequest, rowPolicyStateRequest, validateDraft } from './rowAccessDraft';
@@ -109,12 +110,12 @@ export default function DatasetRowAccess({ datasetId, stored = false, nativeUrl,
   return <section className="dataset-row-access dataset-pdp dataset-pdp-compact" aria-label="Pengaturan Data Access">
     <div className="dataset-pdp-compact-toolbar">
       <input aria-label="Cari policy" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Cari policy / nilai…"/>
-      <label className="dataset-pdp-compact-column">Kolom<select aria-label="Kolom dataset" value={column} disabled={busy || active || !columns.length} onChange={event => { if (rules.some(rule => rule.text) && !window.confirm('Ganti kolom dan hapus pilihan nilai sebelumnya?')) return; setColumn(event.target.value); setRules(items => items.map(item => ({ ...item, text: '' }))); changed(); }}><option value="">Pilih kolom teks…</option>{column && !columns.some(item => item.name === column) && <option value={column} disabled>{column} (tidak tersedia)</option>}{columns.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}</select></label>
+      <label className="dataset-pdp-compact-column">Kolom<select aria-label="Kolom dataset" value={column} disabled={busy || active || !columns.length} onChange={async event => { const nextColumn = event.currentTarget.value; if (rules.some(rule => rule.text) && !await coreConfirm('Ganti kolom dan hapus pilihan nilai sebelumnya?')) return; setColumn(nextColumn); setRules(items => items.map(item => ({ ...item, text: '' }))); changed(); }}><option value="">Pilih kolom teks…</option>{column && !columns.some(item => item.name === column) && <option value={column} disabled>{column} (tidak tersedia)</option>}{columns.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}</select></label>
       <span className="dataset-pdp-inactive">{active ? '● Filter aktif' : '○ Filter belum aktif'} · {rules.length} policy</span>
       <button type="button" className="datasets-action" disabled={busy || active || rules.length >= 1000} onClick={() => { const key = sequence.current++; setRules(items => [...items, { key, recipients: [], text: '' }]); setSearch(''); changed(); }}>+ Policy</button>
       <button type="button" className="datasets-action dataset-pdp-save" disabled={busy || active || !dirty || version === null} onClick={() => void save()}>Simpan policy</button>
       <button type="button" className="datasets-action" disabled={busy || dirty || version === null || version < 1 || !enforcementReady || (!active && rules.length === 0)} title={dirty ? 'Simpan policy sebelum mengaktifkan filter' : !enforcementReady ? 'Mode filter belum dijalankan di backend' : undefined} onClick={() => void toggleActive()}>{active ? 'Nonaktifkan filter' : 'Aktifkan filter'}</button>
-      <button type="button" className="datasets-action" disabled={busy} aria-label="Muat ulang policy" onClick={() => { if (!dirty || window.confirm('Buang perubahan draft yang belum disimpan dan muat ulang?')) void load(); }}>↻</button>
+      <button type="button" className="datasets-action" disabled={busy} aria-label="Muat ulang policy" onClick={async () => { if (!dirty || await coreConfirm('Buang perubahan draft yang belum disimpan dan muat ulang?')) void load(); }}>↻</button>
     </div>
     {error && <p className="dataset-pdp-message" role="alert">{error}</p>}{notice && <p className="dataset-pdp-message" role="status">{notice}</p>}
     {schemaError && <p role="alert">{schemaError}</p>}

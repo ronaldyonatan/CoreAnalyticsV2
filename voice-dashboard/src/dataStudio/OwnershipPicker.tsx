@@ -1,3 +1,4 @@
+import { coreConfirm } from '../components/coreDialog';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './ownership-picker.css';
@@ -126,7 +127,7 @@ export default function OwnershipPicker({ objectType, objectId, fallbackOwner }:
     finally { setSaving(false); }
   }
   async function removeShare(share: Share) {
-    if (!share.principal_id || !share.principal_type || !window.confirm('Cabut akses user/group ini?')) return;
+    if (!share.principal_id || !share.principal_type || !await coreConfirm('Cabut akses user/group ini?')) return;
     setSaving(true); setError('');
     try { await request(path, { action: 'REVOKE', principal_type: share.principal_type.toUpperCase(), principal_id: share.principal_id }); await reload(); window.dispatchEvent(new CustomEvent('coreanalytics:ownership-changed', {detail:{path,source:instanceRef.current}})); }
     catch (e) { setError(e instanceof Error ? e.message : 'REVOKE_FAILED'); }

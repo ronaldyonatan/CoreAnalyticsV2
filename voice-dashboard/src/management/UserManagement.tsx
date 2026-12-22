@@ -1,3 +1,4 @@
+import { coreConfirm } from '../components/coreDialog';
 import {createPortal} from 'react-dom';
 import UserAvatarEditor from './UserAvatarEditor';
 import { managementCsrfHeaders } from './managementCsrf';
@@ -1212,7 +1213,7 @@ export default function UserManagement(
         return;
       }
 
-      const confirmed = window.confirm(
+      const confirmed = await coreConfirm(
         `Unlock account ${target.display_name}? Failed login counter akan di-reset ke 0.`
       );
 

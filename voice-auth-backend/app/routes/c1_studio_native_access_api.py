@@ -32,6 +32,11 @@ def change_access(kind, object_id):
             raise ValueError
         action = command.get("action")
         fields = {"action", "principal_id", "principal_type"}
+        if action == "TRANSFER" and kind in ("CONNECTION", "DATASET"):
+            fields.add("expected_owner_id")
+            command["expected_owner_id"] = str(uuid.UUID(str(command.get("expected_owner_id"))))
+            if command["expected_owner_id"] == str(command.get("principal_id")):
+                raise ValueError
         if action == "SHARE":
             fields.add("access_role")
         if set(command) != fields or action not in ("SHARE", "REVOKE", "TRANSFER"):

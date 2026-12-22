@@ -256,5 +256,7 @@ class WindowIngest:
                 raise ValueError('BATCH_MANIFEST_MISSING')
             check()
             authorize()
+            if getattr(self.dispatcher,'storage_guard',None):
+                self.dispatcher.storage_guard.check(run, scratch=Path(temp))
             step('publish', plan['total'], receipt['window_rows'], {'outputs':outputs,'window':receipt})
         return True

@@ -634,16 +634,3 @@
   .studio-universe-workspace .studio-header-button { white-space: nowrap; padding-inline: 8px; }
   .studio-universe-workspace .studio-command-heading { padding: 0; }
 }
-
-/* Four destinations on the right when the slide editor is available. */
-@media (min-width:1081px) {
-  .studio-module-stage.has-slides.studio-command-stage--left3-right3 .studio-command-card--charts {top:12%!important}
-  .studio-module-stage.has-slides.studio-command-stage--left3-right3 .studio-command-card--designer {top:37.3%!important}
-  .studio-module-stage.has-slides.studio-command-stage--left3-right3 .studio-command-card--presentations {
-    left:70.5%!important;top:62.7%!important;width:25%!important;
-    background:linear-gradient(260deg,color-mix(in srgb,var(--core-panel) 78%,transparent),color-mix(in srgb,var(--core-panel) 30%,transparent) 75%,transparent)
-  }
-  .studio-module-stage.has-slides .studio-command-card--presentations::before {left:auto;right:0}
-  .studio-module-stage.has-slides.studio-command-stage--left3-right3 .studio-command-card--scheduler {top:88%!important}
-  .studio-module-stage.has-slides :is(.studio-command-card--charts,.studio-command-card--designer,.studio-command-card--presentations,.studio-command-card--scheduler) {padding-block:6px!important}
-}

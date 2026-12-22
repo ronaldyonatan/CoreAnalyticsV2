@@ -1,3 +1,4 @@
+import {studioMember} from '../marketing/organizationTransport';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Avatar, ShareIcon } from './OwnershipPicker';
@@ -65,6 +66,8 @@ export function DashboardAccess({ id, disabled }: {id: string; disabled: boolean
   const instance = useRef(Symbol('dashboard-access'));
   const [owner] = useState(() => {
     try {
+      const member=studioMember();
+      if(member)return member;
       const session = JSON.parse(localStorage.getItem('core_authenticated_user') || 'null');
       const name = session?.display_name || session?.username;
       return typeof name === 'string' && name.trim() ? name : '';

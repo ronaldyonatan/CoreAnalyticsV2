@@ -225,9 +225,10 @@ async function run(){
   (await waitFor(()=>section.querySelector<HTMLButtonElement>('button[aria-label="Share with Fixture group"]') ?? undefined,'share button')).click();
   await waitFor(()=>recipientGranted ? true : undefined,'group access');
   const revoke = await waitFor(()=>section.querySelector<HTMLButtonElement>('button[aria-label="Revoke access: Fixture group"]:not(:disabled)') ?? undefined,'revoke button');
-  const confirm = window.confirm;
-  window.confirm = message => message === 'Cabut akses Fixture group?';
-  try { revoke.click(); } finally { window.confirm = confirm; }
+  revoke.click();
+  const prompt = await waitFor(()=>document.querySelector<HTMLDialogElement>('dialog.ca-core-dialog[open]') ?? undefined,'revoke confirmation');
+  if(!prompt.textContent?.includes('Cabut akses Fixture group?') || !recipientGranted) throw Error('Missing group confirmation');
+  prompt.querySelector<HTMLButtonElement>('.ca-dialog-primary')!.click();
   await waitFor(()=>!recipientGranted ? true : undefined,'revoked group access');
   if(calls.some(call=>call.method!=='GET' && /\/designer\/dashboards\//.test(call.path) && !call.path.includes('/native-designer/')))throw new Error('Legacy dashboard was mutated');
   root.render(<ThemeProvider><LobbyDashboardCatalog legacy={[{id:'application',label:'Legacy application'}]} onOpenLegacy={()=>{}} canStudio onEdit={()=>{}}/></ThemeProvider>);

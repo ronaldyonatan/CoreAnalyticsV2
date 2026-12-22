@@ -1,9 +1,10 @@
+import type { KeyDraft } from './DatasetQuality';
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Database, Layers, RefreshCw, ShieldAlert } from 'lucide-react';
 import DatasetHistoricalValidation from './DatasetHistoricalValidation';
 import './data-forensics.css';
 
-type Dataset = {
+export type ForensicDataset = {
   id: string;
   name: string;
   state: string;
@@ -15,17 +16,18 @@ type Dataset = {
   changes: { added?: number; removed?: number; changed?: number };
 };
 type Output = { id: string; name: string; pipeline: string; created_at: string };
-type Overview = { day: string; dataset_count: number; datasets: Dataset[]; etl_outputs: Output[] | null };
+type Overview = { day: string; dataset_count: number; datasets: ForensicDataset[]; etl_outputs: Output[] | null };
 type Filter = 'all' | 'alerts' | 'failures' | 'checked' | 'etl';
 
-export default function DataForensics({ en, onExplore }: { en: boolean; onExplore?: (id: string) => void }) {
+export default function DataForensics({ en, onExplore, initialDataset, keyDraft }: { keyDraft?:KeyDraft; en: boolean; initialDataset?:string; onExplore?: (id: string) => void }) {
   const t = (id: string, english: string) => en ? english : id;
   const [overview, setOverview] = useState<Overview>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
   const [filter, setFilter] = useState<Filter>('all');
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState(initialDataset ?? '');
+  const [draft,setDraft]=useState(keyDraft);
   const [query, setQuery] = useState('');
   const reload = () => setRefresh(value => value + 1);
   const hasActiveChecks = overview?.datasets.some(dataset => ['setup_queued','setup_checking','checking'].includes(dataset.state)) ?? false;
@@ -59,7 +61,7 @@ export default function DataForensics({ en, onExplore }: { en: boolean; onExplor
 
   const datasets = overview?.datasets ?? [];
   const outputs = overview?.etl_outputs ?? [];
-  const failed = (dataset: Dataset) => dataset.failed_today || ['error', 'setup_error'].includes(dataset.state);
+  const failed = (dataset: ForensicDataset) => dataset.failed_today || ['error', 'setup_error'].includes(dataset.state);
   const counts = [
     { filter: 'all', label: t('Dataset STORED', 'Stored datasets'), count: overview?.dataset_count, icon: Database },
     { filter: 'etl', label: 'Parquet ETL', count: overview?.etl_outputs?.length, icon: Layers },
@@ -92,6 +94,9 @@ export default function DataForensics({ en, onExplore }: { en: boolean; onExplor
         <button className="datasets-action" type="button" onClick={reload}><RefreshCw size={15} /> {t('Muat ulang', 'Refresh')}</button></div>
     </header>
     {error && <p role="alert" className="forensics-alert">{t('Ringkasan belum dapat dimuat.', 'The overview could not be loaded.')} <code>{error}</code></p>}
+    {overview && selected && !selectedDataset && !error && <p className="forensics-alert" role="alert">
+      {t('Dataset ini tidak lagi tersedia di Data Forensics. Periksa akses atau muat ulang.', 'This dataset is no longer available in Data Forensics. Check access or refresh.')}
+    </p>}
     <div className="forensics-metrics">
       {counts.map(({ filter: target, label, count, icon: Icon }) =>
         <button key={target} type="button" aria-pressed={filter === target} onClick={() => { setFilter(target); setSelected(''); setQuery(''); }}
@@ -139,8 +144,8 @@ export default function DataForensics({ en, onExplore }: { en: boolean; onExplor
     {loading && <div className="studio-loading" role="status" aria-live="polite"><span className="studio-loading-spinner" aria-hidden="true"/><strong>{t('Memuat ringkasan forensik…', 'Loading forensics overview…')}</strong></div>}
     {selectedDataset && <div className="forensics-detail">
       <header className="forensics-list-heading"><h2>{selectedDataset.name}</h2>
-        <button type="button" className="datasets-action" onClick={() => { setSelected(''); reload(); }}>{t('← Ringkasan', '← Overview')}</button></header>
-      <DatasetHistoricalValidation key={selectedDataset.id} datasetId={selectedDataset.id} canConfigure={selectedDataset.can_configure} onChanged={reload} />
+        <button type="button" className="datasets-action" onClick={() => { setDraft(undefined); setSelected(''); reload(); }}>{t('← Ringkasan', '← Overview')}</button></header>
+      <DatasetHistoricalValidation key={selectedDataset.id} datasetId={selectedDataset.id} keyDraft={draft?.id===selectedDataset.id?draft:undefined} canConfigure={selectedDataset.can_configure} onChanged={reload} />
     </div>}
   </section>;
 }

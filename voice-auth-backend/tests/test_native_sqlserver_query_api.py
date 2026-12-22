@@ -96,6 +96,32 @@ class NativeSQLQueryAPITests(unittest.TestCase):
             self.assertEqual(self.client.get(url).status_code, 200)
             self.assertEqual(cursor.execute.call_args.args[1:], ('Heal%', '[dbo].[Patient]', '[dbo].[Patient]'))
 
+    def test_catalog_advertises_reviewed_connections_only(self):
+        one, two = str(UUID(int=1)), str(UUID(int=2))
+        rows = [{'connection_type':'sqlserver', 'connection_id':one},
+                {'connector_type':'sqlserver', 'connection_id':two, 'login_username':'reader'},
+                {'connection_type':'sqlserver', 'connection_id':two, 'login_username':'wrong'},
+                {'connection_type':'sqlserver', 'connection_id':str(UUID(int=3))},
+                {'connection_type':'postgresql', 'connection_id':one}]
+        with patch.dict(os.environ, {'C1_STUDIO_NATIVE_SQL_QUERY_SAVE':'YES_LOCAL_ONLY'}), \
+             patch.object(api, '_principal', return_value=one), \
+             patch.object(api, 'approved_connections', return_value={one:None,two:'reader'}), \
+             patch.object(api, 'call', return_value={'success':True,'data':rows}):
+            data = self.client.get('/api/studio/native-connections').get_json()['data']
+            self.assertEqual([r['sql_query_enabled'] for r in data], [True,True,False,False,False])
+
+    def test_additional_connection_must_still_match_reviewed_login_on_save(self):
+        url = self.url.replace('/sql-query-preview', '/sql-query-datasets')
+        with patch.dict(os.environ, {'C1_STUDIO_NATIVE_SQL_QUERY_SAVE':'YES_LOCAL_ONLY'}), \
+             patch.object(api, '_principal', return_value=str(UUID(int=1))), patch.object(api, '_mutating'), \
+             patch.object(api, 'approved_connections', return_value={str(UUID(int=2)):'reader'}), \
+             patch.object(api, 'runtime_call', return_value={'success':True,'version':1}), \
+             patch.object(api, '_runtime_body', return_value={'connector_type':'sqlserver','login_username':'changed'}), \
+             patch('app.services.studio_native_sqlserver_preview.preview') as preview:
+            result=self.client.post(url,json={'dataset_name':'Test','description':'','query':'SELECT 1'})
+            self.assertEqual(result.status_code,403)
+            preview.assert_not_called()
+
     def test_save_is_disabled_without_explicit_local_opt_in(self):
         url = self.url.replace('/sql-query-preview', '/sql-query-datasets')
         with patch.dict(os.environ, {'C1_STUDIO_NATIVE_SQL_QUERY_SAVE': ''}), \

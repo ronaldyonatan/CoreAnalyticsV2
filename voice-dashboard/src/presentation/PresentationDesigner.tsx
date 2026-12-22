@@ -1,3 +1,4 @@
+import { coreConfirm } from '../components/coreDialog';
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowDown,ArrowLeft,ArrowUp,ChartColumn,ChevronLeft,ChevronRight,Copy,ImagePlus,Maximize,Play,Plus,Presentation,Save,Trash2,Type,X} from 'lucide-react';
@@ -156,7 +157,7 @@ function Editor({initial,back,attach,dirty}:{initial:Deck;back:()=>void}&Options
   const noMore=deck.slides.length>=60;
   return <div className="pd-editor">
     <div className="pd-top">
-      <button type="button" disabled={busy} onClick={()=>{if(!changed||confirm('Kembali dan buang perubahan yang belum tersimpan?'))back()}} aria-label="Daftar presentasi"><ArrowLeft/></button>
+      <button type="button" disabled={busy} onClick={async ()=>{if(!changed||await coreConfirm('Kembali dan buang perubahan yang belum tersimpan?'))back()}} aria-label="Daftar presentasi"><ArrowLeft/></button>
       <input value={deck.name} maxLength={120} disabled={busy} aria-label="Nama presentasi" onChange={e=>update({name:e.target.value})}/>
       <small role="status">{changed?'Belum disimpan':'Tersimpan · v'+deck.version}</small>
       <button type="button" disabled={busy||!changed} onClick={()=>void save()}><Save/> Simpan</button>
@@ -194,8 +195,8 @@ function Editor({initial,back,attach,dirty}:{initial:Deck;back:()=>void}&Options
             <button type="button" title="Naikkan slide" disabled={!page} onClick={()=>reorder(-1)}><ArrowUp/></button>
             <button type="button" title="Turunkan slide" disabled={page===deck.slides.length-1} onClick={()=>reorder(1)}><ArrowDown/></button>
             <button type="button" title="Duplikasi slide" disabled={noMore} onClick={()=>insert(true)}><Copy/></button>
-            <button type="button" title="Hapus slide" disabled={deck.slides.length===1} onClick={()=>{
-              if(confirm('Hapus slide ini?')){update({slides:deck.slides.filter((_,i)=>i!==page)});go(Math.max(0,page-1))}
+            <button type="button" title="Hapus slide" disabled={deck.slides.length===1} onClick={async ()=>{
+              if(await coreConfirm('Hapus slide ini?')){update({slides:deck.slides.filter((_,i)=>i!==page)});go(Math.max(0,page-1))}
             }}><Trash2/></button>
           </div>
           <hr/>
@@ -258,7 +259,7 @@ export default function PresentationDesigner({attach,dirty}:Options){
   if(deck&&!target?.play)return <div className="pd-root"><Editor initial={deck} back={back} attach={attach} dirty={dirty}/></div>;
   const filtered=entries?.filter(e=>e.name.toLowerCase().includes(term.trim().toLowerCase()));
   return <div className="pd-root pd-catalog">
-    <div className="pd-catalog-head"><div><small>DATA STUDIO　 /　16∶9</small><h2>Presentation Designer</h2>
+    <div className="pd-catalog-head"><div><small>WORKSPACE　 /　16∶9</small><h2>Presentation Designer</h2>
       <p>{attach?'Pilih versi tersimpan atau buat materi baru untuk meeting ini.':'Susun slide dengan teks, gambar, dan grafik dari Chart Library.'}</p></div>
       <button type="button" className="pd-primary" disabled={!entries||!!target} onClick={()=>setDeck(newDeck())}><Plus/> Presentasi baru</button></div>
     {error?<div role="alert" className="pd-error">{error} <button type="button" onClick={back}>Coba lagi</button></div>:!entries||target&&!deck?<p role="status">Memuat presentasi…</p>:<>
@@ -280,11 +281,11 @@ export function DeckLink({value,change}:{value?:DeckRef;change:(v?:DeckRef)=>voi
   const [open,setOpen]=useState(false);
   const [dirty,setDirty]=useState(false);
   return <div className="pd-link"><strong>Presentation Designer</strong>
-    <p>{value?value.name+' · v'+value.version:'Pilih presentasi Data Studio atau buat slide baru.'}</p>
+    <p>{value?value.name+' · v'+value.version:'Pilih presentasi dari Workspace atau buat slide baru.'}</p>
     <small>Setelah meeting disimpan, anggota Project Management dapat melihat versi slide ini. Grafik mengikuti akses masing-masing.</small>
     <div className="pd-row"><button type="button" onClick={()=>setOpen(true)}><Presentation/>{value?'Ganti presentasi':'Pilih atau buat presentasi'}</button>
       {value&&<button type="button" onClick={()=>change()}>Lepas</button>}</div>
-    {open&&<Modal title="Materi meeting" close={()=>{if(!dirty||confirm('Buang perubahan yang belum tersimpan?'))setOpen(false)}}>
+    {open&&<Modal title="Materi meeting" close={async ()=>{if(!dirty||await coreConfirm('Buang perubahan yang belum tersimpan?'))setOpen(false)}}>
       <PresentationDesigner dirty={setDirty} attach={ref=>{change(ref);setOpen(false)}}/>
     </Modal>}
   </div>;

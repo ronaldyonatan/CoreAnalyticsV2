@@ -22,14 +22,14 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/backend" "$work/frontend"
 cp voice-auth-backend/app/routes/c1_studio_native_connections_api.py "$work/backend/"
 cp voice-auth-backend/app/studio_native_runtime.py "$work/backend/"
-cp voice-auth-backend/app/services/studio_source_query_sqlserver.py "$work/backend/"
+cp voice-auth-backend/app/services/studio_native_query_policy.py voice-auth-backend/app/services/studio_source_query_sqlserver.py "$work/backend/"
 cp voice-auth-backend/app/services/studio_native_sqlserver_preview.py "$work/backend/"
 cp voice-auth-backend/app/services/studio_native_sqlserver_preview_runner.py "$work/backend/"
 cat > "$work/backend/Dockerfile" <<'DOCKER'
 FROM coreanalytics-voice-auth:ea-postgres-local
 COPY studio_native_runtime.py /app/app/
 COPY c1_studio_native_connections_api.py /app/app/routes/
-COPY studio_source_query_sqlserver.py studio_native_sqlserver_preview.py studio_native_sqlserver_preview_runner.py /app/app/services/
+COPY studio_native_query_policy.py studio_source_query_sqlserver.py studio_native_sqlserver_preview.py studio_native_sqlserver_preview_runner.py /app/app/services/
 DOCKER
 docker build --platform linux/amd64 -t coreanalytics-voice-auth:sql-preview-local "$work/backend"
 (cd voice-dashboard && VITE_STUDIO_NATIVE_SQL_QUERY_PREVIEW=YES_LOCAL_ONLY bash scripts/build-local-postgres.sh)

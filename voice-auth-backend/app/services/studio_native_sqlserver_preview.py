@@ -3,11 +3,49 @@ from dataclasses import asdict
 import json
 import math
 from pathlib import Path
+import re
 import subprocess
 import sys
 
 from app.connectors.sqlserver import SqlServerTarget
 from app.services.studio_source_query_validation import validate_source_query
+
+
+# Only fixed public codes may cross the child-process boundary. Driver messages can
+# contain server names, fragments of SQL, database identifiers and account names.
+_SQL_ERRORS = {
+    '229': 'QUERY_SQL_PERMISSION_DENIED',
+    '208': 'QUERY_SQL_OBJECT_NOT_FOUND',
+    '207': 'QUERY_SQL_COLUMN_NOT_FOUND',
+    '209': 'QUERY_SQL_COLUMN_AMBIGUOUS',
+    '102': 'QUERY_SQL_SYNTAX_ERROR',
+    '156': 'QUERY_SQL_SYNTAX_ERROR',
+}
+_PUBLIC_ERRORS = frozenset(_SQL_ERRORS.values()) | {
+    'QUERY_EXECUTION_IDENTITY_UNSAFE', 'QUERY_PREVIEW_COLUMNS_INVALID',
+    'QUERY_PREVIEW_TOO_LARGE', 'QUERY_PREVIEW_TIMEOUT',
+    'SQL_CONNECTION_TIMEOUT', 'SQL_LOGIN_FAILED', 'SQL_DATABASE_UNAVAILABLE',
+    'SQL_HOST_UNREACHABLE', 'SQL_TLS_CERTIFICATE_UNTRUSTED', 'SQL_TLS_NEGOTIATION_FAILED',
+}
+
+
+def preview_error_code(exc):
+    import pyodbc
+    from app.connectors.sqlserver import _classify_odbc_error
+    if isinstance(exc, pyodbc.Error):
+        for arg in exc.args:
+            if isinstance(arg, str):
+                for number in re.findall(r'\(([0-9]{2,5})\)', arg):
+                    if number in _SQL_ERRORS:
+                        return _SQL_ERRORS[number]
+        if exc.args and exc.args[0] in ('HYT00', 'HYT01'):
+            return 'QUERY_PREVIEW_TIMEOUT'
+        code, _ = _classify_odbc_error(exc)
+        if code in _PUBLIC_ERRORS:
+            return code
+    if isinstance(exc, ValueError) and str(exc) in _PUBLIC_ERRORS:
+        return str(exc)
+    return 'QUERY_PREVIEW_UNAVAILABLE'
 
 
 def preview(target, query):
@@ -25,8 +63,10 @@ def preview(target, query):
             raise ValueError('QUERY_PREVIEW_UNAVAILABLE')
         result = json.loads(process.stdout)
         if not isinstance(result, dict) or result.get('success') is not True:
-            if isinstance(result, dict) and result.get('code') == 'QUERY_EXECUTION_IDENTITY_UNSAFE':
-                raise ValueError('QUERY_EXECUTION_IDENTITY_UNSAFE')
+            if isinstance(result, dict) and result.get('success') is False:
+                code = result.get('code')
+                if isinstance(code, str) and code in _PUBLIC_ERRORS:
+                    raise ValueError(code)
             raise ValueError('QUERY_PREVIEW_UNAVAILABLE')
         data = result.get('data')
         if (not isinstance(data, dict) or set(data) != {'columns', 'rows', 'has_more'}
@@ -43,5 +83,7 @@ def preview(target, query):
                     or any(isinstance(value, str) and len(value) > 256 for value in row)):
                 raise ValueError('QUERY_PREVIEW_UNAVAILABLE')
         return data
-    except (OSError, subprocess.TimeoutExpired, UnicodeError, json.JSONDecodeError):
+    except subprocess.TimeoutExpired:
+        raise ValueError('QUERY_PREVIEW_TIMEOUT') from None
+    except (OSError, UnicodeError, json.JSONDecodeError):
         raise ValueError('QUERY_PREVIEW_UNAVAILABLE') from None

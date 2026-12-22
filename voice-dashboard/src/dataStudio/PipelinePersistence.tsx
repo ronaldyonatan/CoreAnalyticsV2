@@ -1,3 +1,6 @@
+import { coreConfirm } from '../components/coreDialog';
+import { ImpactDialog } from './LineageImpact';
+import { lineageEnabled } from './lineageLoader';
 import { UniverseInspector } from '../design-system/components/universe';
 import './pipeline-inspector-deck.css';
 import StudioRunStatus, { useStudioRuns } from './StudioRunStatus';
@@ -32,6 +35,7 @@ export default function PipelinePersistence({ document, editing, onEditingChange
 }) {
   const draftTrial = import.meta.env.VITE_STUDIO_NATIVE_PIPELINE_DRAFTS === 'YES_LOCAL_ONLY';
   const [name,setName]=useState('Pipeline baru'),[id,setId]=useState(''),[version,setVersion]=useState(0),[saved,setSaved]=useState('');
+  const [review,setReview]=useState(false);
   const [provider,setProvider]=useState<PipelineProvider>();
   const savedDocument=useRef<PipelineDocument|null>(null);
   const savedName=useRef('');
@@ -79,7 +83,7 @@ export default function PipelinePersistence({ document, editing, onEditingChange
     return () => loadRequest.current?.abort();
   },[initialPipelineId]);
   function refresh() {setLoading(true);setAttempt(value=>value+1);}
-  function canReplace() {return !editMode || !dirty || window.confirm('Ganti perubahan yang belum disimpan?');}
+  async function canReplace() {return !editMode || !dirty || await coreConfirm('Ganti perubahan yang belum disimpan?');}
   function restoreSaved() {
     if (savedDocument.current) {
       onLoad(structuredClone(savedDocument.current));setName(savedName.current);onEditModeChange(false);
@@ -88,26 +92,30 @@ export default function PipelinePersistence({ document, editing, onEditingChange
     }
     setError('');setMessage('');
   }
-  function cancelEdit() {
-    if (busy || !canReplace()) return;
+  async function cancelEdit() {
+    if (busy || !await canReplace()) return;
     restoreSaved();
   }
-  function back() {
-    if (busy || !canReplace()) return;
+  async function back() {
+    if (busy || !await canReplace()) return;
     if (editMode) restoreSaved();
     onEditingChange(false);setMessage('');refresh();
   }
-  function create() {
-    if (!canReplace()) return;
+  async function create() {
+    if (!await canReplace()) return;
     setName('Pipeline baru');setId('');setVersion(0);setProvider(undefined);setSaved('');setMessage('');setOpened(true);request.current=null;
     savedDocument.current=null;savedName.current='';onNew();onEditModeChange(true);onEditingChange(true);
   }
-  async function save(asNew=false) {
+  async function save(asNew=false,reviewed=false) {
     if (!editMode || busy) return;
     if (!asNew && unchangedExisting) {
       restoreSaved();setMessage('Tidak ada perubahan. Versi tetap.');return;
     }
     if (previewOnly || (!asNew && legacyTrial) || !ready || !name.trim()) return;
+    if(lineageEnabled&&id&&draftTrial&&!asNew&&!reviewed&&savedDocument.current){
+      const changed=(d:PipelineDocument)=>JSON.stringify([d.nodes.map(n=>[n.id,n.data]),d.edges]);
+      if(changed(document)!==changed(savedDocument.current)){setReview(true);return}
+    }
     setBusy(true);setError('');setMessage('');
     const copyOfImported=asNew && provider==='snapshot';
     const definition=copyOfImported ? {...document,graph:null} : document;
@@ -120,7 +128,7 @@ export default function PipelinePersistence({ document, editing, onEditingChange
     } catch (error) {setError(pipelineMessage(error));} finally {setBusy(false);}
   }
   async function load(value:string) {
-    if (!value || !canReplace()) return;
+    if (!value || !await canReplace()) return;
     const controller=new AbortController();
     loadRequest.current?.abort();loadRequest.current=controller;
     setLoadingDocument(true);setBusy(true);setError('');setMessage('');
@@ -170,6 +178,8 @@ export default function PipelinePersistence({ document, editing, onEditingChange
   const formatRows=(value?:number|null)=>typeof value==='number'&&Number.isFinite(value)?value.toLocaleString('id-ID'):'—';
 
   return <section className={`pipeline-persistence ${editing ? 'is-editing':'is-catalog'}`} aria-label={editing ? 'Pengaturan pipeline':'Daftar pipeline'}>
+    {review&&<ImpactDialog root={{kind:'pipeline',id,name}} onClose={()=>setReview(false)}
+      onSave={()=>{setReview(false);void save(false,true)}}/>}
     {loadingDocument ? <div className="studio-loading" role="status" aria-live="polite"><span className="studio-loading-spinner" aria-hidden="true" /><strong>Memuat DataFlow…</strong><span>Mengambil konfigurasi pipeline tersimpan.</span></div> : editing ? <div className="pipeline-editor-bar">
       <button type="button" className="pipeline-back" disabled={busy} onClick={back}>← Daftar pipeline</button>
       <label className="pipeline-name-field"><span className="connections-sr-only">Nama pipeline</span><input aria-label="Nama pipeline" value={name} maxLength={150} readOnly={!editMode || busy} onChange={event=>setName(event.target.value)} /></label>

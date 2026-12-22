@@ -1,4 +1,6 @@
-import PresentationDesigner from '../presentation/PresentationDesigner';
+import { coreConfirm } from '../components/coreDialog';
+import DataNotifications, {type AlertTarget} from '../components/DataNotifications';
+import type { KeyDraft } from './DatasetQuality';
 import { studioRoutes } from '../menuAccess';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -14,9 +16,8 @@ import Scheduler from './Scheduler';
 import type {ScheduleTarget} from './Scheduler';
 import { LoginAtmosphere } from '../LoginPortal';
 import { ComponentStyles } from '../design-system/ComponentStyles';
-import ThemeSwitcher from '../components/ThemeSwitcher';
-import LanguageSwitcher from '../components/LanguageSwitcher';
-import VoiceCommandToggle from '../components/VoiceCommandToggle';
+import WorkspaceTools, {type WorkspaceProfile} from '../components/WorkspaceTools';
+import {CircleHelp, PlayCircle} from 'lucide-react';
 import useSpotlightLanguage from '../onboarding/spotlightLanguage';
 import DataForensics from './DataForensics';
 import DataStudioOverview from './DataStudioOverview';
@@ -35,12 +36,17 @@ function ComingSoon({ module }: { module: StudioModule }) {
   return <div className="studio-placeholder"><span className="studio-placeholder-icon"><StudioIcon module={module} /></span><span className="studio-placeholder-badge">COMING SOON</span><h1>{module.label}</h1><p>{module.description}. This module is planned for a future Data Studio release.</p></div>;
 }
 
-export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUsers, openDesigner = false, initialDashboardId, initialDashboardNative = false, tourUserId, authorizedRoutes = [], transition, inUniverse = false }: { onExit?: () => void; onManageGroups?: () => void; onManageUsers?: () => void; openDesigner?: boolean; initialDashboardId?: string; initialDashboardNative?: boolean; tourUserId?: string; authorizedRoutes?: string[]; transition?: 'prepare' | 'intro' | 'travel' | 'handoff' | null; inUniverse?: boolean } = {}) {
+export default function DataStudioWorkspace({ profile, organization, initialAlert, onExit, onManageGroups, onManageUsers, openDesigner = false, initialDashboardId, initialDashboardNative = false, tourUserId, authorizedRoutes = [], transition, inUniverse = false  }: { profile?: WorkspaceProfile; organization?: {
+  name:string;
+  render?:(id:StudioModuleId,select:(id:StudioModuleId)=>void)=>React.ReactNode;
+}; initialAlert?:AlertTarget; onExit?: () => void; onManageGroups?: () => void; onManageUsers?: () => void; openDesigner?: boolean; initialDashboardId?: string; initialDashboardNative?: boolean; tourUserId?: string; authorizedRoutes?: string[]; transition?: 'prepare' | 'intro' | 'travel' | 'handoff' | null; inUniverse?: boolean } = {}) {
   const { language } = useSpotlightLanguage();
   const en = language === 'en';
   const allowed = (id: StudioModuleId) => id === 'overview' || authorizedRoutes.includes(studioRoutes[id]);
-  const [restoredNavigation] = useState(() => readNavigation<{ page?: StudioModuleId; explorerDataset?: string; explorerParquet?: boolean }>('studio-context', tourUserId));
+  const [restoredNavigation] = useState(() => organization ? null : readNavigation<{ page?: StudioModuleId; explorerDataset?: string; explorerParquet?: boolean }>('studio-context', tourUserId));
   const [selected, setSelected] = useState<StudioModuleId>(() => {
+    if (organization) return 'overview';
+    if (initialAlert && allowed(initialAlert.module)) return initialAlert.module;
     if ((openDesigner || initialDashboardId) && allowed('designer')) return 'designer';
     if (allowed('explorer') && restoredNavigation?.page === 'explorer' && restoredNavigation.explorerDataset) return 'explorer';
     try {
@@ -51,11 +57,14 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
   });
   const [openingDashboard, setOpeningDashboard] = useState(initialDashboardId);
   const [connectionsOpened, setConnectionsOpened] = useState(selected === 'connections');
-  const [presentationDirty,setPresentationDirty]=useState(false);
   const [designerDirty, setDesignerDirty] = useState(false);
   const [datasetDirty, setDatasetDirty] = useState(false);
   const [explorerDataset, setExplorerDataset] = useState(restoredNavigation?.explorerDataset ?? '');
   const [explorerParquet,setExplorerParquet]=useState(!!restoredNavigation?.explorerParquet);
+  const [forensicFocus,setForensicFocus] = useState<{id:string;draft?:KeyDraft}|undefined>(
+    initialAlert?.module==='forensics' && allowed('forensics') ? {id:initialAlert.datasetId} : undefined);
+  const [healthFocus,setHealthFocus] = useState(initialAlert?.module==='datasets' && allowed('datasets') ? initialAlert.datasetId : undefined);
+  useEffect(()=>{ if(selected!=='datasets')setHealthFocus(undefined); },[selected]);
   const [schedulerFocus,setSchedulerFocus]=useState<ScheduleTarget|null>(null);
   const [fullPage, setFullPage] = useState(true);
   useEffect(() => {
@@ -116,11 +125,10 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
     return () => { animation.cancel(); dimAnimationRef.current?.cancel(); dimAnimationRef.current = null; if (animationRef.current === animation) animationRef.current = null; };
   }, [selected]);
   const current = STUDIO_MODULES.find(module => module.id === selected)!;
-  const selectModule = (id: StudioModuleId, origin?: HTMLElement) => {
+  const selectModule = async (id: StudioModuleId, origin?: HTMLElement) => {
     if (!allowed(id)) return;
-    if (selected === 'datasets' && id !== 'datasets' && datasetDirty && !window.confirm('Draft akses data belum disimpan. Tutup dan buang perubahan?')) return;
-    if (selected==='presentations' && id!==selected && presentationDirty && !window.confirm('Buang perubahan presentasi yang belum disimpan?')) return;
-    if (id === 'overview' && selected === 'designer' && designerDirty && !window.confirm('Dashboard belum disimpan. Tutup editor dan buang perubahan?')) return;
+    if (selected === 'datasets' && id !== 'datasets' && datasetDirty && !await coreConfirm('Draft akses data belum disimpan. Tutup dan buang perubahan?')) return;
+    if (id === 'overview' && selected === 'designer' && designerDirty && !await coreConfirm('Dashboard belum disimpan. Tutup editor dan buang perubahan?')) return;
     if (id === 'overview' && selected === 'designer') setOpeningDashboard(undefined);
     if (id === 'overview' && selected !== 'overview') {
       if (closingRef.current) return;
@@ -161,6 +169,7 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
       originRectRef.current = origin?.getBoundingClientRect() ?? openerRef.current?.getBoundingClientRect() ?? null;
       if (id === 'connections') setConnectionsOpened(true);
       if (id === 'explorer') {setExplorerDataset('');setExplorerParquet(false);}
+      if (id === 'forensics') setForensicFocus(undefined);
       if (id === 'scheduler') setSchedulerFocus(null);
     }
     setSelected(id);
@@ -187,14 +196,38 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
     setSelected('explorer');
   } : undefined;
 
+  const exitLabel = fullPage && onExit ? (en?'Back to Lobby':'Kembali ke Lobby')
+    : fullPage ? (en?'Back to application':'Kembali ke aplikasi') : (en?'Full screen':'Layar penuh');
   const workspace = <section className={`studio-workspace studio-universe-workspace${fullPage ? ' is-full-page' : ''}`} data-studio-transition={transition || undefined} aria-label="Data Studio workspace" aria-hidden={transition === 'prepare' || undefined}>
-    <header className="studio-workspace-header" inert={selected !== 'overview' || undefined}>
-      <LanguageSwitcher/>
-      <VoiceCommandToggle/>
-      <div className="studio-theme-switcher"><ThemeSwitcher compact align="right" label={en?'Appearance':'Tampilan'} menuZIndex={12050}/></div>
-      <a className="studio-header-button studio-guide-link" href={`${import.meta.env.BASE_URL}data-universe-guide.html`} target="_blank" rel="noopener noreferrer" aria-label={en?'Open Data Universe guide in a new tab':'Buka panduan Data Universe di tab baru'} title={en?'Data Universe guide':'Panduan Data Universe'}><span className="studio-guide-icon" aria-hidden="true">?</span><span>{en?'Guide':'Panduan'}</span></a>
-      {tourUserId && <button type="button" className="studio-header-button" onClick={() => setTourReplaySignal(value => value + 1)}>▷ {en?'Tour':'Tur'}</button>}
-      <button type="button" className="studio-header-button" aria-label={fullPage ? (en?'Back to application':'Kembali ke aplikasi') : (en?'Full screen':'Layar penuh')} onClick={() => {if (fullPage && onExit) { if (selected === 'datasets' && datasetDirty && !window.confirm('Draft akses data belum disimpan. Keluar dan buang perubahan?')) return; onExit(); } else setFullPage(value => !value);}}><span aria-hidden="true">{fullPage ? '↙' : '↗'}</span><span>{fullPage && onExit ? (en?'Back to Lobby':'Kembali ke Lobby') : fullPage ? (en?'Back to application':'Kembali ke aplikasi') : (en?'Full screen':'Layar penuh')}</span></button>
+    <header className="studio-workspace-header lobby-quick-tools" inert={selected !== 'overview' || undefined}>
+      <button type="button" className="studio-header-button" data-action="studio-exit"
+        title={exitLabel} aria-label={exitLabel} onClick={async ()=>{
+          if (fullPage && onExit) {
+            if (selected === 'datasets' && datasetDirty && !await coreConfirm('Draft akses data belum disimpan. Keluar dan buang perubahan?')) return;
+            onExit();
+          } else setFullPage(value=>!value);
+        }}>
+        {exitLabel}
+      </button>
+      {organization ? <span className="org-studio-name">{organization.name}</span> : <DataNotifications authorizedRoutes={authorizedRoutes} onOpen={({module,datasetId})=>{
+        if(!allowed(module))return;
+        selectModule(module);
+        if(module==='forensics')setForensicFocus({id:datasetId});
+        else setHealthFocus(datasetId);
+      }}/>}
+      <WorkspaceTools scope="studio" en={en} profile={profile}>
+        {closeMore=><>
+          <a className="studio-header-button studio-guide-link" href={`${import.meta.env.BASE_URL}data-universe-guide.html`}
+            target="_blank" rel="noopener noreferrer" onClick={closeMore}
+            aria-label={en?'Open Data Universe guide in a new tab':'Buka panduan Data Universe di tab baru'}>
+            <CircleHelp size={16}/>{en?'Guide':'Panduan'}
+          </a>
+          {tourUserId && <button type="button" className="studio-header-button" data-action="studio-tour"
+            onClick={()=>{closeMore();setTourReplaySignal(value=>value+1)}}>
+            <PlayCircle size={16}/>{en?'Tour':'Tur'}
+          </button>}
+        </>}
+      </WorkspaceTools>
     </header>
     {tourUserId && <PostLoginSpotlightTour mode="studio" enabled={selected === 'overview'} userId={tourUserId} authorizedRoutes={authorizedRoutes} replaySignal={tourReplaySignal} />}
     <main className="studio-content" aria-label="Data Studio command center" data-paused={selected !== 'overview' || undefined} inert={selected !== 'overview' || undefined}>
@@ -202,26 +235,27 @@ export default function DataStudioWorkspace({ onExit, onManageGroups, onManageUs
       <DataStudioOverview allowed={allowed} onSelect={selectModule} paused={selected !== 'overview'} />
     </main>
     <div ref={overlayRef} className="studio-window-overlay" hidden={selected === 'overview'}>
-      <div className="studio-window" data-aurora-deck="v5" role="dialog" aria-modal="true" aria-labelledby="studio-window-title" ref={dialogRef} onKeyDown={handleDialogKeyDown}>
+      <div className="studio-window" data-aurora-deck="v5" data-org-module={organization?.render?selected:undefined} role="dialog" aria-modal="true" aria-labelledby="studio-window-title" ref={dialogRef} onKeyDown={handleDialogKeyDown}>
         <header className="studio-window-header"><div className="studio-window-heading"><span className="studio-window-glyph" aria-hidden="true"><StudioIcon module={current} /></span><h2 id="studio-window-title">{en ? current.label : INDONESIAN_MODULES[current.id]?.label ?? current.label}</h2></div><button ref={closeRef} type="button" className="studio-window-close" aria-label={en?'Close and return to Command Center':'Tutup dan kembali ke Pusat Kendali'} onClick={() => selectModule('overview')}><span aria-hidden="true">×</span></button></header>
         <div className="studio-window-content">
+          {organization?.render ? (selected!=='overview' && allowed(selected) && organization.render(selected,selectModule)) : <>
           {connectionsOpened && <div className="studio-connections" hidden={selected !== 'connections'}><Connections userId={tourUserId} active={selected === 'connections'} /></div>}
-          {selected === 'presentations' && <PresentationDesigner dirty={setPresentationDirty}/>}
           {selected === 'charts' && <ChartLibrary userId={tourUserId} />}
           {selected === 'designer' && <DashboardCatalog userId={tourUserId} onDirtyChange={setDesignerDirty} initialDashboardId={openingDashboard} initialDashboardNative={initialDashboardNative} />}
-          {selected === 'datasets' && <Datasets canForensics={allowed('forensics')} userId={tourUserId} onDirtyChange={setDatasetDirty} onExplore={(datasetId,parquet=false) => { setExplorerDataset(datasetId);setExplorerParquet(parquet); originRectRef.current = null; setSelected('explorer'); }} onSchedulerDetails={openScheduler} />}
+          {selected === 'datasets' && <Datasets initialHealthId={healthFocus} en={en} onForensics={allowed('forensics') ? (id,draft)=>{setForensicFocus({id,draft});originRectRef.current=null;setSelected('forensics');} : undefined} canForensics={allowed('forensics')} userId={tourUserId} onDirtyChange={setDatasetDirty} onExplore={(datasetId,parquet=false) => { setExplorerDataset(datasetId);setExplorerParquet(parquet); originRectRef.current = null; setSelected('explorer'); }} onSchedulerDetails={openScheduler} />}
           {selected === 'explorer' && <DataExplorer initialDatasetId={explorerDataset} initialParquet={explorerParquet} onBackToDatasets={() => { originRectRef.current = null; setExplorerDataset(''); setExplorerParquet(false); setSelected('datasets'); }} />}
-          {selected === 'forensics' && <DataForensics en={en} onExplore={openExplorer} />}
+          {selected === 'forensics' && <DataForensics initialDataset={forensicFocus?.id} keyDraft={forensicFocus?.draft} en={en} onExplore={openExplorer} />}
           {selected === 'pipelines' && <ETLWorkspace userId={tourUserId} onSchedulerDetails={openScheduler} onExplore={openExplorer} onExploreSource={openExplorer} />}
           {selected === 'scheduler' && <Scheduler userId={tourUserId} focusTarget={schedulerFocus} onPreviewDataset={openExplorer} />}
           {selected === 'jobs' && <ETLWorkspace userId={tourUserId} onSchedulerDetails={openScheduler} initialSection="history" onExplore={openExplorer} onExploreSource={openExplorer} />}
           {current.status === 'planned' && selected !== 'datasets' && selected !== 'explorer' && selected !== 'pipelines' && selected !== 'scheduler' && selected !== 'jobs' && <ComingSoon module={current} />}
+          </>}
         </div>
       </div>
     </div>
   </section>;
-  const leaveForManagement = (action: () => void) => () => {
-    if ((datasetDirty || designerDirty || presentationDirty) && !window.confirm('Perubahan belum disimpan. Buka pengelolaan dan buang perubahan?')) return;
+  const leaveForManagement = (action: () => void) => async () => {
+    if ((datasetDirty || designerDirty) && !await coreConfirm('Perubahan belum disimpan. Buka pengelolaan dan buang perubahan?')) return;
     action();
   };
   return <StudioManagementContext.Provider value={{ onGroups: onManageGroups ? leaveForManagement(onManageGroups) : undefined, onUsers: onManageUsers ? leaveForManagement(onManageUsers) : undefined }}>

@@ -1,0 +1,57 @@
+.native-ownership-content .owner-transfer {
+  max-width:420px;
+  font-size:12px;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+.native-ownership-content .owner-transfer-start,
+.native-ownership-content .owner-transfer button {
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:8px;
+  color:inherit;
+  font:inherit;
+  font-size:12px;
+  cursor:pointer;
+  background:color-mix(in srgb,currentColor 5%,transparent);
+  border:1px solid color-mix(in srgb,currentColor 25%,transparent);
+  border-radius:9px;
+  padding:8px 10px;
+}
+.native-ownership-content .owner-transfer-start {
+  width:100%;
+  max-width:420px;
+  margin:9px 0 12px;
+}
+.native-ownership-content .owner-transfer button.owner-transfer-user {
+  justify-content:flex-start;
+  width:100%;
+  text-align:left;
+  margin-top:5px;
+}
+.native-ownership-content .owner-transfer-start:hover,
+.native-ownership-content .owner-transfer button:hover {
+  border-color:currentColor;
+}
+.native-ownership-content .owner-transfer-actions {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:flex-end;
+  gap:8px;
+  margin-top:12px;
+}
+.native-ownership-content .owner-transfer button.owner-transfer-confirm {
+  background:var(--core-primary,#8fddfa);
+  color:var(--core-on-primary,#072132);
+  font-weight:700;
+}
+.native-ownership-content .owner-transfer button:disabled {opacity:.6;cursor:wait}
+
+/* Keep the old and new owner legible over the inspector, even in glass themes. */
+.ownership-popover.ownership-popover-portal.native-access-popup:has(.owner-transfer, .owner-transfer-start) {
+  background:linear-gradient(var(--core-panel,#143c4a),var(--core-panel,#143c4a)),var(--core-bg,#102f3d) !important;
+  backdrop-filter:blur(18px);
+}
+.ownership-popover.native-access-popup .owner-transfer .ownership-note {font-size:11px;line-height:1.5}
+.owner-transfer .ownership-entry .ownership-person strong {white-space:normal;overflow-wrap:anywhere}

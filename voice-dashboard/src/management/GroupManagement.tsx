@@ -1,3 +1,4 @@
+import DataNotifications from '../components/DataNotifications';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { managementCsrfHeaders } from './managementCsrf';
@@ -738,6 +739,7 @@ export default function GroupManagement() {
           </div>
 
           <div className="flex items-center gap-2">
+            <DataNotifications settings/>
             <button
               type="button"
               onClick={() => loadGroups()}

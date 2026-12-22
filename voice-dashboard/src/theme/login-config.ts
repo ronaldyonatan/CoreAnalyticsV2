@@ -390,3 +390,9 @@ export const animatedFieldLogin: LoginConfiguration = {
   coreLabel: "JEC CORA CORE",
   statusDotClassName: "bg-sky-100",
 };
+
+
+// Same horizontal anchor as the login glow and caption (lg, --login-orb-offset).
+export function cosmicLoginOffset() {
+  return window.matchMedia('(min-width: 64rem)').matches ? 0.23 : 0;
+}

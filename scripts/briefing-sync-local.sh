@@ -20,7 +20,7 @@ compose=(docker --context desktop-linux compose -p coreanalyticsv2 --env-file st
   -f .release-backups/pg-pool-local/scheduler.yml -f .release-backups/pg-pool-local/group-create/compose.json
   -f .release-backups/pg-pool-local/menu-access/compose.json -f docker-compose.briefing.local.yml)
 case "${1:-}" in
-  --presentation) "${compose[@]}" -f docker-compose.presentation.local.yml up -d --pull never --no-deps voice-auth voice-dashboard ;;
+  --presentation) "${compose[@]}" -f docker-compose.presentation.local.yml up -d --pull never --no-deps voice-auth voice-dashboard dataset-health-worker dataset-health-reader data-alert-worker organization-studio-worker ;;
   --worker) "${compose[@]}" up -d --pull never --no-deps briefing-sync ;;
   --lasik) "${compose[@]}" up -d --force-recreate --pull never --no-deps briefing-lasik ;;
   --apply) "${compose[@]}" up -d --pull never --no-deps briefing-sync briefing-lasik voice-dashboard ;;

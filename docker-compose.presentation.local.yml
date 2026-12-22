@@ -2,6 +2,152 @@ services:
   voice-auth:
     image: coreanalytics-voice-auth:presentation-local
     environment:
+      CORE_LOCAL_ORGANIZATIONS: YES_LOCAL_ONLY
+      CORE_LOCAL_TENANT_PARQUET: /var/lib/coreanalytics/tenant-parquet
+      CORE_LOCAL_ORG_SQL: ${CORE_LOCAL_ORG_SQL:-}
+      CORE_DATA_ALERTS: YES_LOCAL_ONLY
+      CORE_LOCAL_QUOTA_ALERTS: YES_LOCAL_ONLY
+      STUDIO_LINEAGE: YES_LOCAL_ONLY
+      STUDIO_ANALYZE: YES_LOCAL_ONLY
       STUDIO_PRESENTATION_DESIGNER: YES_LOCAL_ONLY
+      STUDIO_DATASET_HEALTH: YES_LOCAL_ONLY
+    volumes:
+      - organization-parquet:/var/lib/coreanalytics/tenant-parquet
+  organization-studio-worker:
+    image: coreanalytics-voice-auth:presentation-local
+    platform: ${CORE_PLATFORM:-linux/amd64}
+    entrypoint: ["python", "-m", "app.routes.local_studio_worker"]
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=512m,mode=1777"]
+    mem_limit: 1800m
+    cpus: 2
+    security_opt: [no-new-privileges:true]
+    env_file: ${CORE_STUDIO_WORKER_ENV_FILE:?Set local worker env}
+    environment:
+      CORE_LOCAL_ORGANIZATIONS: YES_LOCAL_ONLY
+      CORE_LOCAL_ORG_SQL: ${CORE_LOCAL_ORG_SQL:-}
+      C1_PIPELINE_WORKER_HOST: postgres-db
+      C1_PIPELINE_WORKER_PORT: 5432
+      CORE_STUDIO_RUNTIME_ROLE: native-worker
+      C1_PIPELINE_WORKER_ENABLED: YES_LOCAL_ONLY
+      C1_PIPELINE_WORKER_SSLROOTCERT: /run/studio/pg-ca.crt
+      C1_STUDIO_CONNECTION_VAULT_KEY_FILE: /run/studio/vault.key
+      STUDIO_BATCH_STORAGE_ROOT: /var/lib/coreanalytics/tenant-parquet
+      STUDIO_SQL_ALLOW_PRIVATE: ${STUDIO_SQL_ALLOW_PRIVATE:-true}
+      JAVA_TOOL_OPTIONS: -Dorg.xerial.snappy.lib.path=/opt
+      SPARK_LOCAL_IP: 127.0.0.1
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - organization-parquet:/var/lib/coreanalytics/tenant-parquet
+      - ${CORE_STUDIO_PG_CA_FILE}:/run/studio/pg-ca.crt:ro
+      - ${CORE_STUDIO_VAULT_KEY_FILE}:/run/studio/vault.key:ro
   voice-dashboard:
     image: coreanalytics-dashboard:presentation-local
+  data-alert-worker:
+    image: coreanalytics-voice-auth:presentation-local
+    dns: ["${BRIEFING_DNS1:?Set local DNS}", "${BRIEFING_DNS2:?Set local DNS}"]
+    platform: ${CORE_PLATFORM:-linux/amd64}
+    command: ["python", "-m", "app.services.data_notifications"]
+    restart: unless-stopped
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    env_file: ${CORE_STUDIO_APP_ENV_FILE:?Set the private application env file}
+    environment:
+      CORE_DATA_ALERTS: YES_LOCAL_ONLY
+      CORE_LOCAL_QUOTA_ALERTS: YES_LOCAL_ONLY
+      STUDIO_PARQUET_STORAGE: local
+      CORE_IDENTITY_PG_HOST: postgres-db
+      CORE_IDENTITY_PG_PORT: 5432
+      CORE_IDENTITY_PG_SSLROOTCERT: /run/studio/pg-ca.crt
+      C1_STUDIO_CONNECTION_VAULT_KEY_FILE: /run/studio/vault.key
+      C1_STUDIO_PREVIEW_KEY_FILE: /run/studio/preview.key
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ${CORE_STUDIO_PG_CA_FILE}:/run/studio/pg-ca.crt:ro
+      - ${CORE_STUDIO_VAULT_KEY_FILE}:/run/studio/vault.key:ro
+      - ${CORE_STUDIO_PREVIEW_KEY_FILE}:/run/studio/preview.key:ro
+  dataset-health-worker:
+    image: coreanalytics-historical-validation-worker:pg-pool-local
+    platform: ${CORE_PLATFORM:-linux/amd64}
+    entrypoint: ["python3", "dataset_health_worker.py"]
+    user: "${CORE_STUDIO_UID:-185}:${CORE_STUDIO_GID:-185}"
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1200m
+    cpus: 1
+    pids_limit: 64
+    env_file: ${CORE_STUDIO_WORKER_ENV_FILE:?Set the local restricted worker env file}
+    environment:
+      STUDIO_DATASET_HEALTH: YES_LOCAL_ONLY
+      STUDIO_HISTORICAL_VALIDATION_LOCAL: YES_LOCAL_ONLY
+      C1_PIPELINE_WORKER_HOST: postgres-db
+      C1_PIPELINE_WORKER_PORT: 5432
+      STUDIO_PARQUET_STORAGE: local
+      STUDIO_BATCH_STORAGE_ROOT: /var/lib/coreanalytics/parquet
+      STUDIO_HISTORICAL_AUDIT_ROOT: /var/lib/coreanalytics/audit
+    volumes:
+      - ./data-studio-worker/reader/dataset_health_worker.py:/opt/reader/dataset_health_worker.py:ro
+      - type: bind
+        source: ${STUDIO_PARQUET_HOST_PATH:?Set the existing local Parquet directory}
+        target: /var/lib/coreanalytics/parquet
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STUDIO_HISTORICAL_AUDIT_HOST_PATH:?Set a private local audit directory owned by the worker}
+        target: /var/lib/coreanalytics/audit
+        bind:
+          create_host_path: false
+      # DuckDB may spill several GB; use disk instead of a memory-backed tmpfs.
+      - type: bind
+        source: ${STUDIO_HISTORICAL_SCRATCH_HOST_PATH:?Set a private local scratch directory owned by the worker}
+        target: /tmp
+        bind:
+          create_host_path: false
+  dataset-health-reader:
+    image: coreanalytics-historical-validation-worker:pg-pool-local
+    platform: ${CORE_PLATFORM:-linux/amd64}
+    entrypoint: ["gunicorn", "--bind=0.0.0.0:8090", "--workers=1", "--threads=2", "--timeout=90", "dataset_analyze:local_app()"]
+    secrets: [parquet_reader_secret]
+    user: "${CORE_STUDIO_UID:-185}:${CORE_STUDIO_GID:-185}"
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1200m
+    cpus: 1
+    pids_limit: 64
+    environment:
+      STUDIO_DATASET_HEALTH: YES_LOCAL_ONLY
+      STUDIO_PARQUET_STORAGE: local
+      STUDIO_ANALYZE: YES_LOCAL_ONLY
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./data-studio-worker/reader/dataset_analyze.py:/opt/reader/dataset_analyze.py:ro
+      - ./data-studio-worker/reader/health_duplicates.py:/opt/reader/health_duplicates.py:ro
+      - type: bind
+        source: ${STUDIO_PARQUET_HOST_PATH:?Set the existing local Parquet directory}
+        target: /var/lib/coreanalytics/parquet
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STUDIO_HISTORICAL_AUDIT_HOST_PATH:?Set a private local audit directory owned by the worker}
+        target: /var/lib/coreanalytics/audit
+        bind:
+          create_host_path: false
+      # DuckDB may spill several GB; use disk instead of a memory-backed tmpfs.
+      - type: bind
+        source: ${STUDIO_HISTORICAL_SCRATCH_HOST_PATH:?Set a private local scratch directory owned by the worker}
+        target: /tmp
+        bind:
+          create_host_path: false
+
+volumes:
+  organization-parquet:

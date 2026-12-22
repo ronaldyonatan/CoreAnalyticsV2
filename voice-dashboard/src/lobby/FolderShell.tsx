@@ -1,10 +1,11 @@
+import { coreConfirm } from '../components/coreDialog';
 import { useLayoutEffect, useRef } from 'react';
 import VoiceCommandToggle from '../components/VoiceCommandToggle';
 import type { KeyboardEvent, MutableRefObject, ReactNode } from 'react';
 
-type Props = { title:string; glyph:string; onClose:()=>void; children:ReactNode; origin?:DOMRect | null; originRef?:MutableRefObject<DOMRect | null>; busy?:boolean; closeRequestRef?:MutableRefObject<(() => void) | null>; className?:string };
+type Props = { title:string; glyph:string; onClose:()=>void; children:ReactNode; origin?:DOMRect | null; originRef?:MutableRefObject<DOMRect | null>; busy?:boolean; dirty?:boolean; closeRequestRef?:MutableRefObject<(() => void) | null>; className?:string };
 /** Same folder opening/closing geometry used by the Data Studio workspace. */
-export default function FolderShell({title,glyph,onClose,children,origin,originRef,busy=false,closeRequestRef,className}:Props) {
+export default function FolderShell({title,glyph,onClose,children,origin,originRef,busy=false,dirty=false,closeRequestRef,className}:Props) {
   const dialog = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const animation = useRef<Animation | null>(null);
@@ -27,9 +28,11 @@ export default function FolderShell({title,glyph,onClose,children,origin,originR
     // Geometry is captured once when the folder opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const requestClose = () => {
+  const requestClose = async () => {
     if (busy || closing.current) return;
-    if (dialog.current?.querySelector('.management-overlay') && !window.confirm('Tutup menu dan batalkan perubahan yang belum disimpan?')) return;
+    const editing = dialog.current?.querySelector('.management-overlay');
+    if ((dirty || editing) && !await coreConfirm('Tutup menu dan buang perubahan yang belum tersimpan?')) return;
+    if (!dialog.current) return;
     const el=dialog.current;
     if (!el || !motionAllowed()) {onClose(); return;}
     closing.current=true; animation.current?.cancel();
@@ -44,6 +47,7 @@ export default function FolderShell({title,glyph,onClose,children,origin,originR
     return () => { closeRequestRef.current = null; };
   });
   const onKeyDown=(event:KeyboardEvent<HTMLDivElement>)=>{
+    if(event.target instanceof Element && event.target.closest('dialog[open]'))return;
     if(event.key==='Escape') { if (event.target instanceof Element && event.target.closest('[role="dialog"]') !== dialog.current) return; event.preventDefault();event.stopPropagation();requestClose();return; }
     if(event.key!=='Tab') return;
     const controls=Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])') ?? []).filter(el=>el.getClientRects().length>0);

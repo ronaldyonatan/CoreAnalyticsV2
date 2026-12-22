@@ -214,8 +214,8 @@ html[data-performance='static'] .studio-network-pulse,html[data-performance='sta
 }
 
 /* Folder tab carries the module title and its close action. */
-.studio-window{--studio-folder-tab-width:min(360px, 74%);clip-path:polygon(0 36px,0 8px,8px 0,var(--studio-folder-tab-width) 0,calc(var(--studio-folder-tab-width) + 24px) 36px,100% 36px,100% 100%,0 100%)}
-.studio-window::before{top:36px;left:calc(var(--studio-folder-tab-width) + 24px);right:4%}
+:is(.studio-window,.ds-release-dialog){--studio-folder-tab-width:min(360px, 74%);clip-path:polygon(0 36px,0 8px,8px 0,var(--studio-folder-tab-width) 0,calc(var(--studio-folder-tab-width) + 24px) 36px,100% 36px,100% 100%,0 100%)}
+:is(.studio-window,.ds-release-dialog)::before{top:36px;left:calc(var(--studio-folder-tab-width) + 24px);right:4%}
 .studio-window-header{z-index:3;width:var(--studio-folder-tab-width);height:36px;min-height:36px;padding:0 8px 0 12px;gap:8px;border:0;background:transparent}
 .studio-window-heading{flex:1;gap:8px;overflow:hidden}
 .studio-window-heading h2{overflow:hidden;margin:0;color:var(--core-text);font:inherit;font-size:12px;font-weight:700;line-height:1.3;text-overflow:ellipsis;white-space:nowrap}
@@ -224,7 +224,7 @@ html[data-performance='static'] .studio-network-pulse,html[data-performance='sta
 .studio-window-close{display:grid;place-items:center;flex:none;width:28px;height:28px;min-height:28px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:var(--core-text-secondary);font-size:20px;line-height:1}
 .studio-window-close:hover{border-color:var(--core-border-strong);background:var(--core-control-hover);color:var(--core-text)}
 .studio-window-close span:first-child{font-size:20px}
-@media(max-width:600px){.studio-window{--studio-folder-tab-width:min(320px, 85%)}.studio-window-header{height:36px;min-height:36px;padding:0 7px 0 10px}}
+@media(max-width:600px){:is(.studio-window,.ds-release-dialog){--studio-folder-tab-width:min(320px, 85%)}.studio-window-header{height:36px;min-height:36px;padding:0 7px 0 10px}}
 
 /* Capability tokens allow a theme to reduce layers only while a window is open. */
 .studio-content[data-paused] .studio-command-card{backdrop-filter:var(--studio-paused-node-filter,blur(5px));-webkit-backdrop-filter:var(--studio-paused-node-filter,blur(5px))}

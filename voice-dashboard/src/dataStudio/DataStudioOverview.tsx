@@ -54,13 +54,7 @@ function ModuleCard({module, index, indonesian, onSelect, onHighlight}: {
 export default function DataStudioOverview({ allowed, onSelect, paused = false }: { allowed: (id: StudioModuleId) => boolean; onSelect: (id: StudioModuleId, origin: HTMLElement) => void; paused?: boolean }) {
   const {language} = useSpotlightLanguage();
   const visible = modules.filter(module => allowed(module.id));
-  const hasSlides=visible.some(module=>module.id==='presentations');
-  const paths = hasSlides ? {...routes,
-    charts:'M 517 286 C 590 235 625 67 707 67 L 725 67',
-    designer:'M 536 325 C 601 266 637 209 688 209 L 705 209',
-    presentations:'M 536 345 C 601 345 637 351 688 351 L 705 351',
-    scheduler:'M 517 369 C 597 381 618 493 710 493 L 730 493',
-  } : routes;
+  const paths = routes;
   const voice = useContext(VoiceControlContext);
   const coraWake = voice?.coraWake ?? 'idle';
   const [highlighted, setHighlighted] = useState<StudioModuleId | null>(null);
@@ -71,7 +65,7 @@ export default function DataStudioOverview({ allowed, onSelect, paused = false }
         <DataUniverseGuide modules={visible} language={language} onSelect={onSelect}/>
       </div>
       <p>{language === 'id' ? 'Hubungkan, kelola, dan jelajahi data dalam satu ruang kerja.' : 'Connect, organize and explore your data from one workspace.'}</p></div></div>
-    <div className={`studio-command-stage studio-command-stage--left3-right3 studio-module-stage${hasForensics ? ' has-forensics' : ''}${hasSlides?' has-slides':''}`}>
+    <div className={`studio-command-stage studio-command-stage--left3-right3 studio-module-stage${hasForensics ? ' has-forensics' : ''}`}>
       <svg className="studio-network" viewBox="0 0 1000 560" preserveAspectRatio="none" aria-hidden="true">
         {visible.map(({ id }) => <g key={id} className={`studio-network-route${highlighted === id ? ' is-highlighted' : ''}`}>
           <path className="studio-network-track" d={paths[id]} />

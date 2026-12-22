@@ -1,3 +1,4 @@
+import { cosmicLoginOffset } from '../theme/login-config';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import MarketingLanding from './MarketingLanding';
 import { sectionFromHash } from './marketingSections';
@@ -5,6 +6,10 @@ import { sectionFromHash } from './marketingSections';
 // Keep the native App/LoginPortal untouched: it is mounted offscreen only
 // during the handoff, then faded in after its existing WebGL core is ready.
 const ExistingApp = lazy(() => import('../App'));
+const OrganizationPortal = import.meta.env.VITE_LOCAL_ORGANIZATIONS === 'YES_LOCAL_ONLY'
+  ? lazy(() => import('./OrganizationPortal')) : null;
+const SignupPreview = import.meta.env.VITE_SIGNUP_PREVIEW === 'YES_LOCAL_ONLY'
+  ? lazy(() => import('./SignupPreview')) : null;
 
 type LandingPhase = 'home' | 'preparing' | 'flying' | 'arriving' | 'login';
 
@@ -16,21 +21,13 @@ function isLandingRequest(): boolean {
   if (query.get('core_view') === 'login' || query.get('core_view') === 'app') return false;
   if (query.get('autologin') === 'true' || hashQuery.get('autologin') === 'true') return false;
   if (['token', 'reset_token', 'code'].some(param => query.has(param) || hashQuery.has(param))) return false;
+  if (OrganizationPortal && query.get('core_view')==='organization' && hash.startsWith('#invite=')) return true;
   if (hash && !sectionFromHash(hash)) return false;
   return true;
 }
 
-/**
- * Match the ACTUAL camera framing of LoginPortal.tsx rather than guessing a
- * target pixel size from the browser width. Both scenes use z=6, fov=42.
- * CoreMotionGroup places the desktop idle core at up to 23.5% of canvas width
- * to the right; it is centered on narrow canvases.
- *
- * CoreScene occupies its entire canvas. Its apparent size is proportional to
- * the HEIGHT of the canvas, not to the width of its parent. This correction
- * prevents the visual pop when switching from the landing Three.js scene to
- * the full-window login scene.
- */
+// The landing and login cores share a camera. Scale by canvas height and
+// aim the handoff at the same horizontal anchor used by the login scene.
 function measureCoreHandoff(orb: HTMLElement) {
   const sourceCanvas = orb.querySelector<HTMLCanvasElement>('.studio-login-core canvas');
   const destinationCanvas = document.querySelector<HTMLCanvasElement>(
@@ -42,14 +39,8 @@ function measureCoreHandoff(orb: HTMLElement) {
   const dst = destinationCanvas.getBoundingClientRect();
   if (src.height < 1 || dst.height < 1 || src.width < 1 || dst.width < 1) return null;
 
-  const viewportHeight = 2 * 6 * Math.tan((42 * Math.PI / 180) / 2);
-  const viewportWidth = viewportHeight * dst.width / dst.height;
-  const rightOffset = viewportWidth >= 6
-    ? Math.min(2.35, viewportWidth * .235) / viewportWidth
-    : 0;
-
   return {
-    deltaX: dst.left + dst.width * (.5 + rightOffset) - (src.left + src.width / 2),
+    deltaX: dst.left + dst.width * (.5 + cosmicLoginOffset()) - (src.left + src.width / 2),
     deltaY: dst.top + dst.height / 2 - (src.top + src.height / 2),
     scale: dst.height / src.height,
   };
@@ -247,6 +238,17 @@ export default function MarketingEntry() {
 
   const showLanding = phase !== 'login';
   const showApp = phase !== 'home';
+  const view = new URLSearchParams(window.location.search).get('core_view');
+  if (OrganizationPortal && phase === 'home' && (view === 'signup' || view === 'organization')) {
+    return <Suspense fallback={<div className="ca-marketing-login-loading" role="status">CoreAnalytics…</div>}>
+      <OrganizationPortal signup={view === 'signup'}/>
+    </Suspense>;
+  }
+  if (SignupPreview && phase === 'home' && (view === 'signup' || view === 'signup-demo')) {
+    return <Suspense fallback={<div className="ca-marketing-login-loading" role="status">Opening Sign Up…</div>}>
+      <SignupPreview />
+    </Suspense>;
+  }
   return (
     <div className="ca-marketing-entry" data-phase={phase}>
       {showLanding && (
