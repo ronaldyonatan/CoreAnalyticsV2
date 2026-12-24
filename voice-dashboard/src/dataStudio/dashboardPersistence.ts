@@ -6,15 +6,17 @@ import type { ChartConfig, SavedChart } from './visualization/chartTypes';
 export type PersistedPage = { id: string; name: string };
 export type PersistedFrame = { id: string; page_id: string; x: number; y: number; w: number; h: number };
 export type FilterControl = 'month' | 'year' | 'healthcare';
-export type PersistedCard = PersistedFrame & { control?:FilterControl; background_mode?:'theme'|'custom'; chart_id: string; title: string; background: string; mappings: {target_card_id:string;target_column:string}[]; drill_path:string[] };
-export type PersistedBlock = PersistedFrame & {slots?:Record<string,string>;kind:'html'|'text'|'image'|'divider'|'spacer'|'daily-header'|'daily-kpis';sources?:string[];metrics?:DailyMetric[];text:string;image:string;alt:string;color:string;font_size:number;align:'left'|'center'|'right'};
+export type ComponentSurface = {transparent:boolean; sky:boolean};
+export type PersistedCard = PersistedFrame & {surface?:ComponentSurface; executive?:boolean; composition?:import('./executiveModel').Layout; exploration?:import('./DrillExplorer').Exploration; control?:FilterControl; background_mode?:'theme'|'custom'; chart_id: string; title: string; background: string; mappings: {target_card_id:string;target_column:string}[]; drill_path:string[] };
+export type PersistedBlock = PersistedFrame & {surface?:ComponentSurface;slots?:Record<string,string>;kind:'html'|'text'|'image'|'divider'|'spacer'|'daily-header'|'daily-kpis';sources?:string[];metrics?:DailyMetric[];text:string;image:string;alt:string;color:string;font_size:number;align:'left'|'center'|'right'};
 export type GlobalFilter = {id:string; dataset_id:string; column:string; mode:'value'|'month'|'current_month'|'year'|'current_year'; value:string};
 export type PresentationChart = {card_id:string;alias:string;enabled:boolean};
 export type PresentationPage = {
   page_id:string; voice:boolean; layout:boolean; fade:boolean; charts:PresentationChart[];
   compare_id:string|null; direction:'columns'|'rows'; sync_period:boolean;
 };
-export type DashboardDocument = {version:2;company_panels?:CompanyCard[];presentation?:PresentationPage[];global_filters?:GlobalFilter[];pages:PersistedPage[];cards:PersistedCard[];frames:PersistedFrame[];blocks:PersistedBlock[];style:{background:string;textColor:string;appearance?:'cosmic'}};
+export type DashboardBackdrop = {pattern:'plain'|'cosmic'|'aurora'|'contour'|'grid'; animated:boolean};
+export type DashboardDocument = {version:2;cross_filter?:'dataset'|'manual';company_panels?:CompanyCard[];presentation?:PresentationPage[];global_filters?:GlobalFilter[];pages:PersistedPage[];cards:PersistedCard[];frames:PersistedFrame[];blocks:PersistedBlock[];style:{background:string;textColor:string;appearance?:'cosmic';backdrop?:DashboardBackdrop}};
 export type LoadedDashboard = {name:string;document:DashboardDocument;charts:Record<string,{chart:SavedChart;columns:{name:string;type:string}[]}>};
 /** JSON object ordering is not stable across BEAM/Flask round trips. */
 export function dashboardFingerprint(name:string, document:DashboardDocument):string {

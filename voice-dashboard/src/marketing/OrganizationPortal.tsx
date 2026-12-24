@@ -1,3 +1,4 @@
+import {dedicated,internal,nativeUrl,loginUrl} from './dedicated';
 import { bindStudio, installOrganizationTransport } from "./organizationTransport";
 import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Database, Eye, EyeOff, Globe2, LogOut, Mail, Plus, RefreshCw, X } from 'lucide-react';
@@ -5,6 +6,7 @@ import logo from '../../img/logohorizontal.png';
 import {ThemeProvider} from '../theme/ThemeContext';
 import useSpotlightLanguage from '../onboarding/spotlightLanguage';
 import OrganizationLobby from './OrganizationLobby';
+import OrganizationPassword from './OrganizationPassword';
 import SignupOrbit from './SignupOrbit';
 import SignupPreview, { stars } from './SignupPreview';
 import { coreAlert } from "../components/coreDialog";
@@ -32,7 +34,7 @@ function OrganizationSession({signup}:{signup:boolean}) {
   const [notice,setNotice] = useState('');
   const title = useRef<HTMLHeadingElement>(null);
   const inFlight = useRef(false);
-  const [code] = useState(()=>new URLSearchParams(location.hash.slice(1)).get('invite'));
+  const [code] = useState(()=>dedicated?null:new URLSearchParams(location.hash.slice(1)).get('invite'));
   const [invitation,setInvitation]=useState<InvitationInfo>();
   const register = mode==='register';
   const org = profile?.active;
@@ -92,15 +94,15 @@ function OrganizationSession({signup}:{signup:boolean}) {
         return true;
       }
       if (!bindStudio(result?.active?.nativeStudio ? {
-        slug:result.active.slug,actor:result.user.id,display:result.user.name
+        slug:result.active.slug,actor:result.user.id,display:result.user.name,grants:Object.values(result.active.menu).flat()
       } : undefined)) return true;
       setProfile(result);
       if (!result) {
         show('register');
         return true;
       }
-      window.history.replaceState(null,'','/?core_view=organization');
-      const needsSetup = !result.bound && !result.organizations.length && !result.pending.length && mode!=='home';
+      if(!dedicated) window.history.replaceState(null,'','/?core_view=organization');
+      const needsSetup = !dedicated && !result.bound && !result.organizations.length && !result.pending.length && mode!=='home';
       if(action==='domain-start'||action==='domain-verify'){
         if(action==='domain-verify') setNotice(t('Domain verified.','Domain terverifikasi.'));
         return true;
@@ -114,7 +116,7 @@ function OrganizationSession({signup}:{signup:boolean}) {
       return true;
     } catch (err) {
       const code = err instanceof Error?err.message:'UNAVAILABLE';
-      if(code==='SESSION') { window.location.replace('/?core_view=login&mode=manual'); return false; }
+      if(code==='SESSION') { window.location.replace(dedicated && internal ? nativeUrl : loginUrl); return false; }
       setError(code);
       return false;
     } finally {
@@ -138,6 +140,10 @@ function OrganizationSession({signup}:{signup:boolean}) {
     const timer = window.setInterval(check,org?.studioState && !org.nativeStudio ? 3000 : 60000);
     return ()=>{ window.removeEventListener('focus',check);window.clearInterval(timer) };
   },[mode,profile]);
+  if(mode==='password' || (dedicated && mode==='loading')) {
+    return <OrganizationPassword user={profile?.user} en={en} setEn={setEn} run={run} busy={busy}
+      error={error} clear={()=>setError('')}/>;
+  }
   if(mode==='home' && profile && org) {
     return <OrganizationLobby key={[profile.user.id,org.slug,org.role,JSON.stringify(org.menu)].join('/')} profile={profile} org={org}
       t={t}
@@ -151,7 +157,7 @@ function OrganizationSession({signup}:{signup:boolean}) {
     <div className="su-sky" aria-hidden="true"><i style={{boxShadow:stars}}/></div>
     <header className="su-top">
       <a href="/" aria-label="CoreAnalytics"><img src={logo} alt="CoreAnalytics"/></a>
-      <div><span className="su-preview"><Database size={15}/>{t('Local database','Database lokal')}</span>
+      <div><span className="su-preview"><Database size={15}/>{dedicated?'PT Nitrasanata Dharma Tbk':t('Local database','Database lokal')}</span>
         <button className="su-link" onClick={()=>setEn(!en)}><Globe2 size={16}/>{en?'ID':'EN'}</button>
         <a className="su-exit" href="/" aria-label={t('Home','Beranda')}><X size={20}/></a>
       </div>
@@ -171,30 +177,29 @@ function OrganizationSession({signup}:{signup:boolean}) {
           <button className="su-link" data-action="logout" disabled={busy} onClick={()=>run('logout')}><LogOut size={15}/>{t('Log out','Keluar')}</button>
         </div>}
         <div key={mode} className="su-content">
-          <h1 ref={title} tabIndex={-1}>{mode==='loading'?'CoreAnalytics':mode==='password'?t('Change temporary password','Ganti sandi sementara'):mode==='activate'?t('Activate invitation','Aktifkan undangan'):profile?(profile.organizations.length?t('Choose an organization','Pilih organisasi'):t('My organizations','Organisasi saya')):
+          <h1 ref={title} tabIndex={-1}>{mode==='loading'?'CoreAnalytics':mode==='activate'?t('Activate invitation','Aktifkan undangan'):profile?(profile.organizations.length?t('Choose an organization','Pilih organisasi'):t('My organizations','Organisasi saya')):
             t('Create your account','Buat akun Anda')}<em>.</em></h1>
           {mode==='loading' && (error?<button className="su-back" onClick={()=>run('session')}>{t('Retry','Coba lagi')}</button>:<p>{t('Checking session…','Memeriksa sesi…')}</p>)}
-          {(mode==='password'||mode==='activate'&&invitation)&&
+          {mode==='activate'&&invitation&&
             <form className="org-auth" onSubmit={e=>{
               e.preventDefault();
               const data=new FormData(e.currentTarget);
               const password=data.get('password');
               if(!invitation?.registered && data.get('confirm')!==password) return setError('MISMATCH');
-              void (mode==='password'?run('set-password',{password}):run('activate',{
+              void run('activate',{
                 code,email:invitation?.email,password,name:data.get('name')
-              }));
+              });
             }}>
-              <p className="su-sub">{mode==='password'?t('Choose a personal password before accessing your organization.','Buat sandi pribadi sebelum mengakses organisasi.'):
-                invitation?.organization+' · '+invitation?.role+' · '+invitation?.email}</p>
+              <p className="su-sub">{invitation.organization+' · '+invitation.role+' · '+invitation.email}</p>
               {mode==='activate'&&!invitation?.registered&&<label>{t('Full name','Nama lengkap')}<input name="name" autoComplete="name" required maxLength={80}/></label>}
               <label>{invitation?.registered?t('Existing account password','Sandi akun terdaftar'):t('New password','Sandi baru')}
-                <input type="password" name="password" autoComplete={invitation?.registered?'current-password':'new-password'} required minLength={8} maxLength={128}/></label>
+                <input type="password" name="password" autoComplete={invitation?.registered?'current-password':'new-password'} required minLength={dedicated?12:8} maxLength={128}/></label>
               {!invitation?.registered&&<>
                 <label>{t('Confirm password','Konfirmasi sandi')}<input type="password" name="confirm" autoComplete="new-password" required maxLength={128}/></label>
-                <p className="su-note">{organizationError('PASSWORD',en)}</p>
+                <p className="su-note">{dedicated?t('At least 12 characters.','Minimal 12 karakter.'):organizationError('PASSWORD',en)}</p>
               </>}
               <button className="ca-landing-btn ca-landing-btn--primary" disabled={busy}>
-                {mode==='password'?t('Save and sign in','Simpan dan masuk'):t('Accept and sign in','Terima dan masuk')}<ArrowRight size={16}/>
+                {t('Accept and sign in','Terima dan masuk')}<ArrowRight size={16}/>
               </button>
             </form>}
           {mode==='activate'&&<a className="su-link" href="/?core_view=login&mode=manual">{t('Back to login','Kembali ke login')}</a>}

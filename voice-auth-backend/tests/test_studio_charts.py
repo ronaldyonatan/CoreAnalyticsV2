@@ -355,7 +355,7 @@ class ExtendedChartSpecTests(unittest.TestCase):
 
     def test_new_and_existing_flags_are_strict_booleans(self):
         flags = ('showXAxis', 'showYAxis', 'showGrid', 'showLegend', 'showTooltip', 'showDataLabels',
-                 'showTitle', 'negativeParentheses', 'fullscreen3d', 'trendMarkers')
+                 'showTitle', 'negativeParentheses', 'fullscreen3d', 'showFullscreenMonth', 'showFullscreenYtd', 'followDashboardPeriod', 'trendMarkers')
         for key in flags:
             for value in (True, False):
                 with self.subTest(key=key, value=value):

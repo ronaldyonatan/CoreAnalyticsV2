@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { FRAME_PRESETS, canApplyGridLayout, gridCollisions, repairGridCollisions, findFreePlacement, fitPresetWidths, isFreeGap, makeFrames, insertFrameRow, resizeAdjacentColumns, gridDropIntent, moveGridItem } from '../src/dataStudio/dashboardLayout.ts';
+import { presetRow, FRAME_PRESETS, canApplyGridLayout, gridCollisions, repairGridCollisions, findFreePlacement, fitPresetWidths, isFreeGap, makeFrames, insertFrameRow, resizeAdjacentColumns, gridDropIntent, moveGridItem } from '../src/dataStudio/dashboardLayout.ts';
 for (const preset of FRAME_PRESETS) {
   let id = 0;
   const result = makeFrames(preset.widths, [{ y: 0, h: 6 }, { y: 4, h: 7 }], 5, () => String(id++));
@@ -20,6 +20,9 @@ assert.deepEqual(insertFrameRow([12], occupied, 3, 0, () => 'frame').items.map(i
 assert.equal(insertFrameRow([12], occupied, 3, 100, () => 'frame').y, 11);
 assert.throws(() => insertFrameRow([12], occupied, 3, NaN, () => 'frame'), /INVALID_LAYOUT_POSITION/);
 const row = [{i:'left',x:0,y:0,w:6,h:5}, {i:'right',x:6,y:0,w:6,h:5}];
+assert.equal(presetRow(row,2,2.4),0);
+assert.equal(presetRow(row,2,2.6),5);
+assert.equal(presetRow([row[0]],7,2.4),2.4);
 assert.deepEqual(gridCollisions(row), []);
 const overlap = [row[0], {...row[1],x:4,w:8}];
 assert.deepEqual(gridCollisions(overlap), ['left|right']);

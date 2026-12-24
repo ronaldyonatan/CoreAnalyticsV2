@@ -22,7 +22,7 @@ from app.services.identity_pg_connection import identity_connect
 from app.services.identity_pg_repository import identity_pg
 from app.services.session_security import current_session
 from app.services import studio_native_stored
-from app.services.studio_native_query_policy import approved_connections
+from app.services.studio_native_query_policy import approved_connections, production_queries
 from app.services.studio_row_access_policy import (
     RowRestriction, parse_resolved_policy, text_column_predicate, validate_policy_spec,
 )
@@ -224,6 +224,12 @@ def _result(result, status=200):
     return _respond(result, 409)
 
 
+def _query_enabled(feature):
+    if os.getenv('CORE_PG_POOL_PROFILE') == 'production' or os.getenv('CORE_SQL_QUERY_PRODUCTION') == 'YES':
+        return production_queries()
+    return os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_' + feature) == 'YES_LOCAL_ONLY'
+
+
 @native_connections_bp.get("")
 def index():
     actor = _principal()
@@ -239,11 +245,12 @@ def index():
         for row in result['data']:
             key = str(row['connection_id']).lower()
             row['sql_query_enabled'] = bool(
-                key in allowed
+                (key in allowed or production_queries())
+                and row.get('is_active', True)
                 and (row.get('connector_type') or row.get('connection_type') or '').lower() == 'sqlserver'
-                and (not allowed[key] or row.get('login_username') == allowed[key])
-                and os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_PREVIEW') == 'YES_LOCAL_ONLY'
-                and os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_SAVE') == 'YES_LOCAL_ONLY')
+                and (not allowed.get(key) or row.get('login_username') == allowed[key])
+                and _query_enabled('PREVIEW')
+                and _query_enabled('SAVE'))
     return _result(result)
 
 
@@ -556,7 +563,7 @@ def set_active(connection_id):
 @native_connections_bp.get("/<uuid:connection_id>/sources")
 def browse_sources(connection_id):
     actor = _principal()
-    if set(request.args) - {"q", "offset"} or any(len(request.args.getlist(k)) != 1 for k in request.args):
+    if set(request.args) - {"q", "offset", "dataset"} or any(len(request.args.getlist(k)) != 1 for k in request.args):
         raise ValueError("DATASET_SEARCH_INVALID")
     query = request.args.get("q", "")
     raw_offset = request.args.get("offset", "0")
@@ -570,7 +577,13 @@ def browse_sources(connection_id):
         return _result(record)
     body = _runtime_body(record, connection_id)
     with _source_policy():
-        data = resolve(body["connector_type"]).browse(_target(body), query, offset, 50)
+        connector = resolve(body["connector_type"])
+        if "dataset" in request.args:
+            if body["connector_type"] != "bigquery" or not request.args["dataset"]:
+                raise ValueError("DATASET_SEARCH_INVALID")
+            data = connector.browse(_target(body), query, offset, 50, dataset=request.args["dataset"])
+        else:
+            data = connector.browse(_target(body), query, offset, 50)
     check = runtime_call(actor, "CHECK_SOURCE", connection_id, record["version"])
     return _respond({"success": True, "data": data}) if check.get("success") is True else _result(check)
 
@@ -618,7 +631,7 @@ def preview_source(connection_id):
 def preview_sql_query(connection_id):
     actor = _principal()
     _mutating()
-    if os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_PREVIEW') != 'YES_LOCAL_ONLY':
+    if not _query_enabled('PREVIEW'):
         return _respond({'success': False, 'code': 'QUERY_PREVIEW_DISABLED'}, 503)
     body = request.get_json(silent=True)
     if not isinstance(body, dict) or set(body) != {'query'}:
@@ -631,6 +644,13 @@ def preview_sql_query(connection_id):
     target = _runtime_body(record, connection_id)
     if target.get('connector_type') != 'sqlserver':
         raise ValueError('QUERY_SOURCE_UNSUPPORTED')
+    if production_queries():
+        from app.services.studio_local_sqlserver_query import verify_local_base_tables
+        pin = approved_connections().get(str(connection_id))
+        if pin and target.get('login_username') != pin:
+            return _respond({'success': False, 'code': 'QUERY_CONNECTION_NOT_ENABLED'}, 403)
+        with _source_policy():
+            verify_local_base_tables(_target(target), body['query'])
     from app.services.studio_native_sqlserver_preview import preview
     data = preview(_target(target), body['query'])
     check = runtime_call(actor, 'CHECK_SOURCE', connection_id, record['version'])
@@ -643,11 +663,11 @@ def preview_sql_query(connection_id):
 def save_sql_query_dataset(connection_id):
     actor = _principal()
     _mutating()
-    if (os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_SAVE') != 'YES_LOCAL_ONLY'
-            or os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_PREVIEW') != 'YES_LOCAL_ONLY'):
+    if (not _query_enabled('SAVE')
+            or not _query_enabled('PREVIEW')):
         return _respond({'success': False, 'code': 'QUERY_DATASET_NOT_READY'}, 503)
     allowed = approved_connections()
-    if str(connection_id) not in allowed:
+    if str(connection_id) not in allowed and not production_queries():
         return _respond({'success': False, 'code': 'QUERY_CONNECTION_NOT_ENABLED'}, 403)
     body = request.get_json(silent=True)
     if (not isinstance(body, dict) or set(body) != {'dataset_name', 'description', 'query'}
@@ -663,7 +683,7 @@ def save_sql_query_dataset(connection_id):
     if target.get('connector_type') != 'sqlserver':
         raise ValueError('QUERY_SOURCE_UNSUPPORTED')
     from app.services.studio_local_sqlserver_query import verify_local_base_tables
-    if allowed[str(connection_id)] and target.get('login_username') != allowed[str(connection_id)]:
+    if allowed.get(str(connection_id)) and target.get('login_username') != allowed[str(connection_id)]:
         return _respond({'success': False, 'code': 'QUERY_CONNECTION_NOT_ENABLED'}, 403)
     with _source_policy():
         verify_local_base_tables(_target(target), body['query'])
@@ -680,7 +700,7 @@ def save_sql_query_dataset(connection_id):
 @native_connections_bp.route('/stored-datasets/<uuid:dataset_id>/sql-query', methods=['GET', 'PUT'])
 def stored_sql_query(dataset_id):
     actor = _principal()
-    if os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_SAVE') != 'YES_LOCAL_ONLY':
+    if not _query_enabled('SAVE'):
         return _respond({'success': False, 'code': 'QUERY_DATASET_NOT_READY'}, 503)
     from app.services.studio_native_sqlserver_query import edit
     current = edit(actor, dataset_id, 'GET')
@@ -688,7 +708,7 @@ def stored_sql_query(dataset_id):
         return _result(current)
     connection = current['data']['connection_id']
     allowed = approved_connections()
-    if connection.lower() not in allowed:
+    if connection.lower() not in allowed and not production_queries():
         return _respond({'success': False, 'code': 'QUERY_CONNECTION_NOT_ENABLED'}, 403)
     if request.method == 'GET':
         return _result(current)
@@ -704,7 +724,7 @@ def stored_sql_query(dataset_id):
     target = _runtime_body(record, connection)
     if target.get('connector_type') != 'sqlserver':
         raise ValueError('QUERY_SOURCE_UNSUPPORTED')
-    if allowed[connection.lower()] and target.get('login_username') != allowed[connection.lower()]:
+    if allowed.get(connection.lower()) and target.get('login_username') != allowed[connection.lower()]:
         return _respond({'success': False, 'code': 'QUERY_CONNECTION_NOT_ENABLED'}, 403)
     with _source_policy():
         verify_local_base_tables(_target(target), body['query'])
@@ -719,7 +739,7 @@ def stored_sql_query(dataset_id):
 @native_connections_bp.get('/<uuid:connection_id>/sql-query-columns')
 def query_columns(connection_id):
     actor = _principal()
-    if os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_PREVIEW') != 'YES_LOCAL_ONLY':
+    if not _query_enabled('PREVIEW'):
         return _respond({'success': False, 'code': 'QUERY_PREVIEW_DISABLED'}, 503)
     if set(request.args) != {'schema', 'name', 'type'} or any(len(request.args.getlist(k)) != 1 for k in request.args):
         raise ValueError('DATASET_SOURCE_INVALID')
@@ -739,7 +759,7 @@ def query_columns(connection_id):
 @native_connections_bp.get('/<uuid:connection_id>/sql-query-column-search')
 def query_column_search(connection_id):
     actor = _principal()
-    if os.getenv('C1_STUDIO_NATIVE_SQL_QUERY_PREVIEW') != 'YES_LOCAL_ONLY':
+    if not _query_enabled('PREVIEW'):
         return _respond({'success': False, 'code': 'QUERY_PREVIEW_DISABLED'}, 503)
     if set(request.args) - {'q', 'schema', 'table'} or any(len(request.args.getlist(key)) > 1 for key in request.args):
         raise ValueError('QUERY_METADATA_INVALID')

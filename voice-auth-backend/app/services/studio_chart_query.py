@@ -5,6 +5,7 @@ registered source; every user value is parameterized. No SQL text is accepted
 from the browser. This module does not execute on sampled preview rows.
 """
 from contextlib import closing
+import json
 import decimal
 import math
 import re
@@ -25,7 +26,7 @@ class ChartQueryError(ValueError):
         self.http_status = status
 
 
-def parse_chart_spec(value, *, allow_stored=False):
+def parse_chart_spec(value, *, allow_stored=False, dashboard_points=False):
     if not isinstance(value, dict) or set(value) - {
         'dataset_id','dataset_kind','dimension','measure','series','aggregation',
         'filters','sort','limit','chart_type','properties','custom_columns','panel'
@@ -90,12 +91,32 @@ def parse_chart_spec(value, *, allow_stored=False):
     for f in filters:
         if (not isinstance(f,dict) or set(f)!={'column','operator','value'} or
             not isinstance(f['column'],str) or len(f['column'])>128 or
-            f['operator'] not in FILTER_OPERATORS or not isinstance(f['value'],str) or len(f['value'])>256):
+            not isinstance(f['operator'],str) or not isinstance(f['value'],str)):
+            raise ChartQueryError('CHART_FILTER_INVALID')
+        op, raw = f['operator'], f['value']
+        if dashboard_points and allow_stored and value['dataset_kind'] in ('PARQUET', 'STORED') and op in ('profile_in', 'profile_rest', 'profile_band', 'profile_set', 'profile_exclude'):
+            if op in ('profile_set','profile_exclude'):
+                try:
+                    items=json.loads(raw) if len(raw)<=4096 else None
+                except (ValueError, RecursionError):
+                    items=None
+                if not isinstance(items,list) or not 1<=len(items)<=8 or not all(x is None or isinstance(x,str) and len(x)<=256 and '\0' not in x for x in items):
+                    raise ChartQueryError('CHART_FILTER_INVALID')
+                clean.append(f)
+                continue
+            if len(raw) > 512 or '\0' in raw:
+                raise ChartQueryError('CHART_FILTER_INVALID')
+            if op == 'profile_band':
+                if not re.fullmatch(r'[0-3]:-?[0-9]{1,9}(,\s*-?[0-9]{1,9}){2}', raw):
+                    raise ChartQueryError('CHART_FILTER_INVALID')
+            elif not 1 <= sum(bool(v.strip()) for v in raw.split(',')) <= 128:
+                raise ChartQueryError('CHART_FILTER_INVALID')
+        elif op not in FILTER_OPERATORS or len(raw)>256:
             raise ChartQueryError('CHART_FILTER_INVALID')
         clean.append(f)
     properties=value.get('properties')
     if properties is not None:
-        allowed={'showXAxis','showYAxis','showGrid','showLegend','showTooltip','showDataLabels','showTitle','xAxisLabel','yAxisLabel','legendPosition','numberFormat','tableTextAlign','currencySymbol','decimals','divideBy','negativeParentheses','fontSize','chartHeight','noDataMessage','colorDirection','gaugeTarget','fullscreen3d','orientation','trendStyle','trendMarkers','varianceMode','comboLineSeries','slopeStart','slopeEnd','dateMode',
+        allowed={'intelligence','showXAxis','showYAxis','showGrid','showLegend','showTooltip','showDataLabels','showTitle','xAxisLabel','yAxisLabel','legendPosition','numberFormat','tableTextAlign','currencySymbol','decimals','divideBy','negativeParentheses','fontSize','chartHeight','noDataMessage','colorDirection','gaugeTarget','fullscreen3d','showFullscreenMonth','showFullscreenYtd','followDashboardPeriod','fullscreenDateColumn','orientation','trendStyle','trendMarkers','varianceMode','comboLineSeries','slopeStart','slopeEnd','dateMode',
                  'calendarGrain','columnStyle','columnColor','pie3dStyle'}
         if not isinstance(properties,dict) or len(properties)>len(allowed) or set(properties)-allowed:
             raise ChartQueryError('CHART_PROPERTIES_INVALID')
@@ -103,10 +124,15 @@ def parse_chart_spec(value, *, allow_stored=False):
                'varianceMode':{'absolute','percent'},'tableTextAlign':{'left','center','right'},'dateMode':{'range','month'},
                'calendarGrain':{'day','week','month'},'columnStyle':{'standard','compact'},'pie3dStyle':{'bars','pie'}}
         for key,val in properties.items():
-            if key.startswith('show') or key in ('negativeParentheses','fullscreen3d','trendMarkers'):
+            if key == 'intelligence':
+                valid = (value['chart_type']=='table' and value.get('series') and value.get('measure')
+                         and value['aggregation']!='count' and valid_intelligence(val))
+            elif key.startswith('show') or key in ('negativeParentheses','fullscreen3d','followDashboardPeriod','trendMarkers'):
                 valid=type(val) is bool
             elif key in ('decimals','fontSize','chartHeight','divideBy','gaugeTarget'):
                 valid=type(val) is int and 0<=val<=1000000000
+            elif key == 'fullscreenDateColumn':
+                valid=isinstance(val,str) and len(val)<=128
             elif key == 'columnColor':
                 valid=isinstance(val,str) and re.fullmatch(r'#[0-9a-fA-F]{6}',val) is not None
             elif key in enums:
@@ -208,3 +234,43 @@ def execute_direct_chart(target, source, spec, *, row_access=None):
                        'series':str(series) if series is not None else None,'value':number})
     return {'columns':columns,'rows':result,'truncated':len(rows)>spec['limit'],
             'source_kind':'DIRECT','is_sample':False}
+
+
+def _label(x, limit=120):
+    return isinstance(x, str) and len(x) <= limit
+
+
+def valid_composition(v):
+    flags = {'transparent','sky','filter','icons','bars'}
+    if not isinstance(v,dict) or set(v) != flags | {'sections','columns','heading'}:
+        return False
+    return (all(type(v[k]) is bool for k in flags) and _label(v['heading'])
+            and type(v['columns']) is int and 0 <= v['columns'] <= 6
+            and isinstance(v['sections'],list) and 1 <= len(v['sections']) <= 24
+            and all(isinstance(s,dict) and set(s)=={'kind','width','fold','title','metric'}
+                    and s['kind'] in ('story','orb','dist','single','cards','matrix')
+                    and type(s['width']) is int and s['width'] in (3,4,6,8,9,12)
+                    and type(s['fold']) is bool and _label(s['title']) and _label(s['metric'],256)
+                    for s in v['sections']))
+
+
+def valid_intelligence(r):
+    if not isinstance(r,dict) or set(r) != {'detail','mode','target','lower','cuts','minimum','labels','palette',
+                                           'story','unit','format','digits','layout'}:
+        return False
+    def number(x):
+        return type(x) in (int,float) and -1e20 < x < 1e20
+    cuts = r['cuts']
+    return (isinstance(r['detail'],list) and len(r['detail'])==8 and all(_label(x,256) for x in r['detail'])
+            and valid_composition(r['layout']) and r['mode'] in ('score','threshold','target')
+            and type(r['lower']) is bool and number(r['target'])
+            and (r['mode']!='target' or r['target']>0)
+            and type(r['minimum']) is int and 1 <= r['minimum'] <= 5
+            and isinstance(cuts,list) and len(cuts)==4 and all(map(number,cuts))
+            and (r['mode']=='score' or cuts==sorted(set(cuts),reverse=r['lower']))
+            and isinstance(r['labels'],list) and all(_label(x,40) and x.strip() for x in r['labels'])
+            and len(r['labels'])==len(set(r['labels']))==5
+            and isinstance(r['palette'],list) and len(r['palette'])==5
+            and all(_label(x,7) and re.fullmatch('#[a-fA-F0-9]{6}',x) for x in r['palette'])
+            and _label(r['story'],500) and _label(r['unit'],60) and bool(r['unit'].strip())
+            and r['format'] in ('number','percent') and type(r['digits']) is int and 0<=r['digits']<=4)

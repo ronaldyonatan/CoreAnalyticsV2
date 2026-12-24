@@ -68,6 +68,11 @@ def upload(actor,file,config,reusable=False,replace_id=None):
         target=directory(actor,source_id);target.mkdir(mode=0o700,exist_ok=True)
         path.rename(target/generation)
         (temp/'metadata.json').write_text(json.dumps(meta));os.chmod(temp/'metadata.json',0o600)
+        # Local API runs as root. Only the worker's read-only mount needs group access.
+        if os.getenv('STUDIO_FILE_WORKER_GROUP') == '185' and os.geteuid() == 0:
+            for entry in (parent, target, target/generation, temp/'metadata.json'):
+                os.chown(entry, -1, 185)
+                entry.chmod(0o750 if entry.is_dir() else 0o640)
         (temp/'metadata.json').replace(target/'metadata.json')
         return {**public(meta),'preview':preview}
     finally: shutil.rmtree(temp,ignore_errors=True)

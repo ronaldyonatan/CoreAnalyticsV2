@@ -15,6 +15,30 @@ TARGET = bq.BigQueryTarget('sample-project','analytics','reader@sample-project.i
 
 
 class BigQueryConnectorContract(unittest.TestCase):
+    def test_project_scope(self):
+        from flask import Flask
+        from app.routes.studio_connections_api import _body
+        payload=dict(connector_type='bigquery', connection_name='Cloud', server_host=TARGET.project,
+                     login_username=TARGET.service_email,password=CREDENTIAL)
+        with Flask(__name__).test_request_context(json=payload):
+            target=bq.make_target(_body(native=True))
+        self.assertEqual(bq.validate_target(target).dataset,'')
+        client=MagicMock()
+        client.list_datasets.return_value=[MagicMock(dataset_id='finance'), MagicMock(dataset_id='analytics')]
+        client.list_tables.return_value=[MagicMock(table_type='TABLE',table_id='report')]
+        with patch.object(bq,'_client',return_value=client):
+            self.assertTrue(bq.test_connection(target)['success'])
+            self.assertEqual(bq.browse(target,'fin')['items'][0]['name'],'finance')
+            source=bq.browse(target,dataset='finance')['items'][0]
+            self.assertEqual(bq._source(target,source),'sample-project.finance.report')
+            with self.assertRaises(ValueError):
+                bq.browse(TARGET,dataset='finance')
+            with self.assertRaises(ValueError):
+                bq._source(TARGET,source)
+            with self.assertRaises(ValueError):
+                bq._source(target,dict(source,schema='other.project'))
+        client.query.assert_not_called()
+
     def test_credentials_and_endpoint_validation_are_strict(self):
         self.assertEqual(bq._credential_info(TARGET)['type'], 'service_account')
         for info in [dict(json.loads(CREDENTIAL),token_uri='https://evil.example/token'),

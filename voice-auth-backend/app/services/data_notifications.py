@@ -370,7 +370,8 @@ def _caption(card, items, *, preview=False, immediate=False, scheduled=False):
     else:
         lines.append('Tidak ada tindakan yang diperlukan.')
     if preview:
-        lines.append('\n<i>Tes notifikasi · Docker lokal'+(' · Jadwal 07.00 WIB' if scheduled else '')+'</i>')
+        source = 'Production' if os.getenv('CORE_PG_POOL_PROFILE')=='production' else 'Docker lokal'
+        lines.append(f'\n<i>Tes notifikasi · {source}'+(' · Jadwal 07.00 WIB' if scheduled else '')+'</i>')
     return '\n'.join(lines)
 
 

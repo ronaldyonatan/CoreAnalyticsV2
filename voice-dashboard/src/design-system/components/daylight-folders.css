@@ -1,0 +1,105 @@
+/* One tinted sheet for Lobby, Data Studio and EA. Dim the scene behind it,
+   never the contents of a window. Keep the center clear for tables and forms. */
+html[data-appearance="light"] {
+  --folder-dim: var(--folder-shade, rgb(10 33 52 / 40%));
+  --folder-tint: var(--folder-dust, var(--core-primary));
+  --folder-edge: var(--folder-haze, var(--core-primary-soft));
+  --folder-paper: color-mix(in srgb, var(--core-surface-strong) 92%, transparent);
+  --folder-glass:
+    radial-gradient(ellipse 60% 55% at 98% -2%, color-mix(in srgb, var(--folder-tint) 32%, transparent), transparent 85%),
+    radial-gradient(ellipse 53% 56% at 0% 103%, color-mix(in srgb, var(--folder-edge) 22%, transparent), transparent 86%),
+    linear-gradient(120deg, color-mix(in srgb, var(--folder-tint) 12%, transparent), transparent 37%),
+    var(--folder-paper);
+  --folder-card: linear-gradient(120deg, var(--core-surface-strong), color-mix(in srgb, var(--core-surface) 66%, transparent));
+  --folder-shadow: 0 12px 32px color-mix(in srgb, var(--core-text) 11%, transparent);
+  --account-backdrop-background: var(--folder-dim);
+  --management-overlay-background: var(--folder-dim);
+}
+
+html[data-appearance="light"] .ea-shell .ea-rkat-dialog .ea-rkat-dialog-scroll {
+  background: transparent;
+}
+
+/* The animated light themes inherit Quartz's layout, but its ice-blue
+   backgrounds, controls and shadows should follow each sky's palette. */
+html[data-surface-family="daylight"][data-performance="immersive"] {
+  --voice-registration-primary-background: var(--settings-action-active-background);
+  --voice-registration-primary-text: white;
+  --voice-registration-step-complete-text: white;
+  --management-root-background: var(--core-bg);
+  --management-page-header-background: var(--folder-card);
+  --management-page-header-box-shadow: inset 3px 0 var(--core-primary);
+  --management-metric-card-background: var(--folder-card);
+  --management-toolbar-background: var(--folder-card);
+  --management-table-shell-background: var(--folder-card);
+  --management-drawer-background: var(--folder-glass);
+  --management-modal-background: var(--folder-glass);
+  --management-floating-surface-background: var(--folder-glass);
+  --management-metric-card-box-shadow: none;
+  --management-toolbar-box-shadow: none;
+  --management-table-shell-box-shadow: none;
+  --management-drawer-box-shadow: var(--folder-shadow);
+  --management-modal-box-shadow: var(--folder-shadow);
+  --management-floating-surface-box-shadow: var(--folder-shadow);
+  --management-table-head-background: var(--core-bg-secondary);
+  --management-table-footer-background: var(--core-bg-secondary);
+  --management-input-background: var(--core-control);
+  --management-input-color: var(--core-text);
+  --management-custom-surface-background-color: var(--core-control);
+  --management-primary-action-border-color: var(--core-primary);
+  --management-primary-action-box-shadow: none;
+  --management-secondary-action-background: var(--core-panel-hover);
+  --management-secondary-action-color: var(--core-primary-strong);
+}
+html[data-appearance="light"] .management-themed-root [role="tab"][aria-selected="true"] {
+  background-color: var(--core-panel-hover);
+  border-bottom-color: var(--core-primary) !important;
+}
+html[data-surface-family="daylight"][data-performance="immersive"] .management-themed-root {
+  --core-purple-surface: var(--core-panel-hover);
+  --core-purple-border: var(--core-border);
+  --core-purple-text: var(--core-primary-strong);
+}
+html[data-appearance="light"] .lobby-folder-management {
+  --management-root-background: transparent;
+}
+html[data-surface-family="daylight"] :is(.my-account-embedded, .my-account-overlay) {
+  --account-accent: var(--core-primary-strong);
+  --account-accent-2: var(--core-primary);
+  --account-accent-soft: var(--core-control-hover);
+  --account-input: var(--core-control);
+  --account-text: var(--core-text);
+  --account-alert-error-color: var(--core-danger-text);
+  --account-alert-success-color: var(--core-success-text);
+  --account-status-orb-color: var(--core-success-text);
+  --account-recorder-record-color: var(--core-success-text);
+  --account-recorder-record-stop-color: var(--core-warning-text, #97410a);
+  --account-sample-button-color: var(--core-danger-text);
+}
+
+/* The directory uses Tailwind's dark-surface colors for metric values,
+   indicators and badges. Use the same semantic colors on light surfaces. */
+html[data-appearance="light"] .management-themed-root {
+  --color-cyan-300: var(--core-primary);
+  --color-emerald-100: var(--core-success-text, #086647);
+  --color-emerald-200: var(--color-emerald-100);
+  --color-emerald-300: var(--color-emerald-100);
+  --color-rose-100: var(--core-danger-text, #a51d44);
+  --color-rose-200: var(--color-rose-100);
+  --color-rose-300: var(--color-rose-100);
+  --color-amber-100: var(--core-warning-text, #97410a);
+  --color-amber-200: var(--color-amber-100);
+  --color-amber-300: var(--color-amber-100);
+}
+html[data-appearance="light"] .management-themed-root [class*="bg-emerald-950"] {
+  background-color: var(--core-success-surface, #e5f5f1);
+}
+html[data-appearance="light"] .management-themed-root [class*="bg-rose-950"] {
+  background-color: var(--core-danger-surface, #f9ecef);
+}
+html[data-appearance="light"] .management-themed-root [class*="bg-amber-950"] {
+  background-color: var(--core-warning-surface, #fff0e7);
+}
+html[data-appearance="light"] .management-themed-root :is([class*="bg-emerald-300"],[class*="bg-rose-300"],.bg-amber-300,.bg-cyan-300) {
+  box-shadow: none;
+}

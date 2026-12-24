@@ -10,12 +10,14 @@ import {pathToFileURL} from 'node:url';
 const root=resolve(import.meta.dirname,'..');
 const entry=join(root,'scripts','view-test.jsx');
 const company=process.env.COMPANY_TEST==='1';
-const fixture=company?await readFile(join(root,'scripts/test-company-designer.jsx'),'utf8'):`
+const examples=process.env.CHART_EXAMPLES==='1';
+const fixture=examples?await readFile(join(root,'scripts/test-chart-examples.jsx'),'utf8'):company?await readFile(join(root,'scripts/test-company-designer.jsx'),'utf8'):`
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {ThemeProvider} from '../src/theme/ThemeContext';
 import {VoiceControlContext} from '../src/components/VoiceCommandToggle';
 import Designer from '../src/dataStudio/DashboardDesigner';
+import {defaults} from '../src/dataStudio/executiveModel';
 import {emptyConfig} from '../src/dataStudio/visualization/chartTypes';
 import {presentationCommand, resolveValues} from '../src/dataStudio/presentationCommands';
 
@@ -62,8 +64,72 @@ const render=async (edit,enabled=true)=>{
   </VoiceControlContext.Provider></ThemeProvider>);await wait();
 };
 async function run(){
+  const original=charts[id(10)].chart.config;
+  charts[id(10)].chart.config={...original,chart_type:'table',series:'Indicator',measure:'Score',aggregation:'max',properties:{...original.properties,intelligence:defaults()}};
   await render(true);
+  await click('[aria-label="Atur Quarterly Revenue"]');
+  assert(all('.dd-surface label').length===1 && all('.ek-form input[type=checkbox]').length>=3,'Missing KPI options');
+  for(const input of all('.ek-form input[type=checkbox]')){
+    if(input.offsetWidth)assert(input.offsetWidth===16 && getComputedStyle(input.parentElement).display==='flex','KPI label alignment');
+  }
+  assert(!el('.dd-surface select'),'Unexpected add shortcut in KPI properties');
+  await click('.dd-surface label');
+  await click('.dd-settings-title button');
+  await click(button('Simpan dashboard'));
+  assert(saved.cards[0].composition.transparent===true,'KPI option not saved');
+  app.render(null);await wait();
+  charts[id(10)].chart.config=original;
+  await render(true);
+  const transfer=new DataTransfer();
+  const drag=(node,type,x,y)=>node.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:transfer,clientX:x,clientY:y}));
+  const target=el('.dd-card-head');
+  const rect=target.getBoundingClientRect();
+  drag(button('2 kolom'),'dragstart',0,0);
+  drag(target,'dragover',rect.left+20,rect.top+5);
+  drag(target,'drop',rect.left+20,rect.top+5);
+  drag(button('2 kolom'),'dragend',0,0);
+  await wait();
+  assert(all('.dd-frame').length===2,'Layout drop failed');
+  await click('.dd-preset');
+  assert(all('.dd-frame').length===3,'Layout click failed');
+  await wait();
+  const slotBounds=()=>all('.dd-frame').at(-1).getBoundingClientRect();
+  // Wait for the scaled canvas to finish resizing and reveal the appended slot.
+  for(let n=0;n<12 && slotBounds().top>=innerHeight;n++)await wait();
+  const appended=slotBounds();
+  assert(appended.height>0&&appended.top<innerHeight&&appended.bottom>0,'New slot out of view '+appended.top+' / '+innerHeight);
+  await click(button('Simpan dashboard'));
+  assert(saved?.frames.length===3,'Missing saved slots');
+  assert(saved.frames[0].w===6&&saved.frames[1].x===6&&saved.frames[2].w===12,'Incorrect saved layout');
+  assert(saved.frames[0].y===0&&saved.frames[2].y===20,'Wrong drop row or appended slot');
+  for(let i=0;i<3;i++)await click('.dd-frame-head button');
+  await click('[aria-label="Atur Quarterly Revenue"]');
+  assert(el('.dd-surface') && !el('.dd-surface select'),'Unexpected add shortcut in chart properties');
+  for(const label of all('.dd-surface label')){
+    await click(label);
+    assert(label.querySelector('input').checked,'Checkbox label not clickable');
+    assert(getComputedStyle(label).display==='flex' && label.querySelector('input').offsetWidth===16,'Misaligned checkbox');
+  }
+  await click('.dd-settings-title button');
+  for(const name of ['Konten','Chart Library','Layout']){
+    const tab=all('.dd-palette-tabs button').find(b=>b.textContent===name);
+    await click(tab);
+    assert(tab.getAttribute('aria-selected')==='true','Sidebar tab unavailable '+name);
+  }
+  await click(button('▦ Komponen'));
+  assert(all('.dd-map-list > details').length===6,'Expected 6 components including filters');
+  assert(el('.dd-map-list').textContent.includes('Quarterly Revenue · V1'),'Chart reference missing');
+  await click('.dd-map header button');
   await click(button('Dashboard Properties'));
+  await click(button('General'));
+  assert(all('.dd-motif-list button').length===5,'Missing dashboard backgrounds');
+  for(const b of all('.dd-motif-list button')){
+    await click(b);
+    assert(b.getAttribute('aria-pressed')==='true','Missing motif selection');
+    if(b.textContent==='Polos')assert(!el('.dd-canvas .dd-scenery')&&!el('.dd-motifs input'),'Plain has motion');
+    else assert(el('.dd-canvas > .dd-scenery') && el('.dd-motifs input'),'Missing global motif');
+  }
+  await click('.dd-motifs label');
   await click(button('Voice & Presentation'));
   assert(all('.ddp-row:not(.ddp-head)').length===4,'Filter numbered as plot');
   await click(el('.ddp-switches input'));
@@ -74,10 +140,19 @@ async function run(){
   if(location.search==='?settings')return;
   await click(el('.dd-clear-selection'));
   await click(button('Simpan dashboard'));
+  assert(saved.cards[0].surface?.transparent && !saved.cards[0].surface.sky,'Missing chart surface');
+  assert(saved.cards.slice(1).every(c=>!c.surface),'Other charts changed');
   assert(saved?.presentation[0].charts[0].alias==='Pendapatan','Missing saved alias');
   assert(saved.presentation[0].compare_id===id(5),'Missing saved comparison');
   const snapshot=JSON.stringify(saved);
   await render(false);
+  assert(el('.dd-card[data-transparent]') && !el('.dd-card[data-sky]'),'Incorrect component surface');
+  const layer=el('.dd-canvas[data-backdrop=grid] > .dd-scenery[data-motion]');
+  assert(layer && getComputedStyle(layer,'::before').backgroundImage.includes('linear-gradient'),'Missing global grid');
+  const before=getComputedStyle(layer,'::before').backgroundImage;
+  layer.parentElement.style.setProperty('--core-primary','#ff0011');
+  assert(before!==getComputedStyle(layer,'::before').backgroundImage,'Theme accent ignored');
+  assert(!button('▦ Komponen'),'Viewer without edit access saw source panel');
   await say('Tampilkan pendapatan');
   assert(all('.ddp-grid article').length===1,'Alias not focused');
   await say('Tampilkan grafik satu dua tiga');
@@ -146,7 +221,7 @@ const [bundle]=await build({root,configFile:false,logLevel:'error',define:{'proc
 const dir=await mkdtemp(join(tmpdir(),'core-dashboard-present-'));
 try {
   const assets=join(root,'dist/assets');
-  const styles=(await readdir(assets)).filter(f=>/^(App|index|EaFolderHeader)-.*\.css$/.test(f)).sort().reverse();
+  const styles=(await readdir(assets)).filter(f=>/^(App|index|EaFolderHeader|LobbyDashboardCatalog)-.*\.css$/.test(f)).sort().reverse();
   if(styles.length<2)throw Error('Build the dashboard first');
   await writeFile(join(dir,'style.css'),(await Promise.all(styles.map(f=>readFile(join(assets,f),'utf8')))).join('\n'));
   await writeFile(join(dir,'test.js'),bundle.output.find(f=>f.type==='chunk').code);
@@ -158,5 +233,5 @@ try {
     [...args,pathToFileURL(join(dir,'test.html')).href+(mode?'?'+mode:'')],{timeout:55000,maxBuffer:4*1024*1024});
   const match=stdout.match(/<output hidden[^>]*>([^<]*)<\/output>/);
   if(match?.[1]!=='PASS')throw Error(match?.[1]||'No result');
-  console.log(company?'PASS Company designer parity':'PASS Dashboard Designer presentation',mode?join(tmpdir(),'dashboard-'+mode+'.png'):'flow');
+  console.log(examples?'PASS Chart Library examples':company?'PASS Company designer parity':'PASS Dashboard Designer presentation',mode?join(tmpdir(),'dashboard-'+mode+'.png'):'flow');
 }finally{await rm(dir,{recursive:true,force:true,maxRetries:3});}

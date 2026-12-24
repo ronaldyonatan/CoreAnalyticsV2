@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { readNavigation, writeNavigation } from '../navigationSession';
 import { categories, departments, months, newActivity, newBudget, organizationUnits } from './model';
 import type { Activity, Budget, Improvement, KPI, Role } from './model';
-import VoiceCommandToggle from '../components/VoiceCommandToggle';
+import { PopupVoiceToggle } from '../components/VoiceCommandToggle';
 import { ActivityNarrativeEditor } from './ActivityNarrativeEditor';
 import { ActivitySlideshow } from './ActivitySlideshow';
 
@@ -135,7 +135,7 @@ export function ActivityPlan({ year, entity, activities, kpis, legacyCount, onSa
     {notice && <p role="status" className="ea-qa-status">{notice}</p>}
     {legacyCount > 0 && <p className="ea-qa-status">Ada {legacyCount} baris Activity Plan lama yang tetap tersimpan di draft browser. Baris lama belum otomatis menjadi proyek karena belum memiliki rincian PIC dan target.</p>}
     {draft && <dialog className="studio-window ea-qa-dialog" data-aurora-deck="v5" ref={dialog} aria-labelledby="ea-qa-dialog-title" onCancel={event => { event.preventDefault(); event.stopPropagation(); }}>
-      <header className="studio-window-header ea-qa-folder-header"><div className="studio-window-heading"><span className="studio-window-glyph lobby-folder-glyph" aria-hidden="true">◇</span><h2 id="ea-qa-dialog-title">{standalone ? (initialProject ? 'Edit proyek di luar RKAT' : 'Proyek baru di luar RKAT') : entries.some(item => item.id === draft.id) ? 'Edit Activity Plan' : 'Activity Plan'}</h2></div><span className="ea-qa-voice"><VoiceCommandToggle /></span><button type="button" className="studio-window-close" aria-label="Tutup dialog aktivitas" onClick={() => dirtyDraft ? setConfirmCancel(true) : close()}>×</button></header>
+      <header className="studio-window-header ea-qa-folder-header"><div className="studio-window-heading"><span className="studio-window-glyph lobby-folder-glyph" aria-hidden="true">◇</span><h2 id="ea-qa-dialog-title">{standalone ? (initialProject ? 'Edit proyek di luar RKAT' : 'Proyek baru di luar RKAT') : entries.some(item => item.id === draft.id) ? 'Edit Activity Plan' : 'Activity Plan'}</h2></div><PopupVoiceToggle /><button type="button" className="studio-window-close" aria-label="Tutup dialog aktivitas" onClick={() => dirtyDraft ? setConfirmCancel(true) : close()}>×</button></header>
       <div className="ea-qa-editor">
       <nav className="ea-qa-steps" aria-label="Tahapan aktivitas">{(en ? stepsEn : steps).map((label, index) => <span key={label} aria-current={index === step ? 'step' : undefined}><b>{String(index + 1).padStart(2, '0')}</b>{label}</span>)}</nav>
       <div className="ea-qa-step" data-direction={stepDirection} key={step}>

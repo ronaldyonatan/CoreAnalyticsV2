@@ -1,7 +1,8 @@
 import { coreConfirm } from './coreDialog';
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useEffectEvent, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {ArrowUpRight, Bell, Check, CheckCheck, Clock, ListFilter, AlertTriangle, Database, RefreshCw, Send, ShieldCheck, X} from 'lucide-react';
+import {ArrowUpRight, Bell, Check, CheckCheck, CircleCheck, Clock, ListFilter, AlertTriangle, OctagonAlert, Database, RefreshCw, Send, ShieldCheck, X} from 'lucide-react';
+import {useTheme} from '../theme/ThemeContext';
 import {studioRoutes} from '../menuAccess';
 import {managementCsrfHeaders} from '../management/managementCsrf';
 import useSpotlightLanguage from '../onboarding/spotlightLanguage';
@@ -63,13 +64,20 @@ const errors:Record<string,[string,string]>={
 type Tab='inbox'|'telegram'|'admin';
 type View='active'|'resolved'|'all';
 
+const statusIcons={ok:CircleCheck,review:AlertTriangle,fail:OctagonAlert,wait:Clock};
+// Match the failure kinds used by the notification card service.
+const failures=new Set(['refresh','refresh_duplicate','scan','validation','setup']);
+
 function StatusCard({box,en}:{box:Inbox;en:boolean}){
   const t=(id:string,english:string)=>en?english:id;
-  const {state,rows,count,unavailable}=box.card;
+  const {rows,count,unavailable}=box.card;
+  const state=unavailable?'wait':box.card.state;
   const headline={ok:t('Aman','All clear'),review:t('Perlu ditinjau','Needs review'),
     fail:t('Ada kegagalan','Failure detected'),wait:t('Belum lengkap','Incomplete')};
   const tags={...headline,review:t('Tinjau','Review'),fail:t('Gagal','Failed')};
-  const Icon={ok:Check,review:ListFilter,fail:AlertTriangle,wait:Clock}[state];
+  const title=unavailable?t('Status tidak tersedia','Status unavailable'):headline[state];
+  const {themeId}=useTheme();
+  const Icon=themeId==='crimson-nebula'?statusIcons[state]:{ok:Check,review:ListFilter,fail:AlertTriangle,wait:Clock}[state];
   const stamp=new Date(box.asOf).toLocaleString(en?'en-GB':'id-ID',{
     timeZone:'Asia/Jakarta',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
   const findings=(n:number)=>n+' '+t('temuan aktif',n===1?'active alert':'active alerts');
@@ -77,7 +85,7 @@ function StatusCard({box,en}:{box:Inbox;en:boolean}){
     <div className="ca-card-top"><b>CoreAnalytics</b><time>{stamp} WIB</time></div>
     <div className="ca-card-hero">
       <div><small>{t('Status data','Data status')}</small>
-        <h2>{unavailable?t('Status tidak tersedia','Status unavailable'):headline[state]}</h2>
+        <h2>{title}</h2>
         {state==='wait'?t('Periksa kembali di Data Studio','Check again in Data Studio'):findings(count)}
       </div>
       <span className="ca-card-orb"><Icon aria-hidden size={36} strokeWidth={2.6}/></span>
@@ -99,6 +107,7 @@ export default function DataNotifications(props:Props){
 }
 
 function Center({settings=false,authorizedRoutes=[],onOpen}:Props){
+  const crimson=useTheme().themeId==='crimson-nebula';
   const {language}=useSpotlightLanguage();
   const en=language==='en',t=(id:string,english:string)=>en?english:id;
   const [box,setBox]=useState<Inbox>();
@@ -109,6 +118,15 @@ function Center({settings=false,authorizedRoutes=[],onOpen}:Props){
   const [notice,notify]=useState('');
   const dialog=useRef<HTMLDialogElement>(null);
   const loading=useRef(false);
+  const previousKeys=useRef<Set<string>|null>(null);
+  const [preview,setPreview]=useState<Item>();
+  useEffect(()=>{
+    if(!preview)return;
+    const timeout=window.setTimeout(()=>setPreview(undefined),6000);
+    return ()=>window.clearTimeout(timeout);
+  },[preview]);
+  const previewState=preview&&failures.has(preview.kind)?'fail':'review';
+  const PreviewIcon=statusIcons[previewState];
   const active=box?.items??[];
   const resolved=box?.resolved??[];
   const unread=active.filter(i=>!i.read);
@@ -131,22 +149,35 @@ function Center({settings=false,authorizedRoutes=[],onOpen}:Props){
         body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(body?30000:15000)});
       const result=await response.json();
       if(!response.ok||!result.success)throw Error(result.code);
+      // The first fetch is the baseline, including on workspace switches.
+      // Dismissing a preview never changes the bell's read receipts.
+      if(!settings){
+        const inbox:Inbox=result.data;
+        const previous=previousKeys.current;
+        const items=inbox.items??[];
+        previousKeys.current=new Set(items.map(item=>item.key));
+        const fresh=previous&&crimson&&!dialog.current?.open&&inbox.card?.count>0&&!inbox.card.unavailable&&inbox.card.state!=='ok'
+          ?items.filter(item=>!item.read&&!item.demo&&!previous.has(item.key)):[];
+        setPreview(fresh.find(item=>failures.has(item.kind))??fresh[0]);
+      }
       setBox(result.data);notify(success);
       return result.data;
     }catch(e){
-      if(!body)setBox(undefined);
+      if(!body){setBox(undefined);setPreview(undefined)}
       fail(e instanceof Error?e.message:'UNAVAILABLE');
     }finally{loading.current=false;setBusy(false)}
   }
+  const sync=useEffectEvent(()=>{if(!document.hidden)void load()});
   useEffect(()=>{
     if(settings)return;
-    const sync=()=>{if(!document.hidden)void load()};
-    sync();
-    const timer=window.setInterval(sync,60000);
-    document.addEventListener('visibilitychange',sync);
-    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',sync)};
+    const refresh=()=>sync();
+    refresh();
+    const timer=window.setInterval(refresh,60000);
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',refresh)};
   },[settings]);
   function open(){
+    setPreview(undefined);
     setView('active');
     show(settings?'telegram':'inbox');
     dialog.current?.showModal();
@@ -182,6 +213,15 @@ function Center({settings=false,authorizedRoutes=[],onOpen}:Props){
         {unread.length>0?<b className="ca-alert-badge" aria-hidden>{unread.length>99?'99+':unread.length}</b>:
           (error||late)?<b className="ca-alert-warning" aria-hidden>!</b>:null}
       </button>}
+    {crimson&&preview&&<div className="ca-alert-summary" data-state={previewState} aria-live="polite">
+      <button type="button" onClick={open} aria-haspopup="dialog">
+        <PreviewIcon size={21} aria-hidden/>
+        <span><strong>{previewState==='fail'?t('Ada kegagalan','Failure detected'):t('Perlu ditinjau','Needs review')}</strong>
+          <small>{preview.name}</small>
+        </span>
+      </button>
+      <button type="button" aria-label={t('Tutup pratinjau','Dismiss preview')} onClick={()=>setPreview(undefined)}><X size={16} aria-hidden/></button>
+    </div>}
     {createPortal(<dialog ref={dialog} className="ca-alert-modal" data-settings={settings} aria-label={title} onClose={e=>{if(!e.currentTarget.open){show(null);notify('')}}} onKeyDown={e=>e.stopPropagation()}>
       {tab&&<>
         <div className="ca-alert-head">{settings?<Send size={16}/>:<Bell size={17}/>}<strong>{title}</strong>
@@ -216,10 +256,12 @@ function Center({settings=false,authorizedRoutes=[],onOpen}:Props){
               const subject=(item.demo?demoLabel+' · ':'')+(messages[item.kind]?.[en?1:0]??item.kind);
               const readLabel=item.read?t('Sudah dibaca','Read'):t('Tandai dibaca','Mark as read');
               const done=!!item.resolvedAt;
-              return <article key={item.key} data-read={done||item.read} data-demo={item.demo} data-resolved={done}>
+              const status=done?'ok':failures.has(item.kind)?'fail':'review';
+              const StatusIcon=statusIcons[status];
+              return <article key={item.key} data-read={done||item.read} data-demo={item.demo} data-resolved={done} data-state={crimson?status:undefined}>
                 <div className="ca-alert-meta">{forensic?<ShieldCheck size={15}/>:<Database size={15}/>}
                   {forensic?'Data Forensics':'Data Health'}{item.demo&&<span className="ca-demo-tag">{demoLabel}</span>}
-                  <span className="ca-alert-state">{done&&<Check size={14}/>}{done?labels.resolved:labels.active}</span>
+                  <span className="ca-alert-state">{crimson?<StatusIcon aria-hidden size={15}/>:done&&<Check size={14}/>}{done?labels.resolved:labels.active}</span>
                   {!done&&!item.read&&<span className="ca-alert-dot" aria-hidden/>}</div>
                 <h3>{messages[item.kind]?.[en?1:0]??item.kind}</h3>
                 <b>{item.name}</b>

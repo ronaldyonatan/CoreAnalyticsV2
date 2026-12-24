@@ -57,10 +57,29 @@
   .impact input {margin:0;width:100%}
 }
 dialog.impact-dialog {
-  position:fixed;inset:0;width:min(1150px,94vw);max-height:90dvh;overflow:auto;
+  --lip:36px;--tab:min(350px,80%);--edge:var(--core-border-strong,#428097);
+  position:fixed;inset:0;width:min(1150px,94vw);max-height:90dvh;overflow:hidden;box-sizing:border-box;
+  clip-path:polygon(0 0,var(--tab) 0,calc(var(--tab) + 24px) var(--lip),100% var(--lip),100% 100%,0 100%);
   margin:auto;padding:0;background:var(--ui-panel,var(--core-surface-strong,#102337));color:var(--ui-text,var(--core-text,#edfaff));
   border:1px solid var(--ui-border,var(--core-border,#428097));border-radius:14px;
 }
 .impact-dialog::backdrop {background:#020914a6}
 .impact-dialog-bar {display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:color-mix(in srgb,currentColor 5%,transparent)}
 .impact-dialog-bar strong {color:var(--studio-warning,#e2b65e)}
+
+.impact-folder-tab {
+  position:relative;display:flex;align-items:center;gap:10px;box-sizing:border-box;
+  width:var(--tab);height:var(--lip);padding:0 8px 0 16px;font:600 13px monospace;
+}
+.impact-folder-tab::after {
+  content:"";position:absolute;left:100%;top:0;width:24px;height:100%;
+  background:linear-gradient(to top right,transparent 47%,var(--edge) 50%,transparent 53%);
+}
+.impact-folder-tab > svg {color:var(--core-primary);flex:none}
+.impact-folder-tab strong {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.impact-folder-tab button {
+  display:grid;place-items:center;margin-left:auto;flex:none;width:28px;height:28px;
+  background:transparent;color:inherit;border:0;border-radius:7px;padding:0;cursor:pointer;
+}
+.impact-folder-tab button:hover,.impact-folder-tab button:focus-visible {background:color-mix(in srgb,currentColor 12%,transparent)}
+.impact-folder-body {max-height:calc(90dvh - var(--lip) - 3px);overflow:auto;border-top:1px solid var(--edge)}

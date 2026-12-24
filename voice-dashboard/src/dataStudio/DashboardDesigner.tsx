@@ -1,3 +1,14 @@
+import {parts,template as executiveTemplate} from './executiveModel'
+import {visualName} from './chartIdentity'
+import DashboardBuildNotice from './DashboardBuildNotice';
+import {Composer} from './ExecutiveControls'
+import ExecutiveKpi,{supportsExecutive,type MatrixLink} from './ExecutiveKpi';
+import {ChartRotation} from '../components/ChartRotation';
+import {ColumnFullscreen} from './visualization/ColumnFullscreen';
+import {Chart3DFullscreen,isChart3DSupported} from './chart3d/Chart3DFullscreen';
+import type {ChartConfig} from './visualization/chartTypes';
+import DrillExplorer,{type Exploration,type AnalysisLoader} from './DrillExplorer';
+import {joinChartUpdate,useChartTransition} from './useChartTransition';
 import {createPortal} from 'react-dom';
 import DailyFilterHealthcare from '../components/PanelFilterHealthcare';
 import { BLANK_TEMPLATE, parseTemplate, renderTemplate } from './htmlTemplate';
@@ -11,8 +22,8 @@ import { aliasIssue, plotList, reconcilePage } from './presentationCommands';
 import { dailyTrackingHeader, dailyTrackingKpiRow } from './dailyTrackingPreview';
 import { currentMonth, monthRange } from './monthFilter';
 import { useStudioTabTransition } from './useStudioTabTransition';
-import { ExpandablePanel } from './visualization/ExpandablePanel';
-import { chartColumns, chartQuerySpec, hasPanelHeader } from './visualization/chartTypes';
+import { ExpandablePanel, FullscreenDrill, PeriodView } from './visualization/ExpandablePanel';
+import { defaultChartProperties, chartColumns, chartQuerySpec, hasPanelHeader } from './visualization/chartTypes';
 import { memo, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, MutableRefObject } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
@@ -22,17 +33,17 @@ import { WidthProvider } from 'react-grid-layout/legacy';
 import { useDashboardCanvasFit } from './useDashboardCanvasFit';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
-import { dashboardQuery, mappedMonth } from './dashboardInteractions';
+import { chartTargets, dashboardQuery, mappedMonth, togglePoint } from './dashboardInteractions';
 import { removePageCardReferences } from './dashboardPages';
-import { FRAME_PRESETS, canApplyGridLayout, findFreePlacement, fitPresetWidths, gridCollisions, gridDropIntent, insertFrameRow, isFreeGap, makeFrames, moveGridItem, repairGridCollisions, reflowGridRows, reflowResizedGrid } from './dashboardLayout';
+import { presetRow, FRAME_PRESETS, canApplyGridLayout, findFreePlacement, fitPresetWidths, gridCollisions, gridDropIntent, insertFrameRow, isFreeGap, moveGridItem, repairGridCollisions, reflowGridRows, reflowResizedGrid } from './dashboardLayout';
 import type { Frame } from './dashboardLayout';
 import type { DropIntent } from './dashboardLayout';
-import type { DrillStep, Interaction, Selection } from './dashboardInteractions';
+import type { ChartPoint, CrossFilterMode, DrillStep, Interaction, Selection } from './dashboardInteractions';
 import type { ChartResult, SavedChart } from './visualization/chartTypes';
 import { SharedChart } from './visualization/SharedChart';
 import { UniverseCatalogHeader } from '../design-system/components/universe';
 import { useTheme } from '../theme/ThemeContext';
-import VoiceCommandToggle from '../components/VoiceCommandToggle';
+import { PopupVoiceToggle } from '../components/VoiceCommandToggle';
 import { CompanyPresentation } from './CompanyPresentation';
 import { ReportCard } from './CompanyReport';
 import { CompanySourceContext } from './companySource';
@@ -43,7 +54,8 @@ import OwnershipGrid from './OwnershipGrid';
 import { loadDatasetCatalog } from './datasetCatalog';
 import type { CatalogDataset } from './datasetCatalog';
 import type { DailyMetric } from '../components/DailyMetricsGrid';
-import type { DashboardDocument, LoadedDashboard, PersistedBlock, GlobalFilter } from './dashboardPersistence';
+import {BackdropPicker,BackdropLayer} from "./DashboardBackdrop";
+import type { DashboardBackdrop, DashboardDocument, LoadedDashboard, PersistedBlock, GlobalFilter } from './dashboardPersistence';
 import './dashboard-designer.css';
 import './dashboard-cosmic.css';
 import './daily-tracking-preview.css';
@@ -52,18 +64,37 @@ import './html-template.css';
 const Grid = WidthProvider<GridLayoutProps>(GridLayout);
 type Column = { name: string; type: string };
 export type OrganizationSource = {
+  analyze:AnalysisLoader;
   charts:LoadedDashboard['charts'];
   datasets:CatalogDataset[];
   query:(id:string,spec:unknown,signal:AbortSignal)=>Promise<ChartResult>;
 };
-type Card = { organizationQuery?:OrganizationSource['query']; report?:Report; control?:FilterControl; backgroundMode?:'theme'|'custom'; pageId: string; id: string; chart: SavedChart; columns: Column[]; title: string; background: string; x: number; y: number; w: number; h: number; mappings: {targetCardId: string; targetColumn: string}[]; drillPath: string[] };
-const storedLayout=(card:Card)=>({id:card.id,...(card.control ? {control:card.control} : {}),...(card.backgroundMode ? {background_mode:card.backgroundMode} : {}),page_id:card.pageId,title:card.title,background:card.background,x:card.x,y:card.y,w:card.w,h:card.h,mappings:card.mappings.map(mapping => ({target_card_id:mapping.targetCardId,target_column:mapping.targetColumn})),drill_path:card.drillPath});
+type Surface = import('./dashboardPersistence').ComponentSurface;
+function SurfaceSettings({value={transparent:false,sky:false},change}:{
+  value?:Surface; change:(next:Surface)=>void
+}) {
+  return <div className="dd-surface">
+    <strong>Tampilan komponen</strong>
+    <label><input type="checkbox" checked={value.transparent} onChange={e=>change({transparent:e.target.checked,sky:value.sky})}/>Latar transparan</label>
+    <small className="dd-note">Atur motif di Dashboard Properties → General.</small>
+  </div>
+}
+type Card = { surface?:Surface; executive?:boolean; composition?:import('./executiveModel').Layout; exploration?:Exploration; organizationQuery?:OrganizationSource['query']; report?:Report; control?:FilterControl; backgroundMode?:'theme'|'custom'; pageId: string; id: string; chart: SavedChart; columns: Column[]; title: string; background: string; x: number; y: number; w: number; h: number; mappings: {targetCardId: string; targetColumn: string}[]; drillPath: string[] };
+const storedLayout=(card:Card)=>({id:card.id,...(card.surface?{surface:card.surface}:{}),...(card.composition?{composition:card.composition}:{}),...(card.executive?{executive:true}:{}),...(card.control ? {control:card.control} : {}),...(card.backgroundMode ? {background_mode:card.backgroundMode} : {}),page_id:card.pageId,title:card.title,background:card.background,x:card.x,y:card.y,w:card.w,h:card.h,mappings:card.mappings.map(mapping => ({target_card_id:mapping.targetCardId,target_column:mapping.targetColumn})),drill_path:card.drillPath,...(card.exploration?{exploration:card.exploration}:{})});
 type LayoutItem = { i: string; x: number; y: number; w: number; h: number };
 type ContentKind = PersistedBlock['kind'];
+function executiveLayout(card:Card) {
+  if(!card.chart.config.properties?.intelligence && card.surface)
+    return {...executiveTemplate(),...card.surface};
+  return card.composition;
+}
+function executiveCard(card:Card) {
+  return !!card.chart.config.properties?.intelligence || !!(card.executive && supportsExecutive(card.chart.config));
+}
 type PaletteKind = Exclude<ContentKind, 'daily-header'|'daily-kpis'>;
 const METRICS: DailyMetric[] = ['ADM', 'CONSULT', 'SURGERY', 'INJECT', 'LASER'];
 type PageFrame = Frame & { pageId: string };
-type ContentBlock = PageFrame & Pick<PersistedBlock, 'sources' | 'metrics' | 'slots'> & { kind: ContentKind; text: string; image: string; alt: string; color: string; fontSize: number; align: 'left' | 'center' | 'right' };
+type ContentBlock = PageFrame & Pick<PersistedBlock, 'surface' | 'sources' | 'metrics' | 'slots'> & { kind: ContentKind; text: string; image: string; alt: string; color: string; fontSize: number; align: 'left' | 'center' | 'right' };
 const CONTENT_TYPES: { kind: PaletteKind; label: string; icon: string }[] = [
   { kind: 'html', label: 'HTML Template', icon: '‹/›' },
   { kind: 'text', label: 'Teks & judul', icon: 'T' },
@@ -80,8 +111,14 @@ async function request<T>(path: string, method = 'GET', body?: unknown, signal?:
   if (!response.ok || data.success === false) throw new Error(data.code || `HTTP_${response.status}`);
   return data.data as T;
 }
-const dateColumn = (type: string) => /^(date|datetime|datetime2|smalldatetime|datetimeoffset|timestamp)(?:\b|\()/i.test(type);
+const dateColumn = (type: string) => /^(date|datetime|datetime2|smalldatetime|datetimeoffset|timestamp_ntz|timestamp)(?:\b|\()/i.test(type);
 const isFilter = (card: Card) => card.chart.config.chart_type.startsWith('filter_');
+function pointFields(card:Card, dimension=card.chart.config.dimension) {
+  const {chart_type,panel}=card.chart.config;
+  if (card.report || isFilter(card) || ['kpi','bullet','radial'].includes(chart_type)) return [];
+  if(card.chart.config.properties?.intelligence&&!card.mappings.length)return [dimension,card.chart.config.series]
+  return panel?.type==='profile_mix' ? [dimension,...panel.groups.map(g=>g.field)] : [dimension];
+}
 const matchesDefault = (card:Card, item:GlobalFilter) => {
   if (!isFilter(card) || item.dataset_id!==card.chart.config.dataset_id || item.column!==card.chart.config.dimension) return false;
   if (card.chart.config.chart_type==='filter_dropdown') return item.mode==='value';
@@ -90,7 +127,49 @@ const matchesDefault = (card:Card, item:GlobalFilter) => {
   return card.control==='year' ? year : card.control==='month' || card.chart.config.properties?.dateMode==='month' ? !year : true;
 };
 
-type CachedChart = { key: string; revision: number; result: ChartResult };
+function buildInteractions(cards:Card[], selections:Selection[], crossFilter:CrossFilterMode) {
+    const applied = new Set<string>();
+    const existing = cards.map(c => ({sourceCardId:c.id, mappings:c.mappings.filter(m => {
+      if (!m.targetCardId || !m.targetColumn) return false;
+      if (c.chart.config.chart_type !== 'filter_date') return true;
+      const period = selections.find(s => s.sourceCardId === c.id);
+      if (!period || 'value' in period) return true;
+      const key = JSON.stringify([m.targetCardId, m.targetColumn, period.from, period.to]);
+      if (applied.has(key)) return false;
+      applied.add(key);
+      return true;
+    })}));
+    for (const selection of selections) {
+      if (!('value' in selection) || !selection.point) continue;
+      const source = cards.find(c=>c.id===selection.sourceCardId);
+      const link = existing.find(i=>i.sourceCardId===selection.sourceCardId);
+      if (source && link && !source.mappings.length)
+        link.mappings = chartTargets(source,selection.point.column,cards,crossFilter);
+    }
+    return existing;
+}
+function chartRequest(card:Card, interactions:Interaction[], selections:Selection[], steps:DrillStep[], viewerDashboardId?:string,nativeDraft?:boolean) {
+      const validPath = card.drillPath.every(Boolean) ? card.drillPath : [];
+      const spec = dashboardQuery(card.chart.config, card.id, card.columns.map(c => c.name), interactions, selections, validPath, validPath.length ? steps : []);
+      const body = chartQuerySpec(spec);
+      const key = JSON.stringify({ chart: card.chart.chart_id, version: card.chart.version, viewerDashboardId, nativeDraft, body });
+  return {body,key};
+}
+
+type HistoryMap = Map<string,{time:number;data:ChartResult}>;
+type CachedChart = { key:string; revision:number; result:ChartResult; card:Card; history:HistoryMap;
+  warm?:{key:string;request:Promise<ChartResult>} };
+function recent(entry:CachedChart,key:string) {
+  const hit=entry.history.get(key);
+  return hit && performance.now()-hit.time<60000 ? hit.data : undefined;
+}
+function remember(history:HistoryMap,key:string,data:ChartResult) {
+  if (data.rows.length>2000) return;
+  history.delete(key);
+  history.set(key,{time:performance.now(),data});
+  if (history.size>6) history.delete(history.keys().next().value!);
+}
+
 type ChartDataProps = {
   card: Card; interactions: Interaction[]; selections: Selection[]; steps: DrillStep[];
   cache: MutableRefObject<Map<string, CachedChart>>; revision: number; viewerDashboardId?: string; nativeDraft?: boolean;
@@ -131,6 +210,130 @@ function GlobalFilterValues({card, column, value, onChange, nativeDraft, viewerD
   </label>;
 }
 
+function periodTarget({card,interactions,selections}:ChartDataProps) {
+  const config=card.chart.config;
+  const dates=card.columns.filter(c=>dateColumn(c.type)).map(c=>c.name);
+  const sources=interactions.flatMap(i=>i.mappings.filter(m=>m.targetCardId===card.id&&dates.includes(m.targetColumn)&&
+    selections.some(s=>s.sourceCardId===i.sourceCardId&&!('value' in s))).map(m=>({id:i.sourceCardId,column:m.targetColumn})));
+  const column=config.panel?.type==='calendar_combo'?config.dimension:config.properties?.fullscreenDateColumn||sources[0]?.column||dates[0];
+  if(!column||!dates.includes(column))return;
+  const ids=sources.filter(s=>s.column===column).map(s=>s.id);
+  const binding=mappedMonth(card.id,interactions.filter(i=>ids.includes(i.sourceCardId)),selections);
+  return {column,ids,binding};
+}
+
+const periodMonths=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+
+function PeriodChart({source,target,close}:{source:ChartDataProps;target:NonNullable<ReturnType<typeof periodTarget>>;close:()=>void}){
+  const {card,cache,interactions,selections,steps,nativeDraft,viewerDashboardId}=source;
+  const {column,ids,binding}=target;
+  const cfg=card.chart.config, props=cfg.properties;
+  const follow=props?.followDashboardPeriod!==false;
+  const drill=useContext(FullscreenDrill);
+  const {isStaticTheme}=useTheme();
+  const supports3D=!!cfg.panel||isChart3DSupported(cfg.chart_type);
+  const [three,setThree]=useState(supports3D&&!isStaticTheme&&props?.fullscreen3d!==false);
+  const [choice,setChoice]=useState<{month:string;ytd:boolean}>();
+  const [view,setView]=useState<{config:ChartConfig;result:ChartResult;month:string;ytd:boolean}>();
+  const [error,setError]=useState(false);
+  const [pending,setPending]=useState(true);
+  const key=JSON.stringify([card.id,card.chart.version,column,selections,steps,source.revision]);
+  useEffect(()=>{
+    const ctrl=new AbortController(),signal=ctrl.signal;
+    setError(false);setPending(true);
+    async function load(){
+      const query=(body:unknown)=>queryCard(card,body,signal,nativeDraft,viewerDashboardId);
+      const spec=(selected:Selection[])=>dashboardQuery(cfg,card.id,card.columns.map(c=>c.name),interactions,selected,card.drillPath,steps);
+      const cached=cache.current.get(card.id)?.result;
+      if(!choice&&follow&&ids.length){
+        const config=spec(selections);
+        const result=cached??await query(chartQuerySpec(config));
+        if(!signal.aborted)setView({config,result,month:binding?.month??'',ytd:false});
+        return;
+      }
+      const config=spec(selections.filter(s=>!ids.includes(s.sourceCardId)));
+      let month=choice?.month;
+      if(!month){
+        const latest=await query({dataset_id:config.dataset_id,dataset_kind:config.dataset_kind,dimension:column,
+          measure:'',series:'',aggregation:'count',chart_type:'filter_dropdown',sort:'dimension_desc',limit:2,
+          filters:config.filters,custom_columns:config.custom_columns});
+        if(latest.is_sample)throw Error('sample');
+        month=latest.rows.find(r=>/^\d{4}-\d{2}/.test(r.dimension))?.dimension.slice(0,7);
+      }
+      if(!month||signal.aborted)throw Error('date');
+      const range=monthRange(month);
+      if(!range)throw Error('range');
+      const ytd=choice?.ytd??false;
+      const end=new Date(range.to+'T00:00:00Z');
+      end.setUTCDate(end.getUTCDate()+1);
+      if(config.panel?.type==='calendar_combo'){
+        config.panel={...config.panel,period:month};
+        if(ytd)config.properties={...defaultChartProperties(),...props,calendarGrain:'month'};
+      }
+      if(config.panel?.type!=='calendar_combo'||ytd||props?.calendarGrain==='month'){
+        config.filters.push({column,operator:'gte',value:ytd?month.slice(0,4)+'-01-01':range.from},
+          {column,operator:'lt',value:end.toISOString().slice(0,10)});
+      }
+      const result=await query(chartQuerySpec(config));
+      if(result.is_sample)throw Error('sample');
+      if(!signal.aborted)setView({config,result,month,ytd});
+    }
+    void load().catch(()=>{if(!signal.aborted)setError(true)}).finally(()=>{if(!signal.aborted)setPending(false)});
+    return ()=>ctrl.abort();
+  },[key,choice]);
+  const month=view?.month??'';
+  const ytd=view?.ytd??false;
+  const flat=!!drill&&!three;
+  const [expanded,setExpanded]=useState(false);
+  const rotation=useState(()=>!isStaticTheme&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const canRotate=!!cfg.panel||(!isStaticTheme&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const showMonth=props?.showFullscreenMonth!==false;
+  const showYtd=props?.showFullscreenYtd!==false;
+  const year=month.slice(0,4)||String(new Date().getFullYear());
+  const index=Number(month.slice(5))-1;
+  const selectMonth=(i:number,y=year)=>{
+    const next=y+'-'+String(i+1).padStart(2,'0');
+    if(monthRange(next))setChoice({month:next,ytd});
+  };
+  return <PeriodView.Provider value={null}><div className="dd-period-view">
+    <div className="dd-period-tools">
+      <strong>{card.title}</strong>
+      {showMonth&&<input aria-label="Tahun grafik" type="number" min="1000" max="9998" key={year} defaultValue={year} disabled={pending}
+        onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}
+        onBlur={e=>{
+          const input=e.currentTarget;
+          if(input.value!==year&&input.value&&input.validity.valid)selectMonth(index>=0?index:0,input.value);
+          input.value=year;
+        }}/>}
+      {three&&canRotate&&<button type="button" className="dd-rotate" aria-pressed={rotation[0]} onClick={()=>rotation[1](v=>!v)}>↻　AUTO ROTATE {rotation[0]?'ON':'OFF'}</button>}
+      {supports3D&&<button type="button" className="dd-mode" onClick={()=>setThree(!three)}>{three?(drill?'2D Drill':'2D'):'3D'}</button>}
+      {(showMonth||showYtd)&&<button type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>☰　FILTER　{expanded?'⌃':'⌄'}</button>}
+      {pending&&<small>Memuat…</small>}
+      {error&&<small role="alert">Periode tidak dapat dimuat. Periksa kolom tanggal.</small>}
+      {!pending&&view&&!month&&<small>Pilih satu bulan penuh untuk YTD.</small>}
+    </div>
+    {(showMonth||showYtd)&&!expanded&&<button type="button" className="dd-preview-period" onClick={()=>setExpanded(true)}>PREVIEWING · {month?(ytd?'YTD · JAN–':'')+periodMonths[index]+' '+year:pending?'…':'Dashboard'}</button>}
+    {(showMonth||showYtd)&&expanded&&<div className="dd-month-strip" role="group" aria-label="Periode grafik">
+      <div>
+        {showYtd&&<button type="button" disabled={!month||pending} aria-pressed={ytd} onClick={()=>setChoice({month,ytd:!ytd})}>YTD</button>}
+        {showMonth&&periodMonths.map((name,i)=><button type="button" key={name} disabled={pending}
+          aria-pressed={index===i} onClick={()=>selectMonth(i)}>{name}</button>)}
+      </div>
+      {choice&&<button type="button" onClick={()=>setChoice(undefined)}>Reset</button>}
+      <small aria-live="polite">PREVIEWING <b>{month?(ytd?'YTD · JAN–':'')+periodMonths[index]+' '+year:pending?'…':'Dashboard'}</b></small>
+    </div>}
+    {view&&(flat?drill(close,undefined,{...view,rows:view.result.rows}):
+      <ChartRotation.Provider value={rotation}><div className="dd-period-content">
+      {executiveCard(card)?<ExecutiveKpi layout={executiveLayout(card)} config={cfg} result={view.result} details={false}/>:
+      three&&!cfg.panel?<Chart3DFullscreen kind={cfg.chart_type} rows={view.result.rows} title={card.title}
+        height={Math.max(240,Math.floor(window.innerHeight*.73))} properties={{...defaultChartProperties(),...props}}/>:
+      <SharedChart kind={cfg.chart_type} rows={view.result.rows} panel={view.config.panel} properties={view.config.properties}
+        panelViewer={cfg.panel?{mode:three?'3d':'2d',close}:undefined} title={card.title} truncated={view.result.truncated}
+        height={Math.max(240,Math.floor(window.innerHeight*.73))}/>}
+      </div></ChartRotation.Provider>)}
+  </div></PeriodView.Provider>;
+}
+
 function fullscreenPeriod({card,interactions,selections,nativeDraft,viewerDashboardId}:ChartDataProps) {
   const binding=mappedMonth(card.id,interactions,selections);
   if (!binding) return;
@@ -150,27 +353,48 @@ function useChartData({ card, interactions, selections, steps, cache, revision, 
   const [result, setResult] = useState<ChartResult | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const previousQuery = useRef<{card:Card; signature:string; revision:number} | null>(null);
   const incoming = interactions.filter(i => i.sourceCardId !== card.id && i.mappings.some(m => m.targetCardId === card.id));
   const signature = JSON.stringify({ interactions: incoming, selections: selections.filter(s => incoming.some(i => i.sourceCardId === s.sourceCardId)), steps, path: card.drillPath });
   useEffect(() => {
     const controller = new AbortController();
     const run = async () => {
     try {
-      const validPath = card.drillPath.every(Boolean) ? card.drillPath : [];
-      const spec = dashboardQuery(card.chart.config, card.id, card.columns.map(c => c.name), interactions, selections, validPath, validPath.length ? steps : []);
-      const body = chartQuerySpec(spec);
-      const key = JSON.stringify({ chart: card.chart.chart_id, version: card.chart.version, body });
+      const {body,key}=chartRequest(card,interactions,selections,steps,viewerDashboardId,nativeDraft);
       const cached = cache.current.get(card.id);
       if (cached && cached.key === key && cached.revision !== revision) {
         cache.current.set(card.id, { ...cached, revision });
         setResult(cached.result); setError(''); setLoading(false); return;
       }
-      setResult(null); setError(''); setLoading(true);
-      await queryCard(card,body,controller.signal,nativeDraft,viewerDashboardId).then(data => {
+      const previous = previousQuery.current;
+      previousQuery.current = {card,signature,revision};
+      // Only keep the last plot during a filter change on the same chart.
+      const updating = previous && previous.card === card && previous.revision === revision &&
+        previous.signature !== signature && !isFilter(card);
+      if (!updating) setResult(null);
+      const publish = updating ? joinChartUpdate(cache,controller.signal) : (commit:()=>void)=>commit();
+      setError(''); setLoading(true);
+      try {
+        const entry=updating && cached?.card===card && cached.revision===revision ? cached : undefined;
+        const hit=entry && recent(entry,key);
+        const warm=entry?.warm?.key===key ? entry.warm : undefined;
+        // Allow the previous geometry to be captured even on a memory hit.
+        if (hit) await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+        if (controller.signal.aborted) return;
+        const data = hit ?? await (warm?.request ?? queryCard(card,body,controller.signal,nativeDraft,viewerDashboardId));
         if (data.is_sample) throw new Error('CHART_SAMPLE_AGGREGATION_REJECTED');
-        if (!controller.signal.aborted) { cache.current.set(card.id, { key, revision, result: data }); setResult(data); }
-      }).catch(err => { if (!controller.signal.aborted) setError(err instanceof Error && err.message === 'CHART_SOURCE_LIMIT_EXCEEDED' ? 'Collection Typesense melebihi batas pembacaan chart (10.000 dokumen atau 4 MiB).' : err instanceof Error ? err.message : 'CHART_QUERY_FAILED'); })
-        .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+        if (!controller.signal.aborted) publish(()=>{
+          const history=entry?.history ?? new Map();
+          if (!hit) remember(history,key,data);
+          cache.current.set(card.id, { key, revision, result: data, card, history });
+          setResult(data); setLoading(false);
+        });
+      } catch (err) {
+        if (!controller.signal.aborted) publish(()=>{
+          setResult(null); setLoading(false);
+          setError(err instanceof Error && err.message === 'CHART_SOURCE_LIMIT_EXCEEDED' ? 'Collection Typesense melebihi batas pembacaan chart (10.000 dokumen atau 4 MiB).' : err instanceof Error ? err.message : 'CHART_QUERY_FAILED');
+        });
+      }
     } catch (err) { setResult(null); setLoading(false); setError(err instanceof Error ? err.message : 'CHART_QUERY_FAILED'); }
     };
     void run();
@@ -192,7 +416,7 @@ function initialBlocks(initial: LoadedDashboard | undefined, cards: Card[], fram
   const blocks = initial.document.blocks.map<ContentBlock>(block => ({
     id:block.id, pageId:block.page_id, x:block.x, y:block.y, w:block.w, h:block.h,
     kind:block.kind, text:block.text, image:block.image, alt:block.alt, color:block.color,
-    fontSize:block.font_size, align:block.align, sources:block.sources, metrics:block.metrics,
+    surface:block.surface, fontSize:block.font_size, align:block.align, sources:block.sources, metrics:block.metrics,
   }));
   if (initial.document.pages.length === 1 && !blocks.some(b => b.sources || b.kind === 'html')) {
     const header = dailyTrackingHeader(initial.name, cards, blocks);
@@ -248,32 +472,41 @@ function PresentedChart({height,...props}:Omit<ChartDataProps,'cache'>&{height:n
   const {chart,title}=props.card;
   if(error)return <p className="dd-error" role="alert">Grafik gagal dimuat ({error}).</p>;
   if(!result)return <div className="dd-chart-loading" role="status"><span className="dd-loading-spinner"/>Memuat grafik…</div>;
+  if(executiveCard(props.card))return <ExecutiveKpi layout={executiveLayout(props.card)} config={chart.config} result={result} details={false}/>
   return <SharedChart kind={chart.config.chart_type} panel={chart.config.panel} properties={chart.config.properties}
     title={title||chart.name} rows={result.rows} truncated={result.truncated} height={height} compact={height<260}
     panelPeriod={chart.config.panel?fullscreenPeriod(source):undefined}/>;
 }
 
-const ChartCard = memo(function ChartCard({ select, drillTo, compact, ...source }: ChartDataProps & {
-  select: (cardId: string, selection: Selection | null) => void;
+const ChartCard = memo(function ChartCard({ link, select, drillTo, compact, pick, preview, dimension, ...source }: ChartDataProps & {
+  link?:MatrixLink; select: (cardId: string, selection: Selection | null) => void;
   drillTo: (cardId: string, steps: DrillStep[]) => void;
   compact?: boolean;
+  preview?:(point?:ChartPoint)=>void; pick?: (point:ChartPoint)=>void; dimension:string;
 }) {
   const { card, steps } = source;
   const onSelection = (selection: Selection | null) => select(card.id, selection);
   const onDrill = (path: DrillStep[]) => drillTo(card.id, path);
   const { result, loading, error, selected, date, values } = useChartData(source);
+  const plotRef = useChartTransition(isFilter(card) ? null : result, loading);
   const choose = (value: string) => onSelection(value ? {sourceCardId:card.id,value} : null);
+  const active = source.selections.find(s => s.sourceCardId === card.id);
+  const point = active && 'value' in active ? active.point : undefined;
   const drill = (value: string) => {
     if (!value || value === '(NULL)' || steps.length >= card.drillPath.length - 1) return;
     onDrill([...steps, { column: card.drillPath[steps.length], value }]);
     onSelection(null);
   };
-  return <div className="dd-card-body">
-    {loading && <div className="dd-chart-loading" role="status"><span className="dd-loading-spinner" aria-hidden="true"/><span>Memuat data chart…</span></div>}
+  if(executiveCard(card) && result && !error)
+    return <div className="dd-card-body" aria-busy={loading}><ExecutiveKpi link={link} onMetric={!card.mappings.length&&pick&&card.chart.config.properties?.intelligence?value=>pick({column:card.chart.config.series,value}):undefined} layout={executiveLayout(card)} config={card.chart.config} result={result} details={!!source.nativeDraft && !source.viewerDashboardId && !card.organizationQuery}/></div>;
+  return <div ref={plotRef} className="dd-card-body" aria-busy={loading} inert={!!result && loading || undefined} data-cross-filter={pick ? (point ? "selected" : "ready") : undefined}>
+    {loading && result && <span className="dd-refresh-note">Memperbarui…</span>}
+    {loading && !result && <div className="dd-chart-loading" role="status"><span className="dd-loading-spinner" aria-hidden="true"/><span>Memuat data chart…</span></div>}
     {error && <p className="dd-error" role="alert">Data tidak dapat dimuat: {error}</p>}
     {result && card.chart.config.chart_type === 'filter_dropdown' && <label className="dd-filter"><span>{card.chart.config.dimension}</span><select value={selected} onChange={e => choose(e.target.value)}><option value="">Semua</option>{values.map(v => <option key={v} value={v} disabled={v === '(NULL)'}>{v}</option>)}</select>{result.truncated && <small>Daftar nilai dibatasi oleh konfigurasi chart.</small>}</label>}
     {result && card.chart.config.chart_type === 'filter_date' && (card.chart.config.properties?.dateMode === 'month' ? <div className="dd-date dd-month"><label>Bulan<input type="month" min="0001-01" max="9999-11" value={date.from?.slice(0,7) || ''} onChange={e => { const range = monthRange(e.target.value); onSelection(range ? {sourceCardId:card.id,...range} : null); }}/></label><button type="button" onClick={() => onSelection(null)}>Reset</button></div> : <div className="dd-date"><label>Dari<input type="date" value={date.from || ''} onChange={e => onSelection({sourceCardId:card.id,from:e.target.value,to:date.to})}/></label><label>Sampai<input type="date" value={date.to || ''} onChange={e => onSelection({sourceCardId:card.id,from:date.from,to:e.target.value})}/></label><button type="button" onClick={() => onSelection(null)}>Reset</button></div>)}
-    {result && !isFilter(card) && <><SharedChart panelPeriod={card.chart.config.panel ? fullscreenPeriod(source) : undefined} truncated={result.truncated} panel={card.chart.config.panel} kind={card.chart.config.chart_type} rows={result.rows} title={card.title} height={compact ? Math.max(200, card.h * 42 - 30) : Math.max(260, card.h * 64 - 110)} compact={compact} properties={card.chart.config.properties} onSelectDimension={value => { if (value !== '(NULL)') choose(value); }}/>
+    {result && !isFilter(card) && <><SharedChart panelPeriod={card.chart.config.panel ? fullscreenPeriod(source) : undefined} truncated={result.truncated} panel={card.chart.config.panel} kind={card.chart.config.chart_type} rows={result.rows} title={card.title} height={compact ? Math.max(200, card.h * 42 - 30) : Math.max(260, card.h * 64 - 110)} compact={compact} properties={card.chart.config.properties} onSelectDimension={pick ? value => pick({column:dimension,value}) : undefined}
+        pointFilter={pick ? {pick, preview, dimension, active:point} : undefined}/>
       {!card.chart.config.panel && (card.mappings.length > 0 || card.drillPath.length > 1) && <div className="dd-interactive"><label>Pilih kategori<select value={selected} onChange={e => choose(e.target.value)}><option value="">Semua</option>{values.map(v => <option key={v} value={v} disabled={v === '(NULL)'}>{v}</option>)}</select></label>{card.drillPath.length > 1 && <button type="button" disabled={!selected || steps.length >= card.drillPath.length - 1} onClick={() => drill(selected)}>Drill down</button>}{steps.length > 0 && <button type="button" onClick={() => {onDrill(steps.slice(0,-1)); onSelection(null);}}>← {steps.map(s => s.value).join(' / ')}</button>}</div>}
       {result.truncated && <small className="dd-note">Hasil mengikuti batas Top N chart.</small>}</>}
   </div>;
@@ -327,15 +560,17 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
     if(!initial)return [];
     return [...initial.document.cards,...(initial.document.company_panels??[])].map(card=>{
       const info='report' in card?companyDefinition(card.report):initial.charts[card.chart_id];
-      return {organizationQuery:organization?.query,id:card.id,report:'report' in card?card.report:undefined,control:card.control,backgroundMode:card.background_mode,
+      return {surface:card.surface,composition:"composition" in card?card.composition:undefined,executive:"executive" in card && card.executive,organizationQuery:organization?.query,id:card.id,report:'report' in card?card.report:undefined,control:card.control,backgroundMode:card.background_mode,
         pageId:card.page_id,x:card.x,y:card.y,w:card.w,h:card.h,...info,title:card.title,background:card.background,
-        mappings:card.mappings.map(mapping=>({targetCardId:mapping.target_card_id,targetColumn:mapping.target_column})),drillPath:card.drill_path};
+        mappings:card.mappings.map(mapping=>({targetCardId:mapping.target_card_id,targetColumn:mapping.target_column})),drillPath:card.drill_path,exploration:'report' in card?undefined:card.exploration};
     });
   });
   const [frames, setFrames] = useState<PageFrame[]>(() => (initial?.document.frames ?? []).map(frame => ({id:frame.id,pageId:frame.page_id,x:frame.x,y:frame.y,w:frame.w,h:frame.h})));
   const [blocks, setBlocks] = useState(() => initialBlocks(initial, cards, frames));
   const [editingHtml,setEditingHtml] = useState('');
   const [filterTarget,setFilterTarget] = useState('');
+  const [selectedId, setSelectedId] = useState('');
+  const [showComponents,setShowComponents]=useState(false)
   const [settingsOpen,setSettingsOpen] = useState(false);
   const [confirmPageRemoval,setConfirmPageRemoval] = useState(false);
   const [dashboardSettingsTab,setDashboardSettingsTab] = useState<'information'|'general'|'filters'|'presentation'>('information');
@@ -343,14 +578,14 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
   const [informationStatus,setInformationStatus] = useState<'idle'|'loading'|'ready'|'error'>('idle');
   const [informationSearch,setInformationSearch] = useState('');
   useEffect(() => {
-    if (!settingsOpen || dashboardSettingsTab === 'general' || dashboardSettingsTab === 'presentation') return;
+    if (!showComponents && (!settingsOpen || (!selectedId && (dashboardSettingsTab === 'general' || dashboardSettingsTab === 'presentation')))) return;
     if (organization) { setInformationDatasets(organization.datasets); setInformationStatus('ready'); return; }
     const controller = new AbortController(); setInformationStatus('loading');
     loadDatasetCatalog(controller.signal, import.meta.env.VITE_STUDIO_NATIVE_CHARTS === 'YES_LOCAL_ONLY', {includeArchived:true})
       .then(result => { if (!controller.signal.aborted) {setInformationDatasets(result.items);setInformationStatus('ready');} })
       .catch(() => {if (!controller.signal.aborted) setInformationStatus('error');});
     return () => controller.abort();
-  }, [settingsOpen,dashboardSettingsTab,organization]);
+  }, [settingsOpen,dashboardSettingsTab,organization,selectedId,showComponents]);
 
   const [contextMenu,setContextMenu] = useState<{id:string;x:number;y:number}|null>(null);
   useEffect(()=>{if(!contextMenu)return; const close=()=>setContextMenu(null); const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.stopPropagation();close();}}; window.addEventListener('pointerdown',close);window.addEventListener('keydown',key);window.addEventListener('scroll',close,true);return()=>{window.removeEventListener('pointerdown',close);window.removeEventListener('keydown',key);window.removeEventListener('scroll',close,true);};},[contextMenu]);
@@ -366,9 +601,10 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
     return config?[reconcilePage(page.id,cards.filter(c=>c.pageId===page.id),config)]:[];
   }),[presentationDraft,pages,cards]);
   const pagePresentation=presentation.find(item=>item.page_id===activePage);
+  const [crossFilter,setCrossFilter] = useState<CrossFilterMode>(initial?.document.cross_filter ?? 'auto');
   const [globalFilters,setGlobalFilters] = useState<GlobalFilter[]>(() => initial?.document.global_filters ?? []);
   const [editingDefaultId,setEditingDefaultId] = useState('');
-  const [selectedId, setSelectedId] = useState(''); const [rawSelections, setSelections] = useState<Selection[]>(() => {
+  const [rawSelections, setSelections] = useState<Selection[]>(() => {
     return cards.flatMap(card => {
       const initialDefault=globalFilters.find(item=>matchesDefault(card,item));
       if (initialDefault) {
@@ -402,7 +638,10 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
   const [search, setSearch] = useState(''); const [name, setName] = useState(initial?.name ?? 'Dashboard baru');
   const { isLight } = useTheme();
   const [appearance, setAppearance] = useState<'standard' | 'cosmic'>(initial?.document.style.appearance ?? 'standard');
-  const [backgroundMode, setBackgroundMode] = useState<'theme'|'custom'>(initial?.document.style.background === 'theme' ? 'theme' : 'custom');
+  // An absent backdrop keeps older dashboards visually unchanged until a pattern is chosen.
+  const [backdrop,setBackdrop] = useState<DashboardBackdrop|undefined>(
+    initial ? initial.document.style.backdrop : {pattern:'plain',animated:false});
+  const [backgroundMode, setBackgroundMode] = useState<'theme'|'custom'>(!initial || initial.document.style.background === 'theme' ? 'theme' : 'custom');
   const [customBg, setBg] = useState<string | null>(initial?.document.style.background === 'theme' ? null : initial?.document.style.background ?? null);
   const [customText, setTextColor] = useState<string | null>(initial?.document.style.textColor ?? null);
   const bg = customBg ?? (isLight ? '#f4faff' : '#081522');
@@ -411,6 +650,35 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
   const pageFrames = useMemo(() => frames.filter(frame => frame.pageId === activePage), [frames, activePage]);
   const pageBlocks = useMemo(() => blocks.filter(block => block.pageId === activePage), [blocks, activePage]);
   const grouped = useMemo(() => new Set(blocks.flatMap(b => b.sources ?? [])), [blocks]);
+  // Match independent library visuals only when they score the same query on this page.
+  const [matrixSelection,setMatrixSelection]=useState({group:'',metric:'',status:0})
+  const matrixLinks=useMemo(()=>{
+    const links=new Map<string,MatrixLink>()
+    if(crossFilter==='manual')return links
+    const groups=new Map<string,{cards:Card[];matrix:boolean}>()
+    for(const c of pageCards){
+      const config=c.chart.config, rules=config.properties?.intelligence
+      const layout=c.composition??rules?.layout
+      if(!rules||!layout||layout.filter||layout.sections.length!==1||c.mappings.length)continue
+      const kind=layout.sections[0].kind
+      if(!['cards','single','dist','matrix'].includes(kind))continue
+      const group=JSON.stringify([activePage,chartQuerySpec(config),rules.mode,rules.target,rules.cuts,rules.lower,rules.labels])
+      const entry=groups.get(group)??{cards:[],matrix:false}
+      entry.cards.push(c)
+      entry.matrix ||= kind==='matrix'
+      groups.set(group,entry)
+    }
+    for(const [group,entry] of groups){
+      if(!entry.matrix||entry.cards.length<2)continue
+      const link:MatrixLink={
+        metric:matrixSelection.group===group?matrixSelection.metric:'',
+        status:matrixSelection.group===group?matrixSelection.status:0,
+        choose:(metric,status)=>setMatrixSelection({group,metric,status})
+      }
+      for(const c of entry.cards)links.set(c.id,link)
+    }
+    return links
+  },[activePage,crossFilter,pageCards,matrixSelection])
   const gridCards = pageCards.filter(card => !grouped.has(card.id));
   const header = pageBlocks.find(b => templates.get(b.id)?.header);
   const templateViews = [...new Set(pageBlocks.flatMap(b => templates.get(b.id)?.views ?? []))];
@@ -430,7 +698,8 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
   const [edit, setEdit] = useState(!readOnly && (startInEditor || (!header && !companyPage)));
   const [focusCanvas, setFocusCanvas] = useState(false);
   const { layoutRef, viewportRef, sceneRef, scale, viewportStyle, sceneStyle } = useDashboardCanvasFit(edit && !focusCanvas);
-  const preview = !edit && (!!header || companyPage);
+  // Viewers and Designer previews share one toolbar, regardless of the page's content.
+  const preview = !edit;
   const occupied = [...gridCards, ...pageFrames, ...pageBlocks];
   const activeSlots = new Set(pageBlocks.flatMap(block=>Object.entries(block.slots ?? {})
     .filter(([,id])=>selections.some(s=>s.sourceCardId===id && ('value' in s ? s.value : s.from||s.to))).map(([name])=>name)));
@@ -440,14 +709,14 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
   const [imageLoading, setImageLoading] = useState(false);
   const [dropY, setDropY] = useState<number | null>(null);
   const [nativeGap, setNativeGap] = useState<LayoutItem | null>(null);
-  const dashboardDocument = useMemo<DashboardDocument>(() => ({version:2,...(presentation.length?{presentation}:{}),...(globalFilters.some(f=>f.dataset_id && f.column) ? {global_filters:globalFilters.filter(f=>f.dataset_id && f.column)} : {}),pages,cards:cards.filter(card=>!card.report).map(card=>({...storedLayout(card),chart_id:card.chart.chart_id})),
-    ...(cards.some(card=>card.report)?{company_panels:cards.flatMap(card=>card.report?[{...storedLayout(card),report:card.report}]:[])}:{}),frames:frames.map(frame => ({id:frame.id,page_id:frame.pageId,x:frame.x,y:frame.y,w:frame.w,h:frame.h})),blocks:blocks.map(block => ({id:block.id,page_id:block.pageId,x:block.x,y:block.y,w:block.w,h:block.h,kind:block.kind,text:block.text,image:block.image,alt:block.alt,color:block.color,font_size:block.fontSize,align:block.align,
-    ...(block.slots ? {slots:block.slots} : {})})),style:{background:backgroundMode==='theme' ? 'theme' : bg,textColor,...(appearance === 'cosmic' ? {appearance: 'cosmic' as const} : {})}}),[pages,cards,frames,blocks,bg,backgroundMode,textColor,appearance,globalFilters,presentation]);
+  const dashboardDocument = useMemo<DashboardDocument>(() => ({version:2,...(crossFilter === 'auto' ? {} : {cross_filter:crossFilter}),...(presentation.length?{presentation}:{}),...(globalFilters.some(f=>f.dataset_id && f.column) ? {global_filters:globalFilters.filter(f=>f.dataset_id && f.column)} : {}),pages,cards:cards.filter(card=>!card.report).map(card=>({...storedLayout(card),chart_id:card.chart.chart_id})),
+    ...(cards.some(card=>card.report)?{company_panels:cards.flatMap(card=>card.report?[{...storedLayout(card),report:card.report}]:[])}:{}),frames:frames.map(frame => ({id:frame.id,page_id:frame.pageId,x:frame.x,y:frame.y,w:frame.w,h:frame.h})),blocks:blocks.map(block => ({id:block.id,...(block.surface?{surface:block.surface}:{}),page_id:block.pageId,x:block.x,y:block.y,w:block.w,h:block.h,kind:block.kind,text:block.text,image:block.image,alt:block.alt,color:block.color,font_size:block.fontSize,align:block.align,
+    ...(block.slots ? {slots:block.slots} : {})})),style:{...(backdrop?{backdrop}:{}),background:backgroundMode==='theme' ? 'theme' : bg,textColor,...(appearance === 'cosmic' ? {appearance: 'cosmic' as const} : {})}}),[pages,cards,frames,blocks,bg,backgroundMode,backdrop,textColor,appearance,globalFilters,presentation,crossFilter]);
   const fingerprint = useMemo(() => dashboardFingerprint(name,dashboardDocument),[name,dashboardDocument]);
   const [baseline, setBaseline] = useState<string | null>(() => initial ? fingerprint : null);
   const [saving, setSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState('');
-  const dirty = baseline !== null ? fingerprint !== baseline : presentation.length > 0 || pages.length > 1 || pages[0].name !== 'Halaman 1' || cards.length > 0 || frames.length > 0 || blocks.length > 0 || name !== 'Dashboard baru' || customBg !== null || backgroundMode !== 'custom' || customText !== null || appearance !== 'standard';
+  const dirty = baseline !== null ? fingerprint !== baseline : presentation.length > 0 || pages.length > 1 || pages[0].name !== 'Halaman 1' || cards.length > 0 || frames.length > 0 || blocks.length > 0 || name !== 'Dashboard baru' || customBg !== null || backgroundMode !== 'theme' || backdrop?.pattern !== 'plain' || customText !== null || appearance !== 'standard';
   const save = async () => {
     if (!onSave || saving || busy || imageLoading) return;
     for(const config of presentation){
@@ -489,21 +758,54 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
     }
     onBack?.();
   };
-  const interactions = useMemo(() => {
-    const applied = new Set<string>();
-    const existing = cards.map(c => ({sourceCardId:c.id, mappings:c.mappings.filter(m => {
-      if (!m.targetCardId || !m.targetColumn) return false;
-      if (c.chart.config.chart_type !== 'filter_date') return true;
-      const period = selections.find(s => s.sourceCardId === c.id);
-      if (!period || 'value' in period) return true;
-      const key = JSON.stringify([m.targetCardId, m.targetColumn, period.from, period.to]);
-      if (applied.has(key)) return false;
-      applied.add(key);
-      return true;
-    })}));
-    return existing;
-  }, [cards,selections]);
+  const interactions = useMemo(()=>buildInteractions(cards,selections,crossFilter),[cards,selections,crossFilter]);
+  const intent = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(()=>()=>clearTimeout(intent.current),[cards,selections,steps,gridRevision,activePage,crossFilter]);
+  function anticipate(source:Card, point?:ChartPoint) {
+    clearTimeout(intent.current);
+    if (!point || edit || !point.value || point.value==='(NULL)' || point.value.length>256) return;
+    intent.current=setTimeout(()=>{
+      const next=togglePoint(selections,source.id,point,cards,crossFilter);
+      const links=buildInteractions(cards,next,crossFilter);
+      let budget=6;
+      for (const card of pageCards) {
+        if (!budget || card===source || card.report || isFilter(card)) continue;
+        const cached=chartCache.current.get(card.id);
+        if (!cached || cached.revision!==gridRevision || cached.card!==card || cached.warm) continue;
+        try {
+          const {key,body}=chartRequest(card,links,next,steps[card.id]??noSteps,viewerDashboardId,nativeDraft);
+          if (key===cached.key || recent(cached,key)) continue;
+          budget--;
+          const warm={key,request:queryCard(card,body,AbortSignal.timeout(15000),nativeDraft,viewerDashboardId)};
+          cached.warm=warm;
+          void warm.request.then(data=>{
+            if (!data.is_sample && cached.warm===warm) remember(cached.history,key,data);
+          }).catch(()=>{}).finally(()=>{if(cached.warm===warm) delete cached.warm;});
+        } catch { /* A click still runs the normal validated query. */ }
+      }
+    },180);
+  }
+  const points = useMemo(()=>selections.flatMap(s=>{
+    if (!('value' in s) || !s.point) return [];
+    const {column,value}=s.point;
+    const panel=cards.find(c=>c.id===s.sourceCardId)?.chart.config.panel;
+    const label=panel?.type==='profile_mix'
+      ? panel.groups.find(g=>g.field===column)?.label ?? panel.distribution
+      : column.replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' ');
+    return [{id:s.sourceCardId,column,label,value}];
+  }),[selections,cards]);
+  const [lastPoints,setLastPoints] = useState(points);
+  const bannerOpen = !edit && points.length > 0;
+  const bannerPoints = bannerOpen ? points : lastPoints;
+  useEffect(()=>{
+    if (bannerOpen) { setLastPoints(points); return; }
+    const timer = window.setTimeout(()=>setLastPoints([]),330);
+    return ()=>window.clearTimeout(timer);
+  },[bannerOpen,points]);
+  const clearPoints = () => setSelections(old=>old.filter(s=>!('value' in s && s.point)));
   const selected = cards.find(c => c.id === selectedId);
+  const selectedLayout = selected?.chart.config.properties?.intelligence
+    ? selected.composition ?? selected.chart.config.properties.intelligence.layout : undefined;
   const selectedBlock = blocks.find(block => block.id === selectedId);
   const currentSlot = selectedBlock && slotTarget?.block===selectedBlock.id ? {block:selectedBlock,name:slotTarget.name} : undefined;
   const updateBlock = (id: string, change: Partial<ContentBlock>) => setBlocks(old => old.map(block => block.id === id ? { ...block, ...change } : block));
@@ -579,7 +881,7 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
         const adjusted = incomingInvalid || outgoing.length !== replacing.mappings.length || drillPath.length !== replacing.drillPath.length;
         chartCache.current.delete(replacing.id);
         setCards(previous => previous.map(item => item.id === replacing.id
-          ? { ...item, chart, control, columns: availableColumns, title: chart.name, mappings: outgoing, drillPath }
+          ? { ...item, surface:chart.config.properties?.intelligence?undefined:item.surface, executive:undefined, composition:undefined, exploration:undefined, chart, control, columns: availableColumns, title: chart.name, mappings: outgoing, drillPath }
           : { ...item, mappings: item.mappings.filter(mapping => mapping.targetCardId !== replacing.id || !mapping.targetColumn || columnAllowed(mapping.targetColumn, item.chart.config.chart_type)) }));
         if (replacing.chart.chart_id !== id || (control!==replacing.control && (control==='year' || replacing.control==='year'))) initializeDate(replacing.id);
         setSteps(previous => { const next = { ...previous }; delete next[replacing.id]; return next; });
@@ -686,24 +988,48 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
     }
     applyLayout(moved);
   };
+  const [newSlots,setNewSlots] = useState<string[]>([]);
+  useEffect(()=>{
+    if (!newSlots.length) return;
+    // The scaled viewport reserves its new height after ResizeObserver runs.
+    const reveal=window.setTimeout(()=>{
+      const target=sceneRef.current?.querySelector<HTMLElement>('.dd-frame.dd-new-slot .dd-frame-target');
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+    },0);
+    const clear=window.setTimeout(()=>setNewSlots([]),2400);
+    return ()=>{window.clearTimeout(reveal);window.clearTimeout(clear)};
+  },[newSlots,sceneRef,viewportStyle?.height]);
+
   const insertPreset = (presetId: string, y: number, x?: number) => {
     const preset = FRAME_PRESETS.find(item => item.id === presetId);
     if (!preset || busy || cards.length + frames.length + blocks.length + preset.widths.length > 40) return;
+    let created: Frame[];
     if (x !== undefined && isFreeGap(layout, x, y)) {
       const space = findFreePlacement(layout, {i:'new',x:0,y:0,w:12,h:frameHeight}, x, y);
       const widths = space && fitPresetWidths(preset.widths, space.w);
       if (!space || !widths) { setError('Ruang kosong terlalu kecil untuk layout ini. Coba slot lain atau perbesar ruangnya.'); return; }
       let left = space.x;
-      const newFrames = widths.map(width => { const frame = {id:crypto.randomUUID(),pageId:activePage,x:left,y:space.y,w:width,h:space.h}; left += width; return frame; });
-      setFrames(old => [...old, ...newFrames]);
-      setSelectedId(''); setSelectedFrame(''); setDropY(null); setNativeGap(null); return;
+      created = widths.map(w => {
+        const frame = {id:crypto.randomUUID(),x:left,y:space.y,w,h:space.h};
+        left += w;
+        return frame;
+      });
+    } else {
+      const result = insertFrameRow(preset.widths, occupied, frameHeight, y, () => crypto.randomUUID());
+      created = result.frames;
+      if (result.y < bottom) {
+        const positions = new Map(result.items.map(item => [item.id, item.y]));
+        const shift = <T extends Frame,>(item:T) => positions.has(item.id) ? {...item,y:positions.get(item.id)!} : item;
+        setCards(old => old.map(shift));
+        setFrames(old => old.map(shift));
+        setBlocks(old => old.map(shift));
+      }
     }
-    const result = insertFrameRow(preset.widths, occupied, frameHeight, y, () => crypto.randomUUID());
-    const positions = new Map(result.items.map(item => [item.id, item.y]));
-    setCards(old => old.map(card => ({ ...card, y: positions.get(card.id) ?? card.y })));
-    setFrames(old => [...old.map(frame => ({ ...frame, y: positions.get(frame.id) ?? frame.y })), ...result.frames.map(frame => ({ ...frame, pageId: activePage }))]);
-    setBlocks(old => old.map(block => ({ ...block, y: positions.get(block.id) ?? block.y })));
-    setSelectedId(''); setSelectedFrame(''); setDropY(null);
+    setFrames(old => [...old,...created.map(frame=>({...frame,pageId:activePage}))]);
+    setNewSlots(created.map(frame=>frame.id));
+    setError(''); setReplaceNotice(''); setSlotTarget(null);
+    setSelectedId(''); setSelectedFrame(created[0].id); setDropY(null); setNativeGap(null);
   };
   const placeItem = (height: number, width: number, drop?: {x:number; y:number}): Frame | null => {
     if (!drop) return {id:crypto.randomUUID(), x:0, y:bottom, w:width, h:height};
@@ -772,8 +1098,10 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
     switchPage(pages.find(item => item.id !== activePage)!.id);
   };
   const setSelection = useCallback((cardId: string, selection: Selection | null) => {
-    setSelections(old => [...old.filter(s => s.sourceCardId !== cardId), ...(selection ? [selection] : [])]);
-  }, []);
+    const dateControl = cards.some(c=>c.id===cardId && c.chart.config.chart_type==='filter_date');
+    setSelections(old => [...old.filter(s => s.sourceCardId !== cardId &&
+      !(dateControl && 'value' in s && s.point?.period)), ...(selection ? [selection] : [])]);
+  }, [cards]);
   const drillTo = useCallback((cardId: string, path: DrillStep[]) => {
     setSteps(old => ({ ...old, [cardId]: path }));
   }, [setSteps]);
@@ -853,19 +1181,84 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
     setSelectedFrame(''); setSelectedId(block.id); setFocusCanvas(false);
     setSlotTarget({block:block.id,name}); setPalette('chart'); setReplaceNotice('');
   };
+  const [explorer,setExplorer]=useState<{card:Card;config:ChartConfig;data?:ChartResult;
+    aggregate?:(query:ChartConfig,signal:AbortSignal)=>Promise<ChartResult>}>();
+  const canExplore=(card:Card)=>!isFilter(card)&&!card.report&&(
+    (edit&&!readOnly)||!!card.exploration?.levels.length||
+    !!(card.exploration?.fields.length&&(organization||(nativeDraft&&card.chart.config.dataset_kind!=='DIRECT'))));
+  const explorerSelection=selections.find(s=>s.sourceCardId===explorer?.card.id);
+  function openExplorer(card:Card){
+    if(!canExplore(card))return;
+    const cached=chartCache.current.get(card.id);
+    try{
+      const config=dashboardQuery(card.chart.config,card.id,card.columns.map(c=>c.name),interactions,selections,card.drillPath,steps[card.id]??[]);
+      const aggregate=organization || (nativeDraft && config.dataset_kind!=='DIRECT') ? undefined :
+        (query:ChartConfig,signal:AbortSignal)=>queryCard(card,chartQuerySpec(query),signal,nativeDraft,viewerDashboardId);
+      setExplorer({card,config,data:cached?.result,aggregate});
+      setContextMenu(null);setSettingsOpen(false);
+    }catch{setError('Periksa filter dan tingkat drill terlebih dahulu.')}
+  }
   const renderCard = (card:Card, embedded=false) => {
     if(card.report)return <ReportCard report={card.report} id={card.id} site={reportSite(selections,card)} select={setSelection} revision={gridRevision}/>;
     const source={card,interactions,selections,cache:chartCache,revision:gridRevision,nativeDraft,viewerDashboardId,steps:steps[card.id]??noSteps};
     const config=card.chart.config;
     const custom=validControl(card.chart,card.control);
     if ((embedded || custom) && config.chart_type==='filter_date' && (custom || config.properties?.dateMode==='month')) {
-      return <div className="dd-daily-controls"><PeriodFilter id={card.id} selections={selections} control={custom} select={setSelection}/></div>;
+      return <div className="dd-daily-controls" data-transparent={embedded&&card.surface?.transparent||undefined} data-sky={embedded&&card.surface?.sky||undefined}><PeriodFilter id={card.id} selections={selections} control={custom} select={setSelection}/></div>;
     }
     if (custom==='healthcare' || (embedded && config.chart_type==='filter_dropdown' && /healthcare|clinic|klinik/i.test(config.dimension))) {
-      return <div className="dd-daily-controls"><HealthcareFilter key={card.id} source={source} select={setSelection}/></div>;
+      return <div className="dd-daily-controls" data-transparent={embedded&&card.surface?.transparent||undefined} data-sky={embedded&&card.surface?.sky||undefined}><HealthcareFilter key={card.id} source={source} select={setSelection}/></div>;
     }
-    const body = <ChartCard {...source} compact={appearance==='cosmic'} select={setSelection} drillTo={drillTo}/>;
-    return embedded ? <div className={hasPanelHeader(card.chart.config)?"dd-card dd-panel-card":"dd-card"} style={{background:card.backgroundMode==='theme'?'var(--core-panel)':card.background,...(card.backgroundMode ? {'--dd-card-background':card.backgroundMode==='theme'?'var(--core-panel)':card.background} as React.CSSProperties : {}),color:textColor}}>
+    const dimension = card.drillPath[source.steps.length] || config.dimension;
+    const interactive = !edit && (card.drillPath.length > 1 ||
+      pointFields(card,dimension).some(field=>chartTargets(card,field,cards,crossFilter).length));
+    const pick = (point:ChartPoint) => {
+      if(config.properties?.intelligence&&!chartTargets(card,point.column,cards,crossFilter).length)return;
+      if (point.value === '(NULL)' || !point.value || point.value.length > 256) {
+        setError('Kategori ini tidak dapat digunakan sebagai filter.'); return;
+      }
+      if (card.drillPath.length < 2 && !chartTargets(card,point.column,cards,crossFilter).length) {
+        setError('Tidak ada grafik lain dengan kolom yang sesuai.'); return;
+      }
+      setError('');
+      setSelections(old=>togglePoint(old,card.id,point,cards,crossFilter));
+    };
+    const chart = <>
+      {edit && card.chart.config.properties?.intelligence && <button type="button" className="dd-source"
+        title={'Chart Library · '+card.chart.name} aria-label={'Sumber dan cara membuat '+card.title}
+        onPointerDown={e=>e.stopPropagation()} onClick={e=>{
+          e.stopPropagation(); setSelectedId(card.id); setSelectedFrame(''); setSettingsOpen(true)
+        }}>Sumber</button>}
+      {edit&&canExplore(card)&&<button type="button" className="dx-open" title="Edit Drill Path" aria-label={'Edit Drill Path '+card.title} onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();openExplorer(card)}}>↳ Drill</button>}<ChartCard {...source} link={edit?undefined:matrixLinks.get(card.id)} preview={point=>anticipate(card,point)} dimension={dimension} pick={interactive ? pick : undefined} compact={appearance==='cosmic'} select={setSelection} drillTo={drillTo}/></>;
+    const target=periodTarget(source);
+    const usePeriod=target&&(config.panel?.type!=='profile_mix'||config.panel.groups.length!==2||config.panel.groups.some(g=>!('values' in g))||!target.binding||config.properties?.followDashboardPeriod===false||config.properties?.fullscreenDateColumn)&&
+      (config.properties?.followDashboardPeriod===false||config.properties?.showFullscreenMonth!==false||config.properties?.showFullscreenYtd!==false);
+    const body=edit||isFilter(card)?chart:<PeriodView.Provider value={usePeriod&&target?close=><PeriodChart source={source} target={target} close={close}/>:null}><FullscreenDrill.Provider value={!canExplore(card)?null:(close,show3D,period)=>{
+      const cached=chartCache.current.get(card.id)?.result;
+      const active=selections.find(s=>s.sourceCardId===card.id);
+      const binding=period&&mappedMonth(card.id,interactions,selections);
+      const range=period&&monthRange(period.month);
+      const filters=period&&binding&&range?selections.map(s=>s.sourceCardId===binding.source?
+        {sourceCardId:binding.source,from:period.ytd?period.month.slice(0,4)+'-01-01':range.from,to:range.to}:s):selections;
+      try{
+        const config=period?.config??dashboardQuery(card.chart.config,card.id,card.columns.map(c=>c.name),interactions,filters,card.drillPath,source.steps);
+        return <FullscreenDrill.Provider value={null}><DrillExplorer inline show3D={show3D} close={close}
+          config={config} title={card.title} data={period?.result??(period&&cached?{...cached,rows:period.rows}:cached)}
+          active={!period&&active&&'value' in active?active.point:undefined} columns={card.columns}
+          catalog={[]} path={card.exploration} load={organization?.analyze}
+          aggregate={organization||(nativeDraft&&config.dataset_kind!=='DIRECT')?undefined:
+            (query,signal)=>queryCard(card,chartQuerySpec(query),signal,nativeDraft,viewerDashboardId)}/>
+        </FullscreenDrill.Provider>;
+      }catch{return <button onClick={close}>Periksa filter dan tutup</button>}
+    }}>{hasPanelHeader(card.chart.config)?chart:<ExpandablePanel variant="drill" title={card.title}
+      fullscreen={isChart3DSupported(config.chart_type)?close=>{
+        const result=chartCache.current.get(card.id)?.result;
+        return <ColumnFullscreen kind={config.chart_type} rows={result?.rows??[]} properties={config.properties} title={card.title} close={close}>
+          <SharedChart kind={config.chart_type} rows={result?.rows??[]} properties={config.properties} title={card.title}
+            truncated={result?.truncated} height={Math.max(250,Math.floor(window.innerHeight*.76))}/>
+        </ColumnFullscreen>;
+      }:undefined}>{chart}</ExpandablePanel>}</FullscreenDrill.Provider></PeriodView.Provider>;
+    return embedded ? <div className={hasPanelHeader(card.chart.config)?"dd-card dd-panel-card":"dd-card"} data-transparent={card.surface?.transparent||undefined} data-sky={card.surface?.sky||undefined} style={{background:card.backgroundMode==='theme'?'var(--core-panel)':card.background,...(card.backgroundMode ? {'--dd-card-background':card.backgroundMode==='theme'?'var(--core-panel)':card.background} as React.CSSProperties : {}),color:textColor}}>
       <div className="dd-card-head"><strong>{card.title}</strong></div>{body}
     </div> : body;
   };
@@ -905,17 +1298,19 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
   };
   const paletteCharts = [...catalog, ...pageCards.map(c=>c.chart).filter((chart,i,list)=>
     !catalog.some(c=>c.chart_id===chart.chart_id) && list.findIndex(c=>c.chart_id===chart.chart_id)===i)];
-  const filtered = catalog.filter(c => c.name.toLowerCase().includes(search.toLowerCase()));
+  const filtered = catalog.filter(c => [c.name,visualName(c.config)].some(v=>v.toLowerCase().includes(search.trim().toLowerCase())));
   const changeView = (name:string) => {
     if (grouped.has(selectedId)) setSelectedId('');
     setActiveView(name); setSlotTarget(null);
   };
   const back = onBack && <button type="button" className={preview ? 'lobby-home-button' : 'u-dataset-action'}
     disabled={saving} onClick={() => void backToCatalog()}>← Daftar dashboard</button>;
+  const componentsButton = (!readOnly || onRequestEdit) && <button type="button" className="u-dataset-action"
+    onClick={()=>setShowComponents(true)}>▦ Komponen</button>
   const actions = <div className="dd-header-actions">
+    {!preview && componentsButton}
     {!preview && back}
     {edit && <button type="button" className="u-dataset-action" onClick={()=>{setSelectedId('');setDashboardSettingsTab('information');setSettingsOpen(true);}}>⚙ Dashboard Properties</button>}
-    {!organization && !preview && (readOnly || (!edit && pagePresentation?.voice)) && <VoiceCommandToggle/>}
     <button type="button" className="u-dataset-action" aria-pressed={fullscreen} onClick={() => void toggleFullscreen()}>
       {fullscreen ? '⤡ Keluar layar penuh' : '⛶ Layar penuh'}
     </button>
@@ -928,7 +1323,7 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
     {preview && !companyPage && pages.length === 1 && selections.length > 0 &&
       <button type="button" className="u-dataset-action" onClick={() => setSelections([])}>Reset filter ({selections.length})</button>}
     {readOnly ? onRequestEdit && <button type="button" className="u-dataset-action" onClick={onRequestEdit}>✎ Edit di Data Studio</button>
-      : <button type="button" className="u-dataset-action" disabled={saving || !!busy} onClick={() => {setEdit(!edit);}}>
+      : <button type="button" className="u-dataset-action" disabled={saving || !!busy} onClick={() => {clearPoints(); setEdit(!edit);}}>
         {edit ? '▶ Lihat dashboard' : '✎ Edit dashboard'}
       </button>}
     {onSave && <button type="button" className="u-dataset-action is-primary" disabled={saving || !!busy || imageLoading}
@@ -936,7 +1331,10 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
   </div>;
   const menuCard=contextMenu && cards.find(c=>c.id===contextMenu.id);
   const menuBlock=contextMenu && blocks.find(b=>b.id===contextMenu.id);
-  return <section ref={editorRef} className={`dd-shell${readOnly ? ' dd-shell-viewer' : ''}${header || (companyPage && !edit) ? ' dd-daily-preview' : ''}`} data-appearance={appearance} onKeyDown={event => { if (event.key === 'Escape' && document.fullscreenElement === editorRef.current && !filterTarget) { event.preventDefault(); event.stopPropagation(); void toggleFullscreen(); } }}>
+  return <section ref={editorRef} aria-label={preview ? name : undefined} className={`dd-shell${readOnly ? ' dd-shell-viewer' : ''}${preview || header ? ' dd-daily-preview' : ''}`} data-appearance={appearance} onKeyDown={event => { if (event.key === 'Escape' && document.fullscreenElement === editorRef.current && !filterTarget) { event.preventDefault(); event.stopPropagation(); void toggleFullscreen(); } }}>
+    {explorer&&<DrillExplorer active={explorerSelection&&'value' in explorerSelection?explorerSelection.point:undefined} config={explorer.config} data={explorer.data} columns={explorer.card.columns} title={explorer.card.title}
+      aggregate={explorer.aggregate} path={explorer.card.exploration} catalog={paletteCharts} load={organization?.analyze} close={()=>setExplorer(undefined)}
+      save={edit&&!readOnly?path=>{update(explorer.card.id,c=>({...c,exploration:path.fields.length||path.levels.length?path:undefined}));setExplorer(undefined)}:undefined}/>}
     {edit && confirmPageRemoval && createPortal(<div className="dd-shell dd-filter-dialog-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setConfirmPageRemoval(false);}} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();setConfirmPageRemoval(false);}}}>
       <div className="dd-filter-dialog dd-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="dd-confirm-title">
         <div className="dd-folder-heading"><strong>Konfirmasi</strong><button type="button" aria-label="Tutup konfirmasi" onClick={()=>setConfirmPageRemoval(false)}>×</button></div>
@@ -948,6 +1346,7 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
       onPointerDown={e=>e.stopPropagation()} onContextMenu={e=>e.preventDefault()}>
       <small>{menuCard?.title ?? CONTENT_TYPES.find(c=>c.kind===menuBlock?.kind)?.label ?? 'Komponen'}</small>
       <button role="menuitem" type="button" onClick={()=>{setContextMenu(null);setSettingsOpen(true);}}>⚙ Pengaturan komponen</button>
+      {menuCard&&canExplore(menuCard)&&<button type="button" role="menuitem" onClick={()=>openExplorer(menuCard)}>↳ Edit Drill Path</button>}
       {menuCard && <button role="menuitem" type="button" onClick={()=>{setContextMenu(null);setFilterTarget(menuCard.id);}}>◇ Filter yang memengaruhi chart</button>}
       {menuBlock?.kind==='html' && <button role="menuitem" type="button" onClick={()=>{setContextMenu(null);setEditingHtml(menuBlock.id);}}>‹/› Edit HTML</button>}
     </div>,document.fullscreenElement ?? document.body)}
@@ -955,11 +1354,23 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
       const target=cards.find(c=>c.id===filterTarget);
       if (!target) return null;
       const sources=cards.filter(c=>c.id!==target.id && (isFilter(c) || c.mappings.some(m=>m.targetCardId===target.id)));
+      const automatic=cards.flatMap(card=>{
+        if (card.mappings.length || card.id===target.id) return [];
+        const fields=pointFields(card).filter(field=>chartTargets(card,field,[target],crossFilter).length);
+        return fields.length ? [{card,fields}] : [];
+      });
       return createPortal(<div className="dd-shell dd-filter-dialog-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget) setFilterTarget('');}}>
         <div className="dd-filter-dialog" role="dialog" aria-modal="true" aria-labelledby="dd-filter-dialog-title" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();setFilterTarget('');}}}>
           <div className="dd-folder-heading"><strong>Interaksi dashboard</strong><button type="button" aria-label="Tutup pengaturan filter" onClick={()=>setFilterTarget('')}>×</button></div><header><div><small>HUBUNGAN FILTER</small><h2 id="dd-filter-dialog-title">Filter untuk {target.title}</h2><p>Pilih filter sumber yang memengaruhi chart ini. Pengaturan ini memakai hubungan yang sama dengan daftar chart tujuan pada filter. Simpan dashboard setelah selesai.</p></div></header>
           <div className="dd-filter-dialog-body">
-            {sources.length===0 && <p>Belum ada komponen filter. Tambahkan Filter Dropdown atau Filter Tanggal dari Chart Library.</p>}
+            {!isFilter(target)&&target.columns.some(c=>dateColumn(c.type))&&
+              <p><strong>Periode layar penuh</strong> · Atur bulan, YTD, dan pilihan mengikuti dashboard di Chart Library → Properties → Fullscreen Interaction. Hubungkan Filter Tanggal ke kolom tanggal grafik untuk mengikuti periode dashboard.</p>}
+            {automatic.length>0 && <><strong>Terhubung otomatis saat grafik diklik</strong>
+              {automatic.map(({card,fields})=><div className="dd-filter-dialog-row" key={card.id}>
+                <div><strong>{card.title}</strong><small>{pages.find(page=>page.id===card.pageId)?.name}</small></div>
+                <div>{fields.join(' · ')}</div><span className="is-connected">Otomatis</span>
+              </div>)}</>}
+            {!sources.length && !automatic.length && <p>Belum ada filter yang terhubung ke grafik ini.</p>}
             {sources.map(source=>{
               const mapping=source.mappings.find(m=>m.targetCardId===target.id);
               const columns=target.columns.filter(c=>source.chart.config.chart_type!=='filter_date' || dateColumn(c.type));
@@ -973,9 +1384,17 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
         </div>
       </div>, document.fullscreenElement ?? document.body);
     })()}
-    {preview ? <>
+    {showComponents && (!readOnly || onRequestEdit) && <ComponentMap
+      page={pages.find(p=>p.id===activePage)?.name || name} cards={pageCards} blocks={pageBlocks}
+      frames={pageFrames} datasets={informationDatasets} close={()=>setShowComponents(false)}
+      editSource={readOnly ? undefined : id=>{
+        setShowComponents(false);clearPoints();setEdit(true);setSelectedId(id);setSelectedFrame('');setSettingsOpen(true)
+      }}
+      openDesigner={onRequestEdit}/>}
+    {readOnly && <DashboardBuildNotice active={activePage} dirty={false}/>}
+    {preview ?
       <div className="dd-daily-toolbar">
-        <div className="dd-daily-controls lobby-legacy-toolbar">{back}{!organization && <VoiceCommandToggle/>}</div>
+        <div className="dd-daily-controls lobby-legacy-toolbar">{back}{!organization && <PopupVoiceToggle />}{componentsButton}</div>
         <details className="dd-daily-actions"
           onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}
           onKeyDown={event => {
@@ -993,13 +1412,21 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
           {actions}
         </details>
       </div>
-    </> : <UniverseCatalogHeader title={readOnly ? name : 'Dashboard Designer'}
-      hint={readOnly ? 'Dashboard / Viewer' : 'Katalog dashboard / Editor'} actions={actions} />}
+      : <UniverseCatalogHeader title="Dashboard Designer" hint="Katalog dashboard / Editor" actions={actions} />}
     {!readOnly && (!preview || dirty) && <div className="dd-notice" role="status">{savedMessage && !dirty ? savedMessage : dirty ? 'Perubahan belum disimpan.' : baseline !== null ? 'Dashboard tersimpan.' : 'Dashboard baru belum disimpan.'}</div>}
     {replaceNotice && <div className="dd-notice" role="status">{replaceNotice}</div>}
     {error && <div className="dd-error" role="alert">{error}<button type="button" onClick={() => setError('')}>×</button></div>}
     {edit && gridCollisions(layout).length > 0 && <div className="dd-error" role="alert">Ada komponen yang bertumpuk pada halaman ini. <button type="button" onClick={() => {const repaired=repairGridCollisions(layout); if (!repaired) {setError('Layout terlalu panjang untuk dirapikan secara otomatis.');return;} applyLayout(repaired); setGridRevision(value => value + 1); setError('');}}>Rapikan layout</button></div>}
-    <nav className="dd-pages" hidden={pages.length === 1 && (!!preview || (readOnly && selections.length === 0))} aria-label="Halaman dashboard" inert={saving || undefined}><div className="dd-page-tabs" role="tablist" aria-label="Pilih halaman">{pages.map(page => <button type="button" role="tab" key={page.id} disabled={!!busy} aria-selected={page.id === activePage} onClick={() => { if (page.id !== activePage) transitionPage(() => switchPage(page.id), pages.findIndex(item => item.id === page.id) < pages.findIndex(item => item.id === activePage) ? 'back' : 'forward'); }}>{page.name.trim() || 'Tanpa nama'}</button>)}{edit && <button type="button" className="dd-page-add" disabled={!!busy || pages.length >= 12} onClick={addPage}>＋ Halaman</button>}</div>{edit && <div className="dd-page-settings"><label>Nama halaman<input aria-label="Nama halaman" maxLength={60} value={pages.find(page => page.id === activePage)?.name || ''} onChange={e => setPages(old => old.map(page => page.id === activePage ? {...page,name:e.target.value} : page))}/></label><button type="button" disabled={!!busy || pages.length <= 1} onClick={()=>setConfirmPageRemoval(true)}>Hapus halaman</button></div>}{selections.length > 0 && <button type="button" className="dd-reset-filters" onClick={() => setSelections([])}>Reset filter ({selections.length})</button>}</nav>
+    <nav className="dd-pages" hidden={pages.length === 1 && (!!preview || (readOnly && selections.length === points.length))} aria-label="Halaman dashboard" inert={saving || undefined}><div className="dd-page-tabs" role="tablist" aria-label="Pilih halaman">{pages.map(page => <button type="button" role="tab" key={page.id} disabled={!!busy} aria-selected={page.id === activePage} onClick={() => { if (page.id !== activePage) transitionPage(() => switchPage(page.id), pages.findIndex(item => item.id === page.id) < pages.findIndex(item => item.id === activePage) ? 'back' : 'forward'); }}>{page.name.trim() || 'Tanpa nama'}</button>)}{edit && <button type="button" className="dd-page-add" disabled={!!busy || pages.length >= 12} onClick={addPage}>＋ Halaman</button>}</div>{edit && <div className="dd-page-settings"><label>Nama halaman<input aria-label="Nama halaman" maxLength={60} value={pages.find(page => page.id === activePage)?.name || ''} onChange={e => setPages(old => old.map(page => page.id === activePage ? {...page,name:e.target.value} : page))}/></label><button type="button" disabled={!!busy || pages.length <= 1} onClick={()=>setConfirmPageRemoval(true)}>Hapus halaman</button></div>}{selections.length > 0 && <button type="button" className="dd-reset-filters" onClick={() => setSelections([])}>Reset filter ({selections.length})</button>}</nav>
+    {!edit && <div className="dd-filter-slide" data-open={bannerOpen} inert={!bannerOpen || undefined} aria-hidden={!bannerOpen}>
+      <div className="dd-filter-clip"><div className="dd-chart-filters" aria-label="Filter grafik" role="group" aria-live="polite">
+      <span>Filter grafik</span>
+      {bannerPoints.map(({id,column,label,value}) => <button type="button" key={id} onClick={()=>setSelection(id,null)}
+        aria-label={'Hapus filter '+column+' '+value} title={column+' · '+value}>
+        <span>{label}</span><strong>{value}</strong><span aria-hidden="true">×</span>
+      </button>)}
+      {bannerPoints.length > 1 && <button type="button" className="dd-clear-points" onClick={clearPoints}>Hapus pilihan grafik</button>}
+    </div></div></div>}
     {htmlBlock && <TemplateEditor key={htmlBlock.id} html={htmlBlock.text} bound={Object.keys(htmlBlock.slots ?? {})}
       onCancel={()=>setEditingHtml('')} onApply={(text,names)=>{
         const slots=Object.fromEntries(Object.entries(htmlBlock.slots ?? {}).filter(([key])=>names.includes(key)));
@@ -1025,12 +1452,17 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
     <div ref={layoutRef} className={`dd-layout${!edit ? ' dd-view' : focusCanvas ? ' dd-focus' : ''}`} inert={saving || undefined}>
       {edit && <aside className="dd-sidebar dd-palette" onDragEnd={() => {setReplaceTarget(''); setHoverSlot(''); setNativeGap(null); setDropY(null);}}>
         <div className="dd-palette-tabs" role="tablist" aria-label="Komponen dashboard"><button type="button" role="tab" aria-selected={palette === 'layout'} onClick={() => setPalette('layout')}>Layout</button><button type="button" role="tab" aria-selected={palette === 'content'} onClick={() => setPalette('content')}>Konten</button><button type="button" role="tab" aria-selected={palette === 'chart'} onClick={() => setPalette('chart')}>Chart Library</button></div>
-        {palette === 'layout' ? <><div className="dd-palette-heading"><h2>Susun layout</h2><span>12 kolom</span></div><p className="dd-note">Tarik layout ke kanvas atau klik untuk menambahkan di bagian bawah.</p>
-          <div className="dd-presets">{FRAME_PRESETS.map(preset => <button type="button" className="dd-preset" draggable={!busy && cards.length + frames.length + blocks.length + preset.widths.length <= 40} onDragStart={e => {e.dataTransfer.setData('text/x-core-layout', preset.id); e.dataTransfer.effectAllowed='copy';}} onDragEnd={() => {setDropY(null);setNativeGap(null);}} disabled={!!busy || cards.length + frames.length + blocks.length + preset.widths.length > 40} key={preset.id} onClick={() => {setFrames(old => [...old, ...makeFrames(preset.widths, [...gridCards, ...old.filter(frame => frame.pageId === activePage), ...pageBlocks], frameHeight, () => crypto.randomUUID()).map(frame => ({ ...frame, pageId: activePage }))]); setSelectedId('');}}><span className="dd-preset-preview" aria-hidden="true">{preset.widths.map((width,i) => <i key={i} style={{flex:width}}/>)}</span><span>{preset.label}</span></button>)}</div>
+        {palette === 'layout' ? <><div className="dd-palette-heading"><h2>Susun layout</h2><span>12 kolom</span></div><p className="dd-note">Tarik ke bagian atas atau bawah kartu untuk menyisipkan baris. Klik untuk menambah di akhir.</p>
+          {pageFrames.length>0 && <button type="button" className="dd-open-charts" onClick={()=>{
+            const id=pageFrames.find(f=>f.id===selectedFrame)?.id ?? pageFrames[0].id;
+            setNewSlots([id]);setSelectedFrame(id);setSelectedId('');setSlotTarget(null);
+          }}>Lihat slot kosong ({pageFrames.length}) ↓</button>}
+          {cards.length+blocks.length+frames.length>=37 && <p role="status">Sisa kapasitas {Math.max(0,40-cards.length-blocks.length-frames.length)} dari 40 komponen.</p>}
+          <div className="dd-presets">{FRAME_PRESETS.map(preset => <button type="button" className="dd-preset" draggable={!busy && cards.length + frames.length + blocks.length + preset.widths.length <= 40} onDragStart={e => {e.dataTransfer.setData('text/x-core-layout', preset.id); e.dataTransfer.effectAllowed='copy';}} onDragEnd={() => {setDropY(null);setNativeGap(null);}} disabled={!!busy || cards.length + frames.length + blocks.length + preset.widths.length > 40} key={preset.id} onClick={() => insertPreset(preset.id,bottom)}><span className="dd-preset-preview" aria-hidden="true">{preset.widths.map((width,i) => <i key={i} style={{flex:width}}/>)}</span><span>{preset.label}</span></button>)}</div>
           <label className="dd-frame-height">Tinggi slot<select value={frameHeight} onChange={e => setFrameHeight(Number(e.target.value))}><option value={3}>Ringkas · filter</option><option value={5}>Sedang</option><option value={7}>Tinggi · chart</option></select></label>
           <button className="dd-open-charts" type="button" onClick={() => setPalette('chart')}>Lanjut ke Chart Library →</button></> : palette === 'content' ? <><div className="dd-palette-heading"><h2>Konten</h2></div><p className="dd-note">Tarik ke tepi untuk menyisipkan atau ke tengah untuk mengganti. Klik ＋ untuk menambahkan.</p>{selectedFrame && <p className="dd-slot-hint">Slot dipilih — pilih komponen untuk mengisinya.</p>}<div className="dd-content-list">{CONTENT_TYPES.map(item => <div className="dd-catalog-item" key={item.kind} draggable={!busy} onDragStart={e => {e.dataTransfer.setData('text/x-core-content', item.kind); e.dataTransfer.effectAllowed='copy';}}><span><strong><span aria-hidden="true">{item.icon}</span> {item.label}</strong></span><button type="button" disabled={!!busy} aria-label={`Tambahkan ${item.label}`} onClick={() => addContent(item.kind)}>＋</button></div>)}</div></> : <><div className="dd-palette-heading"><h2>Chart Library</h2><span>{catalog.length} chart</span></div>{!organization && <FilterPalette charts={paletteCharts} busy={!!busy} onAdd={addFromLibrary}/>}
           {currentSlot && <button type="button" className="dd-slot-hint" onClick={()=>setSlotTarget(null)}>Tujuan · {currentSlot.name} ×</button>}
-          <input aria-label="Cari chart" placeholder="Cari chart…" value={search} onChange={e => setSearch(e.target.value)}/>{selectedFrame && <p className="dd-slot-hint">Slot dipilih — pilih chart untuk mengisinya.</p>}<div className="dd-catalog">{filtered.map(chart => <div className="dd-catalog-item" key={chart.chart_id} draggable onDragStart={e => e.dataTransfer.setData('text/x-core-chart', chart.chart_id)}><span><strong>{chart.name}</strong><small>{chart.config?.chart_type?.replaceAll('_',' ') || 'Chart'}</small></span><button type="button" disabled={!!busy} aria-label={`Tambahkan ${chart.name}`} onClick={() => addFromLibrary(chart.chart_id)}>＋</button></div>)}{!filtered.length && <p className="dd-note">{organization&&!catalog.length?'Belum ada grafik yang dapat diakses. Buat grafik di Chart Library atau periksa izin grup.':'Tidak ada chart ditemukan.'}</p>}</div></>}
+          <input aria-label="Cari chart" placeholder="Cari chart…" value={search} onChange={e => setSearch(e.target.value)}/>{selectedFrame && <p className="dd-slot-hint">Slot dipilih — pilih chart untuk mengisinya.</p>}<div className="dd-catalog">{filtered.map(chart => <div className="dd-catalog-item" key={chart.chart_id} draggable onDragStart={e => e.dataTransfer.setData('text/x-core-chart', chart.chart_id)}><span><strong>{chart.name}</strong><small>{visualName(chart.config)}</small></span><button type="button" disabled={!!busy} aria-label={`Tambahkan ${chart.name}`} onClick={() => addFromLibrary(chart.chart_id)}>＋</button></div>)}{!filtered.length && <p className="dd-note">{organization&&!catalog.length?'Belum ada grafik yang dapat diakses. Buat grafik di Chart Library atau periksa izin grup.':'Tidak ada chart ditemukan.'}</p>}</div></>}
       </aside>}
       <main className="dd-main"><div ref={pageContentRef} className="studio-tab-content">
         <div className="dd-canvas-title" hidden={readOnly || !!preview}>
@@ -1050,12 +1482,14 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
         </div>
         <div ref={viewportRef} className="dd-viewport" style={viewportStyle}>
           <div ref={sceneRef} className="dd-scene" style={sceneStyle}>
-            <div className="dd-canvas" aria-busy={!!busy} style={{background:backgroundMode==='theme' ? 'var(--core-bg)' : bg,color:textColor}} onDragOver={e => {
+            <div className="dd-canvas" data-backdrop={backdrop?.pattern} aria-busy={!!busy} style={{background:backgroundMode==='theme' ? 'var(--core-bg)' : bg,color:textColor}} onDragOver={e => {
         if (!edit) return;
         if (e.dataTransfer.types.includes('text/x-core-layout') || e.dataTransfer.types.includes('text/x-core-content') || e.dataTransfer.types.includes('text/x-core-chart')) {
           e.preventDefault(); e.dataTransfer.dropEffect='copy';
           const point = canvasPoint(e.currentTarget,e.clientX,e.clientY);
-          if (isFreeGap(layout, point.x, point.y)) {
+          const free=isFreeGap(layout,point.x,point.y);
+          if(e.dataTransfer.types.includes('text/x-core-layout')) point.y=presetRow(layout,point.x,point.y);
+          if (free) {
             const preview = findFreePlacement(layout,{i:'preview',x:0,y:0,w:12,h:frameHeight},point.x,point.y);
             setNativeGap(old => old && preview && old.x === preview.x && old.y === preview.y && old.w === preview.w && old.h === preview.h ? old : preview); setDropY(null);
           } else { setNativeGap(null); setDropY(insertFrameRow([12], occupied, frameHeight, point.y, () => '').y); }
@@ -1065,10 +1499,11 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
         const preset=e.dataTransfer.getData('text/x-core-layout'); const content=e.dataTransfer.getData('text/x-core-content'); const id=e.dataTransfer.getData('text/x-core-chart');
         const point=canvasPoint(e.currentTarget,e.clientX,e.clientY);
         if (content && CONTENT_TYPES.some(item => item.kind === content)) {e.preventDefault(); addContent(content as PaletteKind, '', point);}
-        else if (preset) {e.preventDefault(); insertPreset(preset,point.y,point.x);}
+        else if (preset) {e.preventDefault(); insertPreset(preset,presetRow(layout,point.x,point.y),isFreeGap(layout,point.x,point.y)?point.x:undefined);}
         else if (id) {e.preventDefault(); void add(id, '', undefined, point,draggedControl(e.dataTransfer));}
         setDropY(null); setNativeGap(null);
       }}>
+      {backdrop && <BackdropLayer value={backdrop}/>}
       {busy && !addingFrame && <div className="dd-add-overlay dd-add-overlay-canvas" role="status"><span className="dd-loading-spinner" aria-hidden="true"/><span>Menambahkan chart…</span></div>}
       {edit && (nativeGap || freePreview) && <div className="dd-gap-preview" aria-hidden="true" style={{left:`calc(${(nativeGap || freePreview)!.x / 12 * 100}% + ${12 - (nativeGap || freePreview)!.x}px)`,width:`calc(${(nativeGap || freePreview)!.w / 12 * 100}% - ${(nativeGap || freePreview)!.w + 12}px)`,top:12+(nativeGap || freePreview)!.y*rowPitch,height:(nativeGap || freePreview)!.h*rowPitch-12}}/>}
       {edit && dropY !== null && <div className="dd-drop-line" style={{top:dropY * rowPitch + 5}} aria-hidden="true"><span>Lepas di sini</span></div>}
@@ -1101,12 +1536,12 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
           resizeBeforeRef.current = [];
           setGridRevision(value => value + 1);
         }}>
-        {edit && pageFrames.map((frame,index) => <div key={frame.id} className={`dd-frame${selectedFrame === frame.id ? ' is-selected' : ''}${dragPreview?.targetId === frame.id ? ` dd-drop-${dragPreview.position}` : ''}`} onClick={() => {setSelectedFrame(frame.id); setSelectedId(''); setPalette('chart');}} onDragOver={e => {if ((e.dataTransfer.types.includes('text/x-core-chart') || e.dataTransfer.types.includes('text/x-core-content'))) {e.preventDefault(); e.stopPropagation();}}} onDrop={e => {const content=e.dataTransfer.getData('text/x-core-content'); const id=e.dataTransfer.getData('text/x-core-chart'); if (content && CONTENT_TYPES.some(item => item.kind === content)) {e.preventDefault(); e.stopPropagation(); addContent(content as PaletteKind, frame.id);} else if (id) {e.preventDefault(); e.stopPropagation(); void add(id, frame.id,undefined,undefined,draggedControl(e.dataTransfer));}}}>
+        {edit && pageFrames.map((frame,index) => <div key={frame.id} className={`dd-frame${newSlots.includes(frame.id)?' dd-new-slot':''}${selectedFrame === frame.id ? ' is-selected' : ''}${dragPreview?.targetId === frame.id ? ` dd-drop-${dragPreview.position}` : ''}`} onClick={() => {setSelectedFrame(frame.id); setSelectedId(''); setPalette('chart');}} onDragOver={e => {if ((e.dataTransfer.types.includes('text/x-core-chart') || e.dataTransfer.types.includes('text/x-core-content'))) {e.preventDefault(); e.stopPropagation();}}} onDrop={e => {const content=e.dataTransfer.getData('text/x-core-content'); const id=e.dataTransfer.getData('text/x-core-chart'); if (content && CONTENT_TYPES.some(item => item.kind === content)) {e.preventDefault(); e.stopPropagation(); addContent(content as PaletteKind, frame.id);} else if (id) {e.preventDefault(); e.stopPropagation(); void add(id, frame.id,undefined,undefined,draggedControl(e.dataTransfer));}}}>
           {busy && addingFrame === frame.id && <div className="dd-add-overlay" role="status"><span className="dd-loading-spinner" aria-hidden="true"/><span>Menambahkan chart…</span></div>}
           <div className="dd-frame-head dd-move-handle" title="Tarik bagian ini untuk memindahkan slot"><span className="dd-handle" aria-hidden="true">⠿</span><span>Slot {index + 1}</span><button type="button" disabled={!!busy} aria-label={`Hapus slot ${index + 1}`} onClick={e => {e.stopPropagation(); reflowAfterRemoval(frame.id); setFrames(old => old.filter(item => item.id !== frame.id)); if (selectedFrame === frame.id) setSelectedFrame('');}}>×</button></div><button className="dd-frame-target" type="button" disabled={!!busy} onClick={e => {e.stopPropagation(); setSelectedFrame(frame.id); setSelectedId(''); setPalette('chart');}}><span>＋</span><strong>Tambahkan chart atau konten</strong><small>Tarik ke sini atau klik untuk memilih</small></button>
         </div>)}
 
-        {pageBlocks.map(block => <div key={block.id} {...replacement(block.id)}
+        {pageBlocks.map(block => <div key={block.id} {...replacement(block.id)} data-transparent={block.surface?.transparent||undefined} data-sky={block.surface?.sky||undefined}
           onContextMenu={e=>{if(edit){e.preventDefault();e.stopPropagation();setSelectedId(block.id);setSelectedFrame('');setContextMenu({id:block.id,x:e.clientX,y:e.clientY});}}} onDoubleClick={e=>{if(edit){e.preventDefault();e.stopPropagation();setSelectedId(block.id);setSelectedFrame('');setContextMenu(null);setSettingsOpen(true);}}} className={`dd-content-block${replaceTarget === block.id ? ' dd-replace-target' : ''}${edit && block.sources ? ' dd-move-handle' : ''} dd-content-${block.kind}${selectedId === block.id && edit ? ' is-selected' : ''}${edit ? ' is-editing' : ''}${dragPreview?.targetId === block.id ? ` dd-drop-${dragPreview.position}` : ''}`} onClick={() => {if (edit) {setSelectedId(block.id); setSelectedFrame('');}}}>
           {edit && <div className="dd-content-head dd-move-handle" title="Tarik bagian ini untuk memindahkan komponen"><span className="dd-handle" aria-hidden="true">⠿</span><span>{CONTENT_TYPES.find(item => item.kind === block.kind)?.label}</span>
             {block.kind==='html' && <button type="button" disabled={!!busy} onClick={e=>{e.stopPropagation();setEditingHtml(block.id);}}>Edit HTML</button>}
@@ -1118,13 +1553,14 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
           {block.kind === 'divider' && <div className="dd-content-divider" style={{borderColor:block.color}}/>}
           {block.kind === 'spacer' && edit && <div className="dd-content-placeholder">Ruang kosong</div>}
         </div>)}
-        {gridCards.map(card => <div key={card.id} {...replacement(card.id)} className={`dd-card${hasPanelHeader(card.chart.config) ? " dd-panel-card" : ""}${replaceTarget === card.id ? ' dd-replace-target' : ''}${selectedId === card.id && edit ? ' is-selected' : ''}${dragPreview?.targetId === card.id ? ` dd-drop-${dragPreview.position}` : ''}`} style={{background:card.backgroundMode==='theme'?'var(--core-panel)':card.background,...(card.backgroundMode ? {'--dd-card-background':card.backgroundMode==='theme'?'var(--core-panel)':card.background} as React.CSSProperties : {}),color:textColor}} onContextMenu={e=>{if(edit){e.preventDefault();e.stopPropagation();setSelectedId(card.id);setSelectedFrame('');setContextMenu({id:card.id,x:e.clientX,y:e.clientY});}}} onDoubleClick={e=>{if(edit){e.preventDefault();e.stopPropagation();setSelectedId(card.id);setSelectedFrame('');setContextMenu(null);setSettingsOpen(true);}}} onClick={() => {if (edit) {setSelectedId(card.id); setSelectedFrame('');}}}>{busy && addingFrame === card.id && <div className="dd-add-overlay" role="status"><span className="dd-loading-spinner" aria-hidden="true"/><span>Mengganti chart…</span></div>}<div className={`dd-card-head${edit ? ' dd-move-handle' : ''}`} title={edit ? 'Tarik bagian ini untuk memindahkan chart' : undefined}><span aria-hidden="true">◇</span><strong>{card.title}</strong>{edit && <button type="button" className="dd-item-settings" aria-label={'Atur '+card.title} onClick={e=>{e.stopPropagation();setSelectedId(card.id);setSelectedFrame('');setSettingsOpen(true);}}>⋯</button>}{edit && <button type="button" disabled={!!busy} onClick={e => {e.stopPropagation(); remove(card.id);}} aria-label={`Hapus ${card.title}`}>×</button>}</div>{renderCard(card)}</div>)}
+        {gridCards.map(card => <div key={card.id} {...replacement(card.id)} className={`dd-card${hasPanelHeader(card.chart.config) ? " dd-panel-card" : ""}${replaceTarget === card.id ? ' dd-replace-target' : ''}${selectedId === card.id && edit ? ' is-selected' : ''}${dragPreview?.targetId === card.id ? ` dd-drop-${dragPreview.position}` : ''}`} data-transparent={card.surface?.transparent||undefined} data-sky={card.surface?.sky||undefined} style={{background:card.backgroundMode==='theme'?'var(--core-panel)':card.background,...(card.backgroundMode ? {'--dd-card-background':card.backgroundMode==='theme'?'var(--core-panel)':card.background} as React.CSSProperties : {}),color:textColor}} onContextMenu={e=>{if(edit){e.preventDefault();e.stopPropagation();setSelectedId(card.id);setSelectedFrame('');setContextMenu({id:card.id,x:e.clientX,y:e.clientY});}}} onDoubleClick={e=>{if(edit){e.preventDefault();e.stopPropagation();setSelectedId(card.id);setSelectedFrame('');setContextMenu(null);setSettingsOpen(true);}}} onClick={() => {if (edit) {setSelectedId(card.id); setSelectedFrame('');}}}>{busy && addingFrame === card.id && <div className="dd-add-overlay" role="status"><span className="dd-loading-spinner" aria-hidden="true"/><span>Mengganti chart…</span></div>}<div className={`dd-card-head${edit ? ' dd-move-handle' : ''}`} title={edit ? 'Tarik bagian ini untuk memindahkan chart' : undefined}><span aria-hidden="true">◇</span><strong>{card.title}</strong>{edit && <button type="button" className="dd-item-settings" aria-label={'Atur '+card.title} onClick={e=>{e.stopPropagation();setSelectedId(card.id);setSelectedFrame('');setSettingsOpen(true);}}>⋯</button>}{edit && <button type="button" disabled={!!busy} onClick={e => {e.stopPropagation(); remove(card.id);}} aria-label={`Hapus ${card.title}`}>×</button>}</div>{renderCard(card)}</div>)}
       </Grid>}
             </div>
           </div>
         </div>
       </div></main>
       {edit && settingsOpen && createPortal(<div className="dd-shell dd-settings-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSettingsOpen(false);}} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();setSettingsOpen(false);}}}><aside role="dialog" aria-modal="true" aria-label={selectedBlock || selected ? 'Pengaturan komponen' : 'Dashboard Properties'} className={`dd-sidebar dd-inspector dd-settings-dialog${selectedBlock || selected ? '' : ' dd-dashboard-properties'}`}><div className="dd-settings-title"><h2>{selectedBlock || selected ? 'Pengaturan komponen' : 'Dashboard Properties'}</h2><button type="button" aria-label="Tutup pengaturan" onClick={()=>setSettingsOpen(false)}>×</button></div><div className="dd-settings-content">{selectedBlock ? <><h3>{CONTENT_TYPES.find(item => item.kind === selectedBlock.kind)?.label}</h3>
+        <SurfaceSettings value={selectedBlock.surface} change={surface=>updateBlock(selectedBlock.id,{surface})}/>
         {selectedBlock.kind==='html' && <TemplateSettings block={selectedBlock} busy={!!busy}
           pageCards={pageCards} gridCards={gridCards} catalog={catalog} names={templates.get(selectedBlock.id)?.slots ?? []}
           onChoose={(name,value)=>chooseSource(selectedBlock,name,value)} onLibrary={()=>{setSettingsOpen(false);setPalette('chart');}}
@@ -1133,6 +1569,18 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
         {replaceMenu(selectedBlock.id, selectedBlock.kind)}
         {selectedBlock.kind === 'text' && <><label>Teks<textarea maxLength={4000} value={selectedBlock.text} onChange={e => updateBlock(selectedBlock.id,{text:e.target.value})}/></label><label>Ukuran teks<input type="number" min={10} max={96} value={selectedBlock.fontSize} onChange={e => updateBlock(selectedBlock.id,{fontSize:Math.max(10,Math.min(96,Number(e.target.value)||10))})}/></label><label>Perataan<select value={selectedBlock.align} onChange={e => updateBlock(selectedBlock.id,{align:e.target.value as ContentBlock['align']})}><option value="left">Kiri</option><option value="center">Tengah</option><option value="right">Kanan</option></select></label></>}{(selectedBlock.kind === 'text' || selectedBlock.kind === 'divider') && <label>Warna<input type="color" value={selectedBlock.color} onChange={e => updateBlock(selectedBlock.id,{color:e.target.value})}/></label>}{selectedBlock.kind === 'image' && <><label>Pilih gambar<input type="file" disabled={imageLoading} accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => {uploadImage(selectedBlock.id,e.target.files?.[0]);e.target.value='';}}/></label><small className="dd-note">PNG, JPG, WebP, atau GIF · maksimal 2 MB.</small><label>Teks alternatif<input maxLength={150} value={selectedBlock.alt} onChange={e => updateBlock(selectedBlock.id,{alt:e.target.value})}/></label>{selectedBlock.image && <button type="button" onClick={() => updateBlock(selectedBlock.id,{image:''})}>Hapus gambar</button>}</>}{selectedBlock.kind === 'spacer' && <p className="dd-note">Geser sudut untuk mengubah ukuran ruang kosong.</p>}<button className="dd-clear-selection" type="button" onClick={() => setSettingsOpen(false)}>Selesai</button></> : selected ? <>
         <h3>{selected.title} {isFilter(selected) && <small>· Filter</small>}</h3>
+        <SurfaceSettings value={selectedLayout??selected.surface}
+          change={surface=>update(selected.id,c=>selectedLayout
+            ? {...c,composition:{...selectedLayout,...surface}}
+            : {...c,surface})}/>
+        <div className="dd-chart-source">
+          <strong>Chart Library · {selected.chart.name} · V{selected.chart.version}</strong>
+          <p>{visualName(selected.chart.config)} · Dataset {informationDatasets.find(d=>d.dataset_id===selected.chart.config.dataset_id)?.dataset_name || selected.chart.config.dataset_id}</p>
+          {selected.chart.config.properties?.intelligence && <KpiRecipe chart={selected.chart}/>}
+          {catalog.some(c=>c.chart_id===selected.chart.chart_id) && <button type="button" onClick={()=>{
+            setSettingsOpen(false);setFocusCanvas(false);setPalette('chart');setSearch(selected.chart.name)
+          }}>Tampilkan di panel Chart Library</button>}
+        </div>
         {grouped.has(selected.id)
           ? <button type="button" onClick={() => setSelectedId(pageBlocks.find(b => b.sources?.includes(selected.id))!.id)}>← Kembali ke komponen</button>
           : replaceMenu(selected.id)}
@@ -1147,6 +1595,8 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
             : <option value="healthcare">Healthcare</option>}
         </select></label>}
         <button type="button" className="dd-filter-open" onClick={()=>{setSettingsOpen(false);setFilterTarget(selected.id);}}>⚙ Filter yang memengaruhi chart ini</button><label>Judul chart<input maxLength={150} value={selected.title} onChange={e => update(selected.id,c => ({...c,title:e.target.value}))}/></label><label>Warna kartu<select value={selected.backgroundMode ?? (hasPanelHeader(selected.chart.config) ? 'theme' : 'custom')} onChange={e=>update(selected.id,c=>({...c,backgroundMode:e.target.value as 'theme'|'custom'}))}><option value="theme">Ikuti theme</option><option value="custom">Warna khusus</option></select></label>{(selected.backgroundMode ?? (hasPanelHeader(selected.chart.config) ? 'theme' : 'custom'))==='custom' && <label>Pilih warna kartu<input type="color" value={selected.background} onChange={e=>update(selected.id,c=>({...c,background:e.target.value,backgroundMode:'custom'}))}/></label>}{!selected.chart.config.panel && (!selected.report || selected.report==='healthcare') && <><div className="dd-divider"/><h3>Chart yang dipengaruhi pilihan ini</h3><p className="dd-note">Setiap baris adalah chart tujuan dan kolom yang menerima pilihan dari komponen ini.</p>{selected.mappings.map((m,i) => <div className="dd-mapping" key={i}><select aria-label="Chart tujuan" value={m.targetCardId} onChange={e => update(selected.id,c => ({...c,mappings:c.mappings.map((x,n) => n === i ? {targetCardId:e.target.value,targetColumn:''} : x)}))}><option value="">Pilih chart</option>{cards.filter(c => c.id !== selected.id).map(c => <option value={c.id} key={c.id}>{c.title} · {pages.find(page => page.id === c.pageId)?.name}</option>)}</select><select aria-label="Kolom tujuan" value={m.targetColumn} onChange={e => update(selected.id,c => ({...c,mappings:c.mappings.map((x,n) => n === i ? {...x,targetColumn:e.target.value} : x)}))}><option value="">Pilih kolom</option>{cards.find(c => c.id === m.targetCardId)?.columns.filter(c => selected.chart.config.chart_type !== 'filter_date' || dateColumn(c.type)).map(c => <option value={c.name} key={c.name}>{c.name}</option>)}</select><button type="button" onClick={() => update(selected.id,c => ({...c,mappings:c.mappings.filter((_,n) => n !== i)}))}>Hapus</button></div>)}<button type="button" disabled={cards.length < 2} onClick={() => update(selected.id,c => ({...c,mappings:[...c.mappings,{targetCardId:'',targetColumn:''}]}))}>＋ Tambah pemetaan</button></>}
+        {selected.chart.config.properties?.intelligence?<><Composer designer value={selected.composition??selected.chart.config.properties.intelligence.layout} change={composition=>update(selected.id,c=>({...c,composition}))}/><button type="button" onClick={()=>update(selected.id,c=>({...c,composition:undefined}))}>Ikuti Chart Library</button></>:supportsExecutive(selected.chart.config)&&<label><input type="checkbox" checked={!!selected.executive} onChange={e=>{const executive=e.target.checked;update(selected.id,c=>({...c,executive}))}}/> Executive KPI</label>}
+        {canExplore(selected)&&<button type="button" onClick={()=>openExplorer(selected)}>↳ Edit Drill Path</button>}
         {!isFilter(selected) && !selected.chart.config.panel && selected.chart.config.chart_type !== 'kpi' && <><div className="dd-divider"/><h3>Drill-down</h3><p className="dd-note">Urutan kolom menentukan tingkat detail.</p>{selected.drillPath.map((column,i) => <div className="dd-mapping" key={i}><select aria-label={`Tingkat drill ${i+1}`} value={column} onChange={e => {update(selected.id,c => ({...c,drillPath:c.drillPath.map((x,n) => n === i ? e.target.value : x)})); setSteps(old => ({...old,[selected.id]:[]}));}}><option value="">Pilih kolom</option>{selected.columns.filter(c => c.name === column || !selected.drillPath.includes(c.name)).map(c => <option key={c.name} value={c.name}>{c.name}</option>)}</select><button type="button" onClick={() => {update(selected.id,c => ({...c,drillPath:c.drillPath.filter((_,n) => n !== i)}));setSteps(old => ({...old,[selected.id]:[]}));}}>Hapus</button></div>)}<button type="button" disabled={selected.drillPath.length >= 8} onClick={() => update(selected.id,c => ({...c,drillPath:[...c.drillPath, c.drillPath.length ? '' : c.chart.config.dimension]}))}>＋ Tingkat drill</button></>}
         <button className="dd-clear-selection" type="button" onClick={() => setSettingsOpen(false)}>Selesai</button></> : <><div className="dd-property-tabs" role="tablist" aria-label="Pengaturan dashboard"><button type="button" role="tab" aria-selected={dashboardSettingsTab==='information'} onClick={()=>setDashboardSettingsTab('information')}>Information</button><button type="button" role="tab" aria-selected={dashboardSettingsTab==='general'} onClick={()=>setDashboardSettingsTab('general')}>General</button><button type="button" role="tab" aria-selected={dashboardSettingsTab==='filters'} onClick={()=>setDashboardSettingsTab('filters')}>Nilai awal</button>
           <button type="button" role="tab" aria-selected={dashboardSettingsTab==='presentation'} onClick={()=>setDashboardSettingsTab('presentation')}>Voice &amp; Presentation</button>
@@ -1166,7 +1616,16 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
             return <div key={id} className="dd-information-dataset"><span aria-hidden="true">▤</span><div><strong>{displayName}</strong><small>{id===companySource?'Laporan langsung · HealthcareID':dataset?.connection_name || (informationStatus==='loading' ? 'Memuat sumber…' : 'Sumber tidak tersedia')} · {linked.length} komponen</small></div></div>;
           })}
           {!cards.some(card=>card.chart.config.dataset_id) && <p className="dd-note">Belum ada dataset yang digunakan.</p>}
-        </div> : dashboardSettingsTab==='general' ? <><label>Gaya dashboard<select value={appearance} onChange={e => setAppearance(e.target.value as 'standard' | 'cosmic')}><option value="standard">Standar</option><option value="cosmic">Cosmic dashboard</option></select></label><label>Warna latar<select value={backgroundMode} onChange={e=>setBackgroundMode(e.target.value as 'theme'|'custom')}><option value="theme">Ikuti theme</option><option value="custom">Warna khusus</option></select></label>{backgroundMode==='custom' ? <label>Pilih warna<input type="color" value={bg} onChange={e => setBg(e.target.value)}/></label> : <p className="dd-note">Latar mengikuti theme aktif saat dashboard dibuka.</p>}<label>Warna teks<input type="color" value={textColor} onChange={e => setTextColor(e.target.value)}/></label></> : <><h3>Nilai awal komponen</h3><p className="dd-note">Nilai digunakan saat dashboard dibuka. Combo dan tanggal yang memakai dataset dan field yang sama akan terisi otomatis. Chart mengikuti hubungan filter komponen yang sudah diatur.</p>
+        </div> : dashboardSettingsTab==='general' ? <>
+          <label>Filter antar-grafik<select value={crossFilter} onChange={e=>setCrossFilter(e.target.value as CrossFilterMode)}>
+            <option value="auto">Otomatis · kolom yang sama</option>
+            <option value="dataset">Hanya dataset yang sama</option>
+            <option value="manual">Hanya pemetaan manual</option>
+          </select></label>
+          <p className="dd-note">Saat melihat dashboard, klik kategori untuk memfilter grafik lain. Klik lagi untuk melepasnya. Pemetaan manual pada grafik selalu diutamakan.</p>
+          <label>Gaya kartu dan kepadatan<select value={appearance} onChange={e => setAppearance(e.target.value as 'standard' | 'cosmic')}><option value="standard">Standar</option><option value="cosmic">Cosmic · Ringkas</option></select></label>
+          <BackdropPicker legacy={!!initial && !initial.document.style.backdrop} value={backdrop} base={backgroundMode==='theme'?'var(--core-bg)':bg} change={setBackdrop}/>
+          <label>Warna latar<select value={backgroundMode} onChange={e=>setBackgroundMode(e.target.value as 'theme'|'custom')}><option value="theme">Ikuti theme</option><option value="custom">Warna khusus</option></select></label>{backgroundMode==='custom' ? <label>Pilih warna<input type="color" value={bg} onChange={e => setBg(e.target.value)}/></label> : <p className="dd-note">Latar mengikuti theme aktif saat dashboard dibuka.</p>}<label>Warna teks<input type="color" value={textColor} onChange={e => setTextColor(e.target.value)}/></label></> : <><h3>Nilai awal komponen</h3><p className="dd-note">Nilai digunakan saat dashboard dibuka. Combo dan tanggal yang memakai dataset dan field yang sama akan terisi otomatis. Chart mengikuti hubungan filter komponen yang sudah diatur.</p>
         {globalFilters.length === 0 && <p className="dd-note">Belum ada nilai awal.</p>}
         {globalFilters.map(item=>{
           const dataset=informationDatasets.find(row=>row.dataset_id===item.dataset_id);
@@ -1193,4 +1652,84 @@ export default function DashboardDesigner({ onDirtyChange, onBack, onNameChange,
     </div>
     </DashboardPresentation>}
   </section>;
+}
+
+function KpiRecipe({chart}:{chart:SavedChart}) {
+  const c=chart.config, r=c.properties!.intelligence!
+  return <details open>
+    <summary>Cara membuat di Data Studio → Chart Library</summary>
+    <ol>
+      <li>Pilih + Chart baru → dataset di atas → Chart Types → Executive &amp; Intelligence → <b>{visualName(c)}</b>.</li>
+      <li>Buka Properties → KPI Rules. Gunakan pemetaan berikut.
+        <dl>
+          <dt>Unit</dt><dd>{c.dimension}</dd>
+          <dt>Nama KPI</dt><dd>{c.series}</dd>
+          <dt>Skor / aktual</dt><dd>{c.measure} · {c.aggregation.toUpperCase()}</dd>
+          <dt>Metode</dt><dd>{r.mode==='score'?'Skor dataset 1–5':r.mode==='target'?'Aktual / target (%) · '+r.target:'Batas aktual'}</dd>
+          {r.mode!=='score'&&<><dt>Batas</dt><dd>{r.cuts.join(', ')} · {r.lower?'Lebih rendah lebih baik':'Lebih tinggi lebih baik'}</dd></>}
+          <dt>Status minimum</dt><dd>{r.labels[r.minimum-1]}</dd>
+        </dl>
+      </li>
+      <li>Simpan chart. Di Dashboard Designer, pilih tab Chart Library dan seret chart ke kanvas.</li>
+    </ol>
+  </details>
+}
+
+
+function ComponentMap({page,cards,blocks,frames,datasets,close,editSource,openDesigner}:{
+  page:string;cards:Card[];blocks:ContentBlock[];frames:PageFrame[];datasets:CatalogDataset[]
+  close:()=>void;editSource?:(id:string)=>void;openDesigner?:()=>void
+}){
+  const dialog=useRef<HTMLDialogElement>(null)
+  useEffect(()=>{
+    const node=dialog.current!
+    node.showModal()
+    return ()=>node.close()
+  },[])
+  const items=[...blocks,...cards,...frames].sort((a,b)=>a.y-b.y||a.x-b.x)
+  return <dialog ref={dialog} className="dd-map" aria-label="Komponen dashboard"
+    onCancel={e=>{e.preventDefault();close()}} onKeyDown={e=>e.stopPropagation()}
+    onClick={e=>{if(e.target===dialog.current)close()}}>
+    <div className="dd-map-inner">
+      <header><div><strong>Komponen · {page}</strong>
+        <p>Layout 12 kolom · {cards.filter(c=>!c.report).length} grafik · {blocks.length} konten</p></div>
+        <button type="button" aria-label="Tutup komponen" onClick={close}>×</button>
+      </header>
+      <div className="dd-map-list">
+        {items.map(item=>{
+          const card=cards.find(c=>c.id===item.id)
+          const block=blocks.find(b=>b.id===item.id)
+          const host=blocks.find(b=>b.sources?.includes(item.id)||Object.values(b.slots??{}).includes(item.id))
+          const slot=Object.entries(host?.slots??{}).find(([,id])=>id===item.id)?.[0]
+          const config=card?.chart.config
+          const layout=card?.composition??config?.properties?.intelligence?.layout
+          const source=card?(card.report?'Laporan':'Chart Library'):block?'Konten':'Layout'
+          const label=card?.title || (block ? CONTENT_TYPES.find(t=>t.kind===block.kind)?.label??block.kind : 'Slot kosong')
+          return <details key={item.id}>
+            <summary><span>{source}</span><b>{label}</b>
+              <small>{host?'Slot · '+(slot||host.kind):item.w+' × '+item.h}</small>
+            </summary>
+            <div>
+              {!host&&<p>Kolom {item.x+1} · Baris {item.y+1} · Lebar {item.w}/12 · Tinggi {item.h}</p>}
+              {card && config && !card.report && <>
+                <strong>{card.chart.name} · V{card.chart.version}</strong>
+                <p>{visualName(config)} · Dataset {datasets.find(d=>d.dataset_id===config.dataset_id)?.dataset_name || config.dataset_id}</p>
+                {layout && <p>{card.composition?'Diatur di Dashboard Designer':'Dari Chart Library'} · {layout.sections.map(s=>parts[s.kind]+(s.fold?' (bisa dilipat)':'')).join(' · ')}</p>}
+                {config.properties?.intelligence ? <KpiRecipe chart={card.chart}/> :
+                  <p>{[config.dimension,config.series,config.measure].filter(Boolean).join(' · ')}</p>}
+                {card.mappings.map((m,i)=><p key={i}>→ {cards.find(c=>c.id===m.targetCardId)?.title} · {m.targetColumn}</p>)}
+              </>}
+              {block && <><p>Dashboard Designer → Konten → {label}</p>
+                {Object.entries(block.slots??{}).map(([slot,id])=><p key={slot}>{slot} → {cards.find(c=>c.id===id)?.chart.name || 'Kosong'}</p>)}</>}
+              {!card&&!block&&<p>Seret grafik atau konten ke slot ini di Dashboard Designer.</p>}
+              {editSource&&(card||block)&&<button type="button" onClick={()=>editSource(item.id)}>Pengaturan komponen</button>}
+            </div>
+          </details>
+        })}
+        {!items.length&&<p>Halaman ini masih kosong.</p>}
+      </div>
+      <footer>Susun layout di Dashboard Designer. Seret grafik tersimpan dari tab Chart Library atau tambahkan elemen dari Konten.
+        {openDesigner&&<button type="button" onClick={()=>{close();openDesigner()}}>Edit di Data Studio</button>}</footer>
+    </div>
+  </dialog>
 }

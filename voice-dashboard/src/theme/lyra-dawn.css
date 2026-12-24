@@ -1,0 +1,117 @@
+.lyra-sky,
+.lyra-sky canvas,
+.lyra-core canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.lyra-sky { background: var(--core-bg); overflow: hidden; }
+.lyra-sky::after {
+  position: absolute;
+  content: '';
+  inset: 0;
+  background: linear-gradient(#fffafd 0%, #fff9fcdf 9%, #fff9fc12 27%, transparent 34%, transparent 76%, #fff9fc20 85%, #fff9fce3);
+}
+@media (max-aspect-ratio: 1/1) {
+  .lyra-sky .lyra-nebula { width: 122vh; left: 50%; transform: translateX(-50%); }
+  .lyra-sky::after {
+    background: linear-gradient(#fff9fcf0 24%, #fff9fc0a 46%, #fff9fc12 61%, #fff9fcaa 74%, #fff9fcf5);
+  }
+}
+/* Keep the six stars together above the haze but behind the interactive UI.
+   Their canvas has a fixed aspect ratio even when the sky is cropped. */
+.lyra-sky .lyra-constellation {
+  z-index: 1;
+  opacity: 0.5;
+  inset: 57% auto auto 51.5%;
+  width: min(25vw, 42vh, 510px);
+  height: auto;
+  aspect-ratio: 10.4 / 7.4;
+  translate: -50% -50%;
+}
+.core-universe-scene .lyra-constellation {
+  inset: 46.5% auto auto 61.6%;
+  width: min(18.5vw, 31vh, 420px);
+}
+.core-universe-scene:has(.ea-shell:not([data-preparing])) .lyra-constellation {
+  inset: 32% auto auto 66%;
+  width: min(21vw, 31vh, 480px);
+}
+@media (min-width: 1081px) and (max-width: 1250px) {
+  .login-lyra-mode .lyra-constellation { left: 86%; top: 43%; width: min(21vw, 32vh); }
+}
+@media (max-width: 1080px) {
+  .lyra-sky .lyra-constellation { left: 82%; top: min(26%, 204px); width: min(26vw, 26vh); }
+  .core-universe-scene .lyra-constellation { left: 79%; top: min(39%, 340px); width: min(31vw, 27vh); }
+}
+@media (max-width: 680px) {
+  .lyra-sky .lyra-constellation { left: 86%; top: 162px; width: 23vw; }
+  .core-universe-scene .lyra-constellation { left: 82.5%; top: 304px; width: 28vw; }
+  .core-universe-scene:where(:has(.studio-universe-workspace)) .lyra-constellation { top: 252px; }
+  .core-universe-scene:has(.ea-shell:not([data-preparing])) .lyra-constellation {
+    inset: 52% auto auto 80%;
+    width: 33vw;
+  }
+}
+.login-solaris-core.lyra-core { filter: none; pointer-events: none; }
+.lyra-core canvas { mask-image: radial-gradient(closest-side, black 89%, transparent); }
+.login-solaris-core.lyra-core .lyra-core__sphere {
+  width: 52%;
+  animation: none;
+  border-radius: 50%;
+  background: radial-gradient(circle at 26% 18%, #ffebde, #df6998 33%, #24162e 69%);
+}
+[data-orb-state="listening"] .lyra-core__sphere,
+[data-orb-state="armed"] .lyra-core__sphere { box-shadow: 0 0 40px #ff78af; }
+[data-orb-state="success"] .lyra-core__sphere { box-shadow: 0 0 32px var(--core-success-text); }
+
+/* The two passing moons are the only satellites. Keep workspace guides off the disk. */
+[data-theme="lyra-dawn"] :is(.studio-core-reticle, .ea-ring) { display: none; }
+/* Leave space below the illuminated edge for the caption and Annual RKAT. */
+[data-theme="lyra-dawn"] .studio-orb-area .lyra-core { translate: 0 -5%; }
+@media (min-width: 681px) {
+  [data-theme="lyra-dawn"] .ea-orb { top: 32%; }
+}
+[data-theme="lyra-dawn"] .studio-orb-caption {
+  background: radial-gradient(ellipse, #fffbfeac, transparent 69%);
+}
+[data-theme="lyra-dawn"] .studio-command-stage {
+  --orbit-surface: 255, 250, 253;
+  --orbit-sheen: 180, 69, 121;
+  --orbit-ink: var(--core-text);
+  --orbit-line: var(--core-primary);
+  --orbit-detail: var(--core-text-secondary);
+  --orbit-shadow: #59133d30;
+}
+html[data-theme="lyra-dawn"] .studio-command-stage .studio-command-card::before {
+  background:
+    radial-gradient(ellipse at 13% 10%, rgba(var(--orbit-sheen),.13), transparent 64%),
+    linear-gradient(105deg, rgba(var(--orbit-surface),.97), rgba(var(--orbit-surface),.93) 73%, rgba(var(--orbit-surface),.56));
+  mask-image: linear-gradient(90deg, black 62%, #000e 86%, #0003);
+}
+[data-theme="lyra-dawn"] .studio-command-stage .studio-command-card-copy,
+[data-theme="lyra-dawn"] .studio-orb-caption,
+[data-theme="lyra-dawn"] .voice-header-error {
+  text-shadow: 0 0 4px white, 0 0 10px #fff9fc;
+}
+[data-theme="lyra-dawn"] .voice-header-error { color: var(--core-danger-text); }
+[data-theme="lyra-dawn"] img:is([alt="Core Analytics"], [alt="CoreAnalytics"]) {
+  filter: grayscale(1) sepia(1) saturate(3.3) hue-rotate(272deg) brightness(.66) drop-shadow(0 0 5px #fff9fc) !important;
+}
+.login-lyra-mode .login-gateway-light > div:first-child {
+  border-color: var(--core-border-strong);
+  box-shadow: 0 0 14px var(--core-glow);
+}
+.login-lyra-mode .login-gateway-light > div:last-child,
+.login-lyra-mode .login-hud-surface .bg-sky-400 {
+  background: #a0427a;
+  box-shadow: 0 0 10px #c7619880;
+}
+.login-lyra-mode .login-hud-surface [class*="text-emerald-"] { color: var(--core-success-text); }
+.login-lyra-mode .login-hud-surface [class*="text-amber-"] { color: var(--core-warning-text); }
+.login-lyra-mode .login-hud-surface [class*="text-rose-"] { color: var(--core-danger-text); }
+.ca-landing .ca-landing-universe-swatch--lyra-dawn {
+  background: radial-gradient(circle at 28% 19%, #fffbe8, #f195b2 28%, #872e62 50%, #201638 75%, #ffa5bd);
+}

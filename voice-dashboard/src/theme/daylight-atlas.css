@@ -1,0 +1,120 @@
+/* Provide the same reading contrast over both moving daylight skies. */
+[data-theme="aureum-eclipse"] .ea-shell {
+  --atlas-paper: 255,253,246;
+  --atlas-glow: #fff9e757;
+  --atlas-node: #fffefa 18%, #fff4d9 68%, #e9c278;
+  --atlas-outline: #bd842b80;
+  --atlas-disabled: #f6f5f0ed;
+  --atlas-action: #fffefa, #f9e7bd;
+}
+[data-theme="lyra-dawn"] .ea-shell {
+  --atlas-paper: 255,249,252;
+  --atlas-glow: #fff8fd46;
+  --atlas-node: #fffbfe 18%, #ffe2ec 68%, #e4a1c3;
+  --atlas-outline: #a9477280;
+  --atlas-disabled: #faf6f9ed;
+  --atlas-action: #fffcfe, #f9d6e8;
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-shell {
+  --ea-bg: var(--core-bg);
+  --ea-ink: var(--core-text);
+  --ea-muted: var(--core-text-secondary);
+  --ea-accent: var(--core-primary);
+  --ea-panel: var(--core-panel);
+  --ea-line: var(--core-border);
+  /* The document's h1/h2 default can be white in OS dark mode. */
+  --text-h: var(--ea-ink);
+  --dashboard-daylight-daily-themed-input-select-input-background-color: var(--core-control);
+  --dashboard-daylight-daily-themed-input-select-input-border-tint: var(--core-border-strong);
+  --dashboard-daylight-daily-themed-input-select-input-foreground: var(--ea-ink);
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-period {
+  background: linear-gradient(100deg, rgba(var(--atlas-paper),0.91), rgba(var(--atlas-paper),0.72) 80%, rgba(var(--atlas-paper),0.28));
+  border-radius: 0 .7rem .7rem 0;
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-intro h1 {
+  font-weight: 650;
+  text-shadow: 0 1px 12px rgba(var(--atlas-paper),0.58);
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-intro p:not(.ea-kicker) {
+  text-shadow: 0 0 5px var(--ea-bg), 0 0 14px var(--ea-bg);
+}
+/* Keep the sky's own stars and moving light behind the flightpath. */
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-stars { display: none; }
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-meteors { opacity: .22; }
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-atmosphere {
+  background: linear-gradient(transparent 62%, rgba(var(--atlas-paper),0.65) 77%, rgba(var(--atlas-paper),0.84) 94%);
+}
+/* Stacked and scrolled content can pass over the darkest part of the clouds. */
+@media (max-width: 1080px) {
+  :is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-atmosphere {
+    background: linear-gradient(rgba(var(--atlas-paper),0.50), rgba(var(--atlas-paper),0.22) 48%, rgba(var(--atlas-paper),0.68) 78%);
+  }
+  /* Let the last action scroll clear of the fixed version badge. */
+  :is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-atlas-footer { padding-bottom: 1.5rem; }
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-shell:has(.ea-workspace) .ea-atmosphere {
+  background: rgba(var(--atlas-paper),0.72);
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-atlas::before {
+  background: radial-gradient(ellipse at 50% 47%, var(--atlas-glow), transparent 68%);
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-theme-orb :is(.aureum-core, .lyra-core) { opacity: 1; }
+[data-theme="aureum-eclipse"] .ea-ring { opacity: .32; }
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-shell .ea-node {
+  --ea-accent: var(--core-primary);
+  isolation: isolate;
+}
+/* One soft pool of light behind both lines, without a rectangular label. */
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-node::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 12% -25% -20%;
+  pointer-events: none;
+  background: radial-gradient(ellipse, rgba(var(--atlas-paper),0.87), rgba(var(--atlas-paper),0.60) 36%, rgba(var(--atlas-paper),0.22) 56%, transparent 72%);
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-node :is(strong, small) {
+  color: var(--ea-ink);
+  background: transparent;
+  text-shadow: 0 0 4px var(--ea-bg), 0 0 9px var(--ea-bg);
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-node small { color: var(--ea-muted); }
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-node svg {
+  color: var(--core-primary-strong);
+  background: radial-gradient(circle at 35% 23%, var(--atlas-node));
+  border-color: var(--core-border-strong);
+  outline: 1px dashed var(--atlas-outline);
+  outline-offset: 4px;
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-node:enabled:is(:hover,:focus-visible) svg {
+  background: var(--core-primary);
+  color: var(--core-control);
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-node:enabled.is-subdued { opacity: .88; }
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-shell .ea-node:disabled {
+  --ea-node-rest-opacity: 1;
+  opacity: 1;
+  scale: 1;
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-node:disabled :is(strong, small, svg) {
+  color: var(--core-text-muted);
+  font-weight: 500;
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-node:disabled svg {
+  background: var(--atlas-disabled);
+  border: 1px dashed currentColor;
+  outline: none;
+  animation: none;
+  box-shadow: none;
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-next h2 { font-weight: 650; }
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-next button {
+  color: var(--core-primary-strong);
+  border-color: var(--ea-line);
+  background: linear-gradient(115deg, var(--atlas-action));
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .ea-next button:is(:hover,:focus-visible) {
+  color: var(--core-control);
+  background: var(--core-primary);
+}

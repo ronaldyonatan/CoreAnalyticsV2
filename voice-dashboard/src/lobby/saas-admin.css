@@ -60,10 +60,6 @@
 .sa-views button[aria-pressed=true]{border-color:var(--core-primary);background:var(--sa-tint);color:var(--sa-glow)}
 .sa-folder.studio-window{--studio-folder-tab-width:min(480px,92%)}
 .sa-folder .studio-window-heading{min-width:105px}
-.sa-folder .studio-window-header :is(.voice-header-error,.voice-header-cora-status){max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media(max-width:580px){
-  .sa-folder .studio-window-header :is(.voice-header-error,.voice-header-cora-status){position:absolute;clip-path:inset(50%);width:1px;height:1px}
-}
 @media(max-height:880px) and (min-width:1121px){
   .sa-console{padding:18px 24px}
   .sa-console .sa-stats,.sa-console .sa-body,.sa-console .sa-resources{margin-top:12px}
@@ -108,3 +104,8 @@
   .sa-review-list{max-height:36vh}
   .sa-review-grid section{scroll-margin-top:10px}
 }
+.sa-console .sa-features {margin-top:16px}
+.sa-console .sa-features fieldset {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));border:0;padding:0;margin:12px 0;gap:6px}
+.sa-console .sa-features label {display:flex;gap:8px;align-items:center;cursor:pointer;padding:7px;border-radius:6px;font-size:13px}
+.sa-console .sa-features label:has(:checked) {background:color-mix(in srgb,currentColor 7%,transparent)}
+.sa-console .sa-features label input[type=checkbox] {flex:none;width:16px;height:16px;min-height:0;margin:0}

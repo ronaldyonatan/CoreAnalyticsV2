@@ -24,6 +24,35 @@ DOCUMENT_V2 = {'version':2,'pages':[{'id':PAGE,'name':'Overview'}],
 
 
 class DashboardTests(unittest.TestCase):
+    def test_exploration(self):
+        doc = copy.deepcopy(DOCUMENT_V2)
+        level = dict(name='Branch', title='Revenue', unit='raw', kind='column', agg='sum', measure='Amount')
+        path = dict(levels=[level], fields=['Date','Branch'])
+        doc['cards'][0]['exploration'] = path
+        self.assertEqual(service.validate_document(doc), doc)
+        for invalid in [dict(fields=['Date']*2),dict(levels=[level]*9),dict(levels=[dict(level,kind='bogus')])]:
+            doc['cards'][0]['exploration'] = dict(path, **invalid)
+            with self.assertRaises(service.DashboardError):
+                service.validate_document(doc)
+
+    def test_optional_automatic_cross_filter(self):
+        for option in ['auto','manual','dataset']:
+            doc = dict(DOCUMENT_V2, cross_filter=option)
+            self.assertEqual(service.validate_document(doc), doc)
+        with self.assertRaises(service.DashboardError):
+            service.validate_document(dict(DOCUMENT_V2, cross_filter='unknown'))
+
+    def test_profile_filters_only_for_native_aggregate_requests(self):
+        from app.services.studio_chart_query import parse_chart_spec, ChartQueryError
+        for op, value in [('profile_in','true,1'), ('profile_rest','True,1'), ('profile_band','2:25,45,66')]:
+            spec = dict(dataset_kind='STORED',dataset_id=CHART,dimension='',aggregation='count',chart_type='kpi',
+                        filters=[dict(column='field', operator=op, value=value)])
+            self.assertEqual(parse_chart_spec(spec,allow_stored=True,dashboard_points=True)['filters'], spec['filters'])
+            with self.assertRaises(ChartQueryError):
+                parse_chart_spec(spec, allow_stored=True)
+            with self.assertRaises(ChartQueryError):
+                parse_chart_spec(dict(spec,dataset_kind='DIRECT'),allow_stored=True,dashboard_points=True)
+
     def test_company_reports_are_local_panel_references_not_query_definitions(self):
         doc = copy.deepcopy(DOCUMENT_V2)
         panel = doc['cards'].pop()

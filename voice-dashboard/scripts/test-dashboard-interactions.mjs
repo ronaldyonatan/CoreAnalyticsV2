@@ -169,3 +169,71 @@ assert.equal(pieShareAxisMax([100,20]),100);
 assert.equal(pieShareAxisMax([2,4]),10);
 assert.equal(pieShareAxisMax([0,0]),100);
 console.log('Shared percentage axis tests passed.');
+
+const { chartTargets, togglePoint, calendarPoint } = await import('../src/dataStudio/dashboardInteractions.ts');
+const card = (id, dataset_id, name='IsNewPatient', type='boolean', chart_type='column') => ({
+  id, mappings:[], columns:[{name,type},{name:'TransactionDate',type:'date'},{name:'Channel',type:'varchar'}],
+  chart:{config:{dataset_id,dataset_kind:'STORED',chart_type,filters:[]}},
+});
+const demo=card('demo','daily','IsNewPatient','boolean','profile_mix');
+const totalCard=card('total','daily','IsNewPatient','boolean','kpi');
+const outside=card('other','visits','isnewpatient','bool');
+const all=[demo,totalCard,outside,card('unrelated','cost','Amount'),card('wrong','cost','IsNewPatient','varchar'),
+  card('control','daily','IsNewPatient','boolean','filter_dropdown')];
+const links=chartTargets(demo,'IsNewPatient',all,'auto');
+assert.deepEqual(links,[{targetCardId:'total',targetColumn:'IsNewPatient'},{targetCardId:'other',targetColumn:'isnewpatient'}]);
+assert.deepEqual(chartTargets(demo,'IsNewPatient',all,'dataset'),links.slice(0,1));
+assert.deepEqual(chartTargets(demo,'IsNewPatient',all,'manual'),[]);
+assert.deepEqual(chartTargets({...demo,mappings:[links[1]]},'IsNewPatient',all,'auto'),[links[1]]);
+const base=[{sourceCardId:'clinic',value:'A'},{sourceCardId:'period',from:'2026-12-01',to:'2026-12-31'}];
+const patient={column:'IsNewPatient',value:'New',predicate:{operator:'profile_in',value:'true,1'}};
+const picked=togglePoint(base,'demo',patient,all,'auto');
+assert.deepEqual(togglePoint(picked,'demo',patient,all,'auto'),base);
+assert.equal(togglePoint(picked,'demo',{...patient,value:'Returning'},all,'auto').length,3);
+assert.equal(togglePoint(picked,'other',{column:'isnewpatient',value:'false'},all,'auto').length,3);
+assert.equal(togglePoint(picked,'other',{column:'Channel',value:'A'},all,'auto').length,4);
+const controls=[{sourceCardId:'clinic',mappings:[{targetCardId:'total',targetColumn:'Channel'}]},
+  {sourceCardId:'period',mappings:[{targetCardId:'total',targetColumn:'TransactionDate'}]}];
+const applyPoints=(choices,active)=>dashboardQuery(totalCard.chart.config,'total',totalCard.columns.map(c=>c.name),
+  [...controls,...active],choices,[],[]).filters;
+assert.deepEqual(applyPoints(picked,[{sourceCardId:'demo',mappings:links}]),[
+  {column:'Channel',operator:'eq',value:'A'},{column:'TransactionDate',operator:'gte',value:'2026-12-01'},
+  {column:'TransactionDate',operator:'lt',value:'2027-01-01'},{column:'IsNewPatient',...patient.predicate}]);
+assert.equal(totalCard.chart.config.filters.length,0);
+const monthPoint=calendarPoint('TransactionDate','2026-11','month',10);
+const monthSelection=togglePoint(base,'other',monthPoint,all,'auto');
+assert.deepEqual(applyPoints(monthSelection,[{sourceCardId:'other',mappings:chartTargets(outside,'TransactionDate',all,'auto')}]).slice(1),
+  [{column:'TransactionDate',operator:'gte',value:'2026-11-01'},{column:'TransactionDate',operator:'lt',value:'2026-12-01'}]);
+assert.deepEqual(calendarPoint('date','2024-02','week',4).period,{from:'2024-02-29',to:'2024-03-01'});
+assert.equal(calendarPoint('date','2025-02','week',4),undefined);
+assert.deepEqual(calendarPoint('date','2026-12','day',30).period,{from:'2026-12-31',to:'2027-01-01'});
+console.log('Automatic chart links, profile selections and period overrides passed.');
+const definition={name:'Group',type:'text',sql:'UPPER("Channel")'};
+const calculated=card('derived','daily','Group','varchar');
+calculated.chart.config.custom_columns=[definition];
+const calcLinks=chartTargets(calculated,'Group',[calculated,totalCard,outside],'auto');
+assert.deepEqual(calcLinks,[{targetCardId:'total',targetColumn:'Group',calculation:definition}]);
+const derivedQuery=dashboardQuery(totalCard.chart.config,'total',totalCard.columns.map(c=>c.name),
+  [{sourceCardId:'derived',mappings:calcLinks}],[{sourceCardId:'derived',value:'A'}],[],[]);
+assert.deepEqual(derivedQuery.custom_columns,[definition]);
+assert.equal(totalCard.chart.config.custom_columns,undefined);
+assert.equal(chartTargets(calculated,'Group',[card('physical','daily','Group','varchar')],'auto').length,0);
+
+const {fullscreenFilters}=await import('../src/dataStudio/visualization/panelConfig.ts');
+assert.deepEqual(fullscreenFilters('profile_mix'),{month:true,ytd:true});
+for(const month of [true,false])for(const ytd of [true,false]){
+  const saved=JSON.parse(JSON.stringify({showFullscreenMonth:month,showFullscreenYtd:ytd}));
+  for(const kind of ['profile_mix','pie','donut'])assert.deepEqual(fullscreenFilters(kind,saved),{month,ytd});
+  assert.deepEqual(fullscreenFilters('calendar_combo',saved),{month,ytd:false});
+  assert.deepEqual(fullscreenFilters('calendar_combo',{...saved,calendarGrain:'week'}),{month:false,ytd:false});
+}
+console.log('Fullscreen Interaction settings passed.');
+
+import {profileSeries} from '../src/dataStudio/visualization/panelConfig.ts';
+const dynamicPanel={breaks:'25,45,66',groups:[{top:1},{categories:[{label:'One',values:'a,b',color:'#111111'}]}]};
+const dynamicRows=[['0:A,B','0',5],['0*','3',2],['1#0','2',4]].map(([series,dimension,value])=>({series,dimension,value}));
+const autoTab=profileSeries(dynamicRows,dynamicPanel,0);
+assert.equal(autoTab.total,7);
+assert.deepEqual(autoTab.bands[0].values,[0,2]);
+assert.deepEqual(autoTab.slices[1].predicate,{operator:'profile_exclude',value:'["A,B"]'});
+assert.equal(profileSeries(dynamicRows,dynamicPanel,1).total,4);

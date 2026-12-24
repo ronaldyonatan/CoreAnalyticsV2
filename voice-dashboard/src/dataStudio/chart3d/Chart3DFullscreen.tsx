@@ -1,3 +1,4 @@
+import {useChartRotation} from '../../components/ChartRotation';
 import { useEffect, useMemo, useState } from 'react';
 import { Chart3DBoundary } from './Chart3DBoundary';
 import { Canvas } from '@react-three/fiber';
@@ -723,6 +724,7 @@ export function Chart3DFullscreen({
     () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
     [],
   );
+  const [rotation]=useChartRotation(()=>true);
   const { table, dataKeys } = useMemo(() => buildChartTable(rows), [rows]);
   const isPie = kind === 'pie' || kind === 'donut';
   const legendItems = useMemo(() => {
@@ -759,7 +761,7 @@ export function Chart3DFullscreen({
             dataKeys={dataKeys}
             properties={properties}
             colors={colors}
-            autoRotate={!reducedMotion && !isStaticTheme}
+            autoRotate={rotation && !reducedMotion && !isStaticTheme}
           />
         </Canvas>
         {properties.showLegend !== false && (isPie ? legendItems.length > 0 : legendItems.length > 1) && (

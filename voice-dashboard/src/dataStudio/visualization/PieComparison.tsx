@@ -1,15 +1,18 @@
+import type {PointFilter} from '../dashboardInteractions';
 import {useState} from 'react';
 import {Cell, Pie, PieChart, ResponsiveContainer} from 'recharts';
 import type {ChartProperties, ChartResultRow} from './chartTypes';
 import {pieCategoryColors} from './panelConfig';
 import type {PieConfig} from './panelConfig';
 
-type Props = { panel:PieConfig; rows:ChartResultRow[]; title:string; properties?:ChartProperties };
+type Props = { pointFilter?:PointFilter; panel:PieConfig; rows:ChartResultRow[]; title:string; properties?:ChartProperties };
 const percent=(n:number,total:number)=>Math.round(n/total*100)+'%';
 const amount=(n:number)=>n.toLocaleString('id-ID',{maximumFractionDigits:2});
 
-export function PieComparison({panel,rows,title,properties}:Props) {
+export function PieComparison({panel,rows,title,properties,pointFilter}:Props) {
   const [highlight,setHighlight]=useState<string|null>(null);
+  const choose=(value:string)=>pointFilter?.pick({column:pointFilter.dimension,value});
+  const selected=pointFilter?.active?.value;
   const colors=pieCategoryColors(panel,rows);
   const totals=new Map<string,Map<string,number>>();
   for (const {dimension,series,value} of rows) {
@@ -33,7 +36,7 @@ export function PieComparison({panel,rows,title,properties}:Props) {
         const data=categories.map(c=>({...c,value:values?.get(c.name) ?? 0}));
         const total=data.reduce((sum,d)=>sum+d.value,0);
         const negative=data.some(d=>d.value<0);
-        const focused=interactive && data.find(d=>d.name===highlight);
+        const focused=data.find(d=>d.name===((interactive && highlight) || selected));
         const active=focused || data.reduce((max,d)=>d.value>max.value?d:max,data[0]);
         return <div key={i} className="cl-pie-metric">
           <strong>{label}</strong>
@@ -43,9 +46,10 @@ export function PieComparison({panel,rows,title,properties}:Props) {
                 <PieChart margin={{top:0,left:0,right:0,bottom:0}}>
                   <Pie data={data} dataKey="value" nameKey="name" startAngle={90} endAngle={-270}
                     outerRadius="95%" innerRadius={donut?'80%':0} stroke="none" isAnimationActive={false}
+                    onClick={pointFilter ? (_,index)=>choose(data[index].name) : undefined}
                     onMouseEnter={(_,index)=>{if(interactive) setHighlight(data[index].name);}}
                     onMouseLeave={()=>setHighlight(null)}>
-                    {data.map(d=><Cell key={d.name} fill={d.color} opacity={!focused || d.name===highlight?1:0.42}/>)}
+                    {data.map(d=><Cell key={d.name} fill={d.color} opacity={!focused || d.name===focused.name?1:0.42}/>)}
                   </Pie>
                 </PieChart>
               </ResponsiveContainer>
@@ -59,7 +63,9 @@ export function PieComparison({panel,rows,title,properties}:Props) {
       })}
     </div>
     {properties?.showLegend!==false && <div className="cl-pie-legend">
-      {categories.map(({name,color})=><span key={name} style={{color}} tabIndex={interactive?0:undefined}
+      {categories.map(({name,color})=><span key={name} style={{color}} tabIndex={interactive||pointFilter?0:undefined}
+        {...(pointFilter && {role:'button','aria-pressed':selected===name,onClick:()=>choose(name),
+          onKeyDown:(e:React.KeyboardEvent)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(name);}}})}
         onFocus={()=>setHighlight(name)} onBlur={()=>setHighlight(null)}
         onMouseEnter={()=>setHighlight(name)} onMouseLeave={()=>setHighlight(null)}>{name}</span>)}
     </div>}

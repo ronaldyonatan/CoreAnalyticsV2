@@ -16,7 +16,8 @@
 [data-theme="solaris"][data-theme="solaris"][data-theme="solaris"],
 [data-theme="lunar-dawn"][data-theme="lunar-dawn"][data-theme="lunar-dawn"],
 [data-theme="jec-skywave"][data-theme="jec-skywave"][data-theme="jec-skywave"],
-[data-theme="saturn-veil"][data-theme="saturn-veil"][data-theme="saturn-veil"] {
+[data-theme="saturn-veil"][data-theme="saturn-veil"][data-theme="saturn-veil"],
+[data-theme="crimson-nebula"][data-theme="crimson-nebula"][data-theme="crimson-nebula"] {
   color-scheme:dark;
   --core-bg:#102d43;
   --core-bg-secondary:#214c67;

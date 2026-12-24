@@ -17,12 +17,12 @@ type ColumnSuggestion = { schema: string; table: string; name: string };
 type SearchColumns = (prefix: string, signal: AbortSignal, relation?: SqlRelation) => Promise<ColumnSuggestion[]>;
 
 const highlight = HighlightStyle.define([
-  { tag: tags.keyword, color: '#6ecbff', fontWeight: '600' },
-  { tag: [tags.string, tags.special(tags.string)], color: '#ffd28a' },
-  { tag: tags.number, color: '#cba9ff' },
-  { tag: [tags.lineComment, tags.blockComment], color: '#86a194', fontStyle: 'italic' },
-  { tag: tags.operator, color: '#97deeb' },
-  { tag: [tags.function(tags.variableName), tags.standard(tags.name)], color: '#8ce1ca' },
+  { tag: tags.keyword, color: 'var(--core-primary-strong)', fontWeight: '600' },
+  { tag: [tags.string, tags.special(tags.string)], color: 'var(--folder-caution)' },
+  { tag: tags.number, color: 'var(--core-purple-text, var(--core-primary))' },
+  { tag: [tags.lineComment, tags.blockComment], color: 'var(--core-text-muted)', fontStyle: 'italic' },
+  { tag: tags.operator, color: 'var(--core-text-secondary)' },
+  { tag: [tags.function(tags.variableName), tags.standard(tags.name)], color: 'var(--folder-ok)' },
 ]);
 
 export function SqlEditor({ value, onChange, onRun, sources, sourceColumns, columns, searchColumns, connectionType, autofocus, onReady, maxLength = 32000, ariaLabel = 'SQL query' }: {

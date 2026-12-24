@@ -671,10 +671,6 @@ html[data-ea-popup="back"]::view-transition-new(ea-atlas-0), html[data-ea-popup=
 .ea-rkat-dialog-scroll { flex:1 1 auto; min-height:0; overflow:auto; border-top:1px solid var(--ea-line); }
 .ea-rkat-dialog .ea-wizard-footer { flex:none; border-top:1px solid var(--ea-line); background:var(--ea-panel); }
 @media(max-width:760px) { .ea-shell .ea-qa-dialog.studio-window { width:calc(100vw - 1rem); height:calc(100dvh - 1rem); } }
-.ea-qa-folder-header .ea-qa-voice { display:flex; flex:0 1 auto; min-width:0; max-width:46%; align-items:center; }
-.ea-shell .ea-qa-folder-header .voice-header-toggle { min-height:28px; padding:2px 4px; overflow:hidden; font-size:.62rem; }
-.ea-qa-folder-header :is(.voice-header-error,.voice-header-cora-status) { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
-
 /* Annual RKAT: a quieter flightpath with an animated cosmic backdrop. */
 .ea-rkat-dialog .ea-rkat-dialog-scroll {
   background-color:var(--ea-bg);
@@ -1016,3 +1012,20 @@ html[data-ea-popup="back"]::view-transition-new(ea-atlas-0), html[data-ea-popup=
 .ea-qa-dialog:has(.ea-narrative-workspace[data-expanded]) .ea-qa-step { display:block; animation:none; transform:none; }
 .ea-qa-dialog .ea-narrative-workspace[data-expanded] { position:fixed; inset:0; width:auto; height:auto; margin:0; box-sizing:border-box; border:0; border-radius:0; }
 .ea-narrative-workspace[data-expanded] .ea-narrative-canvas:not([hidden]) { flex:1 0 18rem; min-height:0; }
+
+.ea-shell .ea-organization {
+  display:block;
+  font-size: .75rem;
+  text-transform:none;
+  letter-spacing:.02em;
+  color:var(--ea-muted);
+  margin-top:4px;
+}
+
+/* Organization pages also load the sign-up typography. Keep EA titles on the active theme. */
+.org-unified .ea-shell :is(h1,h2,h3,h4) {
+  color:var(--ea-ink);
+}
+
+.ea-meeting-invitees-content label.ea-send-invite {display:flex;align-items:center;gap:9px;margin:12px 0}
+.ea-meeting-invitees-content label.ea-send-invite input[type=checkbox] {width:16px;height:16px;min-height:0;flex:none}

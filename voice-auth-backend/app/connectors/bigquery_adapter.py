@@ -54,7 +54,7 @@ def _credential_info(target):
 
 def validate_target(target):
     if not isinstance(target, BigQueryTarget) or not _PROJECT.fullmatch(target.project) or \
-       not _DATASET.fullmatch(target.dataset) or not _SERVICE_EMAIL.fullmatch(target.service_email) or \
+       (target.dataset != "" and not _DATASET.fullmatch(target.dataset)) or not _SERVICE_EMAIL.fullmatch(target.service_email) or \
        not isinstance(target.credential_json, str) or not 1 <= len(target.credential_json) <= 10000 or \
        type(target.timeout) is not int or not 1 <= target.timeout <= 60 or target.encrypt is not True:
         raise ValueError("BIGQUERY_CONNECTION_INVALID")
@@ -80,6 +80,11 @@ def _client(target):
 def test_connection(target):
     client = _client(target)
     try:
+        if not target.dataset:
+            first = next(iter(client.list_datasets(project=target.project, max_results=1,
+                                                   timeout=target.timeout)), None)
+            return {"success": True, "data": {"project": target.project, "dataset": "",
+                                               "has_datasets": first is not None}}
         dataset = client.get_dataset(f"{target.project}.{target.dataset}", timeout=target.timeout)
         return {"success": True, "data": {"project": target.project, "dataset": dataset.dataset_id,
                                             "location": dataset.location}}
@@ -105,30 +110,42 @@ def _error_code(exc):
 
 def _source(target, source):
     if not isinstance(source, dict) or set(source) != {"schema", "name", "type"} or \
-       source.get("schema") != target.dataset or source.get("type") not in ("BASE TABLE", "VIEW") or \
+       not isinstance(source.get("schema"), str) or not _DATASET.fullmatch(source["schema"]) or \
+       (target.dataset and source["schema"] != target.dataset) or source.get("type") not in ("BASE TABLE", "VIEW") or \
        not isinstance(source.get("name"), str) or not _DATASET.fullmatch(source["name"]):
         raise ValueError("DATASET_SOURCE_INVALID")
-    return f"{target.project}.{target.dataset}.{source['name']}"
+    return f"{target.project}.{source['schema']}.{source['name']}"
 
 
-def browse(target, query="", offset=0, limit=50):
+def browse(target, query="", offset=0, limit=50, *, dataset=""):
     if not isinstance(query, str) or len(query) > 128 or type(offset) is not int or not 0 <= offset <= 2000 or \
        type(limit) is not int or not 1 <= limit <= 100:
         raise ValueError("DATASET_SEARCH_INVALID")
     client = _client(target)
     try:
+        if dataset and (not _DATASET.fullmatch(dataset) or target.dataset and dataset != target.dataset):
+            raise ValueError("DATASET_SOURCE_INVALID")
+        selected = target.dataset or dataset
+        if not selected:
+            datasets = client.list_datasets(project=target.project, max_results=2101,
+                                            page_size=100, timeout=target.timeout)
+            items = sorted(({"schema": d.dataset_id, "name": d.dataset_id, "type": "DATASET"}
+                            for d in datasets if _DATASET.fullmatch(d.dataset_id)
+                            and query.casefold() in d.dataset_id.casefold()), key=lambda d: d["name"])
+            return {"items": items[offset:offset+limit], "has_more": offset < 2000 and len(items)>offset+limit,
+                    "offset": offset}
         # Client-side filter over a bounded metadata listing. No query job/billing.
-        iterator = client.list_tables(f"{target.project}.{target.dataset}", max_results=2101,
+        iterator = client.list_tables(f"{target.project}.{selected}", max_results=2101,
                                       page_size=100, timeout=target.timeout)
         items = []
         for table in iterator:
             if table.table_type not in ("TABLE", "VIEW"):
                 continue
             if query.casefold() in table.table_id.casefold():
-                items.append({"schema": target.dataset, "name": table.table_id,
+                items.append({"schema": selected, "name": table.table_id,
                               "type": "VIEW" if table.table_type == "VIEW" else "BASE TABLE"})
         items.sort(key=lambda item: (item["schema"], item["name"]))
-        return {"items": items[offset:offset + limit], "has_more": len(items) > offset + limit,
+        return {"items": items[offset:offset + limit], "has_more": offset < 2000 and len(items) > offset + limit,
                 "offset": offset}
     finally:
         client.close()

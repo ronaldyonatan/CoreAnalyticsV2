@@ -180,3 +180,110 @@
 .dd-settings-dialog .dd-settings-content { flex:1 1 auto; }
 .dd-information-owner { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px; margin-bottom:12px; border:1px solid var(--core-border); border-radius:9px; }
 .dd-information-owner small { color:var(--core-muted); }
+
+/* Temporary dashboard selections stay available above the chart canvas. */
+.dd-shell .dd-chart-filters {
+  display:flex; flex-wrap:wrap;
+  align-items:center; gap:6px; padding:7px 12px; margin:4px 0 8px;
+  color:var(--core-text,var(--studio-text)); font-size:12px;
+  border:1px solid var(--core-border-strong,var(--studio-border));
+  border-radius:12px; background:color-mix(in srgb,var(--core-panel,var(--studio-panel)) 95%,transparent);
+  backdrop-filter:blur(12px); box-shadow:0 4px 20px #0002;
+}
+.dd-shell .dd-chart-filters>span {font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.1em; margin-right:4px}
+.dd-shell .dd-chart-filters button {
+  display:inline-flex; gap:8px; align-items:center; max-width:100%; padding:4px 10px;
+  color:inherit; border-radius:20px; border:1px solid color-mix(in srgb,var(--core-primary) 45%,transparent);
+  background:color-mix(in srgb,var(--core-primary) 9%,transparent); cursor:pointer; font:inherit;
+}
+.dd-shell .dd-chart-filters button :is(span,strong) {white-space:nowrap; text-overflow:ellipsis; overflow:hidden}
+.dd-shell .dd-chart-filters button :is(strong,span:last-child) {color:var(--core-primary)}
+.dd-shell .dd-chart-filters button span:last-child {font-size:16px; flex-shrink:0; line-height:1}
+.dd-shell .dd-chart-filters .dd-clear-points {margin-left:auto; border-color:transparent; background:transparent}
+.dd-shell .dd-chart-filters button:hover {border-color:var(--core-primary)}
+.dd-card-body[data-cross-filter] :is(.recharts-sector,.recharts-bar-rectangle,.recharts-treemap-rectangle,.recharts-line-dot,.recharts-active-dot,.recharts-wrapper,[role=button]) {cursor:pointer}
+.dd-card-body[data-cross-filter] :is(.cl-mix-legend,.cl-pie-legend,.cl-bands,.chart-table) [role=button]:is(:focus-visible,:hover,[aria-pressed=true]) {
+  outline:1px solid currentColor; outline-offset:2px; border-radius:5px;
+  background:color-mix(in srgb,var(--core-primary) 9%,transparent);
+}
+.dd-card-body[data-cross-filter=selected] .cl-panel-head strong {color:var(--core-primary)}
+
+.dd-filter-slide {
+  position:sticky; top:4px; z-index:110; display:grid; grid-template-rows:0fr;
+  opacity:0; transform:translateY(-6px); pointer-events:none;
+  transition:grid-template-rows 290ms cubic-bezier(.22,.78,.23,1), opacity 180ms ease, transform 260ms ease;
+}
+.dd-filter-slide[data-open=true] {grid-template-rows:1fr; opacity:1; transform:none; pointer-events:auto}
+.dd-filter-clip {min-height:0; overflow:hidden}
+.dd-shell .dd-card-body[inert] {position:relative; pointer-events:none}
+.dd-shell .dd-card-body {transition:none}
+.dd-refresh-note {position:absolute; top:6px; right:8px; z-index:5; padding:4px 8px; border-radius:8px; font-size:11px; background:var(--core-panel); color:var(--core-text)}
+@media (prefers-reduced-motion:reduce) {
+  .dd-filter-slide, .dd-shell .dd-card-body {transition:none}
+}
+.dd-shell .dd-card > .dd-source {
+  position:absolute; top:5px; right:145px; z-index:5; padding:3px 8px;
+  font:600 11px monospace; color:var(--core-primary); border-radius:14px;
+}
+.dd-shell .dd-card:has(>.dd-source)>.dx-open {right:74px;top:5px;padding:3px 8px}
+.dd-card:has(>.dd-source)>.dd-card-head strong {padding-right:190px}
+.dd-chart-source {padding:14px;border:1px solid var(--studio-border);border-radius:12px;line-height:1.55;overflow-wrap:anywhere;margin:12px 0}
+.dd-chart-source summary {color:var(--core-primary);cursor:pointer}
+.dd-chart-source dl {display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:10px 0}
+.dd-chart-source dd {margin:0;font-weight:bold}
+.dd-chart-source button {margin-top:8px}
+
+.dd-shell dialog.dd-map {
+  width:min(740px,94vw);max-height:88dvh;margin:auto;padding:0;
+  color:var(--studio-text);background:var(--core-panel,var(--studio-panel));
+  border:1px solid var(--studio-border);border-radius:16px;box-shadow:0 24px 90px #0007;
+}
+.dd-map::backdrop {background:#020714aa;backdrop-filter:blur(5px)}
+.dd-map-inner {display:flex;flex-direction:column;max-height:86dvh;line-height:1.5;font-size:13px}
+.dd-map-inner :is(header,footer) {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px}
+.dd-map-inner header strong {font-size:17px}
+.dd-map-inner p {margin:3px 0;color:var(--studio-muted)}
+.dd-map-list {overflow:auto;overscroll-behavior:contain;padding:0 20px;overflow-wrap:anywhere}
+.dd-map-list > details {border:1px solid var(--studio-border);border-radius:9px;margin:6px 0}
+.dd-map-list summary {cursor:pointer;color:var(--core-primary)}
+.dd-map-list > details > summary {display:grid;align-items:center;grid-template-columns:1fr 2fr auto auto;gap:10px;padding:12px}
+.dd-map-list > details > summary::after {content:'＋'}
+.dd-map-list > details[open] > summary::after {content:'−'}
+.dd-map-list > details > summary b {color:var(--studio-text)}
+.dd-map-list > details > div {padding:12px;border-top:1px solid var(--studio-border)}
+.dd-map-list dl {display:grid;grid-template-columns:auto 1fr;gap:4px 12px}
+.dd-map-list dd {margin:0;font-weight:bold}
+.dd-map-inner footer {font-size:12px;color:var(--studio-muted)}
+.dd-map-inner button {flex-shrink:0}
+@media(min-width:701px){
+  .dd-shell .dd-layout > .dd-palette {position:sticky;top:8px;max-height:calc(100dvh - 105px);overflow:auto;z-index:12}
+}
+.dd-shell .dd-frame.dd-new-slot {border:2px solid var(--core-primary);background:color-mix(in srgb,var(--core-primary) 14%,var(--studio-panel))}
+.dd-frame-target {scroll-margin-block:54px 18px}
+.dd-shell .dd-preset > span {pointer-events:none}
+.dd-drop-line:first-child span {top:5px;bottom:auto}
+
+.dd-settings-dialog .dd-surface {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));
+  align-items:center;
+  gap:6px 16px;
+  border:1px solid var(--studio-border);
+  border-radius:10px;
+  padding:12px;
+  margin-block:12px;
+}
+.dd-settings-dialog .dd-surface .dd-note {grid-column:1/-1;margin:0}
+.dd-shell .dd-layout :is(.dd-card,.dd-content-block,.dd-daily-controls)[data-transparent] {
+  background:transparent!important;
+  border-color:transparent;
+  box-shadow:none;
+}
+.dd-shell .dd-layout :is(.dd-card,.dd-content-block,.dd-daily-controls)[data-sky] {
+  --dd-star:var(--core-primary,#68ddee);
+  background-image:
+    radial-gradient(ellipse 65% 45% at 50% 110%,color-mix(in srgb,var(--dd-star) 24%,transparent),transparent),
+    radial-gradient(circle at 20% 24%,color-mix(in srgb,var(--dd-star) 35%,transparent) .8px,transparent 1.3px),
+    radial-gradient(circle at 71% 62%,color-mix(in srgb,var(--dd-star) 25%,transparent) .7px,transparent 1px)!important;
+  background-size:100% 100%,97px 73px,61px 47px!important;
+}

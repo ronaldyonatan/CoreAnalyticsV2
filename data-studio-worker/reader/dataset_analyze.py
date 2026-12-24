@@ -40,10 +40,38 @@ def condition(filters, types):
     terms, args = [], []
     for f in filters:
         name, op, value = f['name'], f['op'], f['value']
-        check(name in types and isinstance(value, str) and len(value) <= 256 and '\x00' not in value)
+        check(name in types and isinstance(value, str) and len(value) <= (4096 if op in ('profile_set','profile_exclude') else 512 if op in ('profile_in','profile_rest') else 256) and '\x00' not in value)
         col = _identifier(name)
+        if op in ('profile_set','profile_exclude'):
+            import json
+            items = json.loads(value) if len(value)<=4096 else None
+            if not isinstance(items,list) or not 1<=len(items)<=8 or not all(x is None or isinstance(x,str) and len(x)<=256 for x in items):
+                raise ValueError('CHART_FILTER_INVALID')
+            args.extend(items)
+            expr = '(' + ' OR '.join(f'CAST({col} AS VARCHAR) IS NOT DISTINCT FROM ?' for _ in items) + ')'
+            expr = 'NOT ' + expr if op=='profile_exclude' else expr
+            terms.append(expr)
+            continue
         if op in ('null','filled'):
             terms.append(col + (' IS NULL' if op == 'null' else ' IS NOT NULL'))
+            continue
+        if op in ('profile_in', 'profile_rest'):
+            values = [v.strip().lower() for v in value.split(',') if v.strip()]
+            check(1 <= len(values) <= 128)
+            args.extend(values)
+            test = f'lower(trim(CAST({col} AS VARCHAR))) IN (' + ','.join('?' for _ in values) + ')'
+            terms.append(f'({test}) IS NOT TRUE' if op == 'profile_rest' else test)
+            continue
+        if op == 'profile_band':
+            band, edges = value.split(':')
+            bounds = [int(v) for v in edges.split(',')]
+            check(band in ('0','1','2','3') and len(bounds)==3 and bounds==sorted(set(bounds)))
+            args.extend([*bounds, int(band)])
+            terms.append('CASE ' + ' '.join(f'WHEN coalesce({col},0) < ? THEN {i}' for i in range(3)) + ' ELSE 3 END = ?')
+            continue
+        if op == 'chart_contains':
+            terms.append(f'contains(CAST({col} AS VARCHAR), ?)')
+            args.append(value)
             continue
         if op == 'exact':
             terms.append(f'{col} = ?')

@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, AudioLines, BookOpen, ChevronDown, Columns2, LayoutGrid, RotateCcw, Undo2 } from 'lucide-react';
-import VoiceCommandToggle, { VoiceControlContext } from '../components/VoiceCommandToggle';
+import { PopupVoiceToggle, VoiceControlContext } from '../components/VoiceCommandToggle';
 import type { PresentationPage } from './dashboardPersistence';
 import type { Selection } from './dashboardInteractions';
 import {
@@ -269,7 +269,7 @@ function Player({name,page,cards,selections,children,load,renderChart}:Props & {
       }
     }}>
       {focused && !collapsed && <div className="ddp-line ddp-caption"><strong>{name}</strong>
-        {page.voice && <VoiceCommandToggle/>}
+        {page.voice && <PopupVoiceToggle />}
       </div>}
       <div className="ddp-bar">
         <button type="button" className="ddp-open" aria-expanded={!collapsed} onClick={()=>{setCollapsed(!collapsed);cancel();setPanel(undefined);setNote('');}}>

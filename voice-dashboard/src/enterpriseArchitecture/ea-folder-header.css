@@ -27,9 +27,6 @@
 .ea-shell .ea-folder-glyph { flex:none; color:var(--ea-accent); font-size:1rem; }
 .ea-shell .ea-folder-tab h2 { flex:1; min-width:0; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ea-ink); font-size:.78rem; font-weight:700; }
 .ea-shell .ea-folder-tab h2 span { color:var(--ea-muted); font-weight:400; }
-.ea-shell .ea-folder-voice { display:flex; align-items:center; flex:none; max-width:42%; }
-.ea-shell .ea-folder-voice .voice-header-toggle { min-height:28px; padding:2px 5px; font-size:.62rem; overflow:hidden; }
-.ea-shell .ea-folder-voice :is(.voice-header-error,.voice-header-cora-status) { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
 .ea-shell .ea-folder-tab button.ea-folder-close { flex:none; width:28px; height:28px; min-height:28px; padding:0; border:1px solid transparent; background:transparent; color:var(--ea-ink); font-size:1.2rem; line-height:1; }
 .ea-shell .ea-folder-tab button.ea-folder-close:hover { border-color:var(--ea-line); background:color-mix(in srgb,var(--ea-accent) 10%,transparent); }
-@media (max-width:600px) { .ea-shell dialog.ea-folder-dialog { --studio-folder-tab-width:min(320px, 85%); } .ea-shell .ea-folder-voice { display:none; } }
+@media (max-width:600px) { .ea-shell dialog.ea-folder-dialog { --studio-folder-tab-width:min(320px, 85%); } }

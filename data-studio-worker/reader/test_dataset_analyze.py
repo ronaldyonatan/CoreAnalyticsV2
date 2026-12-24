@@ -27,6 +27,15 @@ class AnalyzeTest(unittest.TestCase):
     def query(self,**kwargs):
         return analyze(self.schema,self.groups,4,dict(self.spec,**kwargs))
 
+    def test_profile_detail_scope(self):
+        def detail(op, value, scope=None):
+            return self.query(mode='sheet', fields=['Dept'], sort=None, page=1, scope=scope or [],
+                              filters=[dict(name='Branch', op=op, value=value)])
+        self.assertEqual(detail('profile_in','a')['matched'],2)
+        self.assertEqual(detail('profile_rest','A')['matched'],2)
+        self.assertEqual(detail('profile_in','a',[dict(name='Dept',value='Y')])['rows'],[['Y']])
+        self.assertEqual(self.query(filters=[dict(name='Amount',op='profile_band',value='1:15,40,90')])['matched'],1)
+
     def test_rollups(self):
         p=self.query()
         self.assertEqual(p['columnKeys'],[['2025-01-01'],['2026-01-01'],[]])

@@ -83,12 +83,16 @@ def audit(dataset_id,audit_id):
 
 @historical_validation_bp.get('/<uuid:dataset_id>/history')
 def history(dataset_id):
-    if set(request.args)-{'before'} or any(len(request.args.getlist(k))!=1 for k in request.args):
+    if set(request.args)-{'before','size','start','end'} or any(len(request.args.getlist(k))!=1 for k in request.args):
         raise ValueError('VALIDATION_INPUT_INVALID')
     value=request.args.get('before','0')
     if not value.isascii() or not value.isdecimal() or len(value)>19:
         raise ValueError('VALIDATION_INPUT_INVALID')
-    return checked(validation.history_page(_principal(),str(dataset_id),before=int(value)))
+    size=request.args.get('size')
+    if size is not None and size not in ('10','25','50'):
+        raise ValueError('VALIDATION_INPUT_INVALID')
+    return checked(validation.history_page(_principal(),str(dataset_id),before=int(value),
+        size=int(size) if size else None, start=request.args.get('start',''), end=request.args.get('end','')))
 
 
 @historical_validation_bp.post('/<uuid:dataset_id>/decision')

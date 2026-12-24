@@ -2,7 +2,7 @@ import { useEaDialogMotion } from './useEaDialogMotion';
 import useSpotlightLanguage from '../onboarding/spotlightLanguage';
 import { useEffect, useRef, useState } from 'react';
 import { readNavigation, writeNavigation } from '../navigationSession';
-import VoiceCommandToggle from '../components/VoiceCommandToggle';
+import { PopupVoiceToggle } from '../components/VoiceCommandToggle';
 import { TemplateField } from './TemplateBuilder';
 import { v9Template } from './model';
 import type { Section } from './model';
@@ -58,7 +58,7 @@ export function AnnualWizard({ year, entity, scopeKey, onBack, divisions, onChan
     {pendingDivision !== null && <div className="ea-wizard-notice" role="alert"><p>Isian belum disimpan. Ganti divisi dan tinggalkan isian ini?</p><button type="button" onClick={() => setPendingDivision(null)}>Lanjut mengisi</button><button type="button" onClick={() => { setDirty(false); onChangeDivision(pendingDivision); setPendingDivision(null); }}>Ya, ganti divisi</button></div>}
     <section className="ea-panel ea-wizard-content"><DivisionReview year={year} entity={entity} division={divisions.find(item => item.id === entity)?.name ?? entity} activities={activities} kpis={kpis} rows={rows} scopeKey={scopeKey} onOpenActivities={openWizard} /></section>
     {wizardOpen && <dialog className="studio-window ea-qa-dialog ea-rkat-dialog" data-aurora-deck="v5" ref={dialog} aria-labelledby="ea-rkat-dialog-title" onCancel={event => { event.preventDefault(); event.stopPropagation(); }}>
-      <header className="studio-window-header ea-qa-folder-header"><div className="studio-window-heading"><span className="studio-window-glyph lobby-folder-glyph" aria-hidden="true">◇</span><h2 id="ea-rkat-dialog-title">Annual RKAT · {divisions.find(item => item.id === entity)?.name || (en ? 'Select division' : 'Pilih divisi')} · {year}</h2></div><span className="ea-qa-voice"><VoiceCommandToggle /></span><button type="button" className="studio-window-close" aria-label={en ? 'Close RKAT editor' : 'Tutup pengisian RKAT'} onClick={closeWizard}>×</button></header>
+      <header className="studio-window-header ea-qa-folder-header"><div className="studio-window-heading"><span className="studio-window-glyph lobby-folder-glyph" aria-hidden="true">◇</span><h2 id="ea-rkat-dialog-title">Annual RKAT · {divisions.find(item => item.id === entity)?.name || (en ? 'Select division' : 'Pilih divisi')} · {year}</h2></div><PopupVoiceToggle /><button type="button" className="studio-window-close" aria-label={en ? 'Close RKAT editor' : 'Tutup pengisian RKAT'} onClick={closeWizard}>×</button></header>
       <div className="ea-rkat-dialog-scroll"><nav className="ea-wizard-steps" aria-label="Langkah pengisian RKAT">{steps.map((name, index) =>
       <button type="button" key={name} aria-current={step === index ? 'step' : undefined} className={index < step ? 'is-past' : ''} onClick={() => changeStep(index)}><b>{index + 1}</b><span>{name}</span></button>)}</nav>
     {pending !== null && <div className="ea-wizard-notice" role="alert"><p>Isian belum disimpan ke grid. Tinggalkan isian ini?</p>

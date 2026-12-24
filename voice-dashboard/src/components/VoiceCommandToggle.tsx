@@ -26,10 +26,15 @@ export default function VoiceCommandToggle({ compact = false }: { compact?: bool
   const listeningStatus = voice.status === 'reconnecting' ? (language === 'id' ? 'Menyambungkan ulang…' : 'Reconnecting…') : voice.status === 'starting' ? (language === 'id' ? 'Menyiapkan mikrofon…' : 'Starting microphone…') : voice.status === 'paused' ? (language === 'id' ? 'Dijeda sementara' : 'Temporarily paused') : '';
   const coraStatus = voice.coraWake === 'success' ? (language === 'id' ? 'Perintah berhasil.' : 'Command completed.') : voice.coraWake === 'preparing' ? (language === 'id' ? 'Menyiapkan CORA…' : 'Preparing CORA…') : voice.coraWake === 'listening' ? (language === 'id' ? 'Cora mendengarkan…' : 'Cora is listening…') : voice.coraWake === 'verifying' ? (language === 'id' ? 'Memeriksa suara…' : 'Checking voice…') : voice.coraWake === 'backend-outdated' ? (language === 'id' ? 'Backend belum diperbarui. Restart backend lalu coba lagi.' : 'Backend is not updated. Restart it and try again.') : voice.coraWake === 'verification-error' ? (language === 'id' ? 'Verifikasi suara tidak tersedia.' : 'Voice verification unavailable.') : voice.coraWake === 'denied' ? (language === 'id' ? 'Anda tidak memiliki akses ke arsip ini.' : 'You do not have access to this archive.') : voice.coraWake === 'not-found' ? (language === 'id' ? 'Data arsip tidak ditemukan.' : 'Archive not found.') : '';
   return <><button type="button" data-tour="voice-activation-toggle" className={`voice-header-toggle${voice.isListening ? ' is-active' : ''}`}
-    onClick={voice.toggleListening} aria-pressed={voice.isEnabled} aria-label={label} title={label}>
+    onClick={voice.toggleListening} aria-pressed={voice.isEnabled} aria-label={label}
+    title={compact ? [label, error || coraStatus || listeningStatus].filter(Boolean).join(' · ') : label}>
     {compact ? (voice.isEnabled ? <Mic size={17}/> : <MicOff size={17}/>) : <>
       <span className="voice-header-indicator" aria-hidden="true" />
       <span>{label}</span>
     </>}
   </button>{(!compact || (!error && !coraStatus)) && listeningStatus && <span className="voice-header-cora-status" role="status">{listeningStatus}</span>}{error && <span className="voice-header-error" role="alert">{error}</span>}{(!compact || !error) && coraStatus && <span className="voice-header-cora-status" role="status">{coraStatus}</span>}</>;
+}
+
+export function PopupVoiceToggle() {
+  return <span className="popup-mic"><VoiceCommandToggle compact /></span>;
 }

@@ -997,6 +997,7 @@
 .ca-landing-ea-brief p { margin: 0; color: var(--ca-muted); font-size: .82rem; }
 .ca-landing .ca-landing-universe-swatch--lunar-dawn { background: radial-gradient(circle at 30% 25%, #fff2c4, #f1ad69 43%, #994327 82%); }
 .ca-landing .ca-landing-universe-swatch--saturn-veil { background: radial-gradient(circle at 30% 25%, #ffdaee, #e79aba 43%, #5f3458 82%); }
+.ca-landing .ca-landing-universe-swatch--crimson-nebula { background: radial-gradient(circle at 30% 25%, #ffe0c2, #982a40 43%, #35121f 82%); }
 
 @media (max-width: 740px) {
   .ca-landing-ea { grid-template-columns: minmax(0, 1fr); }

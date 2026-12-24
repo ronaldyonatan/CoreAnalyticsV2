@@ -1,0 +1,55 @@
+.aureum-sky, .aureum-sky canvas, .aureum-core canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.aureum-sky { background: #fffdf6; overflow: hidden; }
+.aureum-sky::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#fffcf4aa,transparent 25%, transparent 78%,#fffdf465);
+}
+@media (max-aspect-ratio: 1/1) {
+  .aureum-sky canvas {
+    width: 115vh;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .aureum-sky::after { background: linear-gradient(#fffdf6cc 24%, transparent 44%,#fffdf64d 76%); }
+}
+.login-solaris-core.aureum-core { filter: none; pointer-events: none; }
+.aureum-core canvas { mask-image: radial-gradient(closest-side,#000 90%,transparent 100%); }
+.login-solaris-core.aureum-core .aureum-core__sphere {
+  width: 39.6%;
+  animation: none;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 24%,#fffef5,#f2d79c 36%,#152b43 79%);
+}
+[data-orb-state="listening"] .aureum-core__sphere,
+[data-orb-state="armed"] .aureum-core__sphere { box-shadow: 0 0 38px #ffbe43; }
+[data-orb-state="success"] .aureum-core__sphere { box-shadow: 0 0 32px var(--core-success-text); }
+[data-theme="aureum-eclipse"] .studio-core-reticle { opacity: .08; }
+[data-theme="aureum-eclipse"] .voice-header-error {
+  color: var(--core-danger-text);
+  text-shadow: 0 0 3px white, 0 0 8px #fffdf6;
+}
+[data-theme="aureum-eclipse"] .studio-orb-caption { text-shadow: 0 0 3px white,0 0 9px #fffef3; }
+[data-theme="aureum-eclipse"] img:is([alt="Core Analytics"],[alt="CoreAnalytics"]) {
+  filter: grayscale(1) sepia(1) saturate(2.2) brightness(.72) drop-shadow(0 0 6px #fff7d6) !important;
+}
+.login-aureum-mode .login-gateway-light > div:first-child {
+  border-color: var(--core-border-strong);
+  box-shadow: 0 0 14px var(--core-glow);
+}
+.login-aureum-mode .login-gateway-light > div:last-child,
+.login-aureum-mode .login-hud-surface .bg-sky-400 {
+  background: #bf841d;
+  box-shadow: 0 0 10px #bf841d80;
+}
+.login-aureum-mode .login-hud-surface [class*="text-emerald-"] { color: var(--core-success-text); }
+.login-aureum-mode .login-hud-surface [class*="text-amber-"] { color: var(--core-warning-text); }
+.login-aureum-mode .login-hud-surface [class*="text-rose-"] { color: var(--core-danger-text); }
+.ca-landing .ca-landing-universe-swatch--aureum-eclipse { background: radial-gradient(circle at 30% 25%, #fff, #f1c370 44%, #142840 80%); }

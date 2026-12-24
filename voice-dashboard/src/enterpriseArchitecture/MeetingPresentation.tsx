@@ -1,3 +1,4 @@
+import { ptAllowed } from '../marketing/organizationTransport';
 import {LinkedPresentation} from '../presentation/PresentationDesigner';
 import {enabled as decksEnabled} from '../presentation/decks';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -9,7 +10,7 @@ import { projectRecordDate } from './projectRecords';
 import './activity-slideshow.css';
 
 export function MeetingPresentation({ meeting, projectName, onClose }: { meeting: ProjectRecord; projectName: string; onClose: () => void }) {
-  if(decksEnabled && meeting.presentationDeck) return <LinkedPresentation link={meeting.presentationDeck} meeting={meeting.id} close={onClose}/>;
+  if(decksEnabled && ptAllowed('Meeting Presentation') && meeting.presentationDeck) return <LinkedPresentation link={meeting.presentationDeck} meeting={meeting.id} close={onClose}/>;
   return <NarrativePresentation meeting={meeting} projectName={projectName} onClose={onClose}/>;
 }
 

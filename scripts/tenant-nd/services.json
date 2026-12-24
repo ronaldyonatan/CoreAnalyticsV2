@@ -1,0 +1,245 @@
+{
+  "studio-worker": {
+    "networks": [
+      "private"
+    ],
+    "restart": "unless-stopped",
+    "security_opt": [
+      "no-new-privileges:true"
+    ],
+    "platform": "linux/amd64",
+    "entrypoint": [
+      "python",
+      "-m",
+      "app.services.studio_worker_entrypoint"
+    ],
+    "command": [
+      "python",
+      "-m",
+      "app.services.studio_native_pipeline_worker_main"
+    ],
+    "environment": {
+      "C1_SCHEDULER_ENABLED": "YES_LOCAL_ONLY",
+      "STUDIO_BATCH_STORAGE_ROOT": "/var/lib/coreanalytics/parquet",
+      "C1_PIPELINE_WORKER_ENABLED": "YES_LOCAL_ONLY",
+      "C1_PIPELINE_DIRECT_SOURCES": "YES_LOCAL_ONLY",
+      "STUDIO_FORENSIC_WINDOWS": "YES_LOCAL_ONLY",
+      "C1_PIPELINE_WORKER_PORT": "5432",
+      "CORE_PG_POOL_SERVICE": "studio-worker",
+      "C1_PIPELINE_WORKER_SSLROOTCERT": "/run/studio/pg-ca.crt",
+      "C1_PIPELINE_WORKER_HOST": "postgres-db",
+      "C1_STUDIO_CONNECTION_VAULT_KEY_FILE": "/run/studio/vault.key",
+      "CORE_STUDIO_RUNTIME_ROLE": "native-worker",
+      "CORE_STUDIO_UID": "185",
+      "STUDIO_SQLSERVER_QUERY_GUARD_JAR": "/opt/studio-worker/guard.jar",
+      "STUDIO_PIPELINE_PROGRESS": "YES_LOCAL_ONLY",
+      "STUDIO_DATASET_REFRESH": "YES_LOCAL_ONLY",
+      "CORE_STUDIO_GID": "185",
+      "STUDIO_SQL_ALLOW_PRIVATE": "false",
+      "STUDIO_PARQUET_STORAGE": "local",
+      "STUDIO_BATCH_DRIVER_MODE": "local",
+      "STUDIO_BATCH_LOCAL_PYTHON": "/usr/local/bin/python",
+      "STUDIO_BATCH_LOCAL_SCRIPT": "/opt/studio-worker/run_batch.py",
+      "STUDIO_SPARK_PREVIEW_PYTHON": "/usr/local/bin/python",
+      "STUDIO_SPARK_PREVIEW_RUNNER": "/opt/studio-worker/run_preview.py",
+      "STUDIO_SPARK_MASTER": "local[2]",
+      "STUDIO_SQLSERVER_JDBC_JAR": "/opt/studio-worker/drivers/mssql-jdbc-12.4.1.jre11.jar",
+      "STUDIO_POSTGRESQL_JDBC_JAR": "/opt/studio-worker/drivers/postgresql-42.7.14.jar",
+      "PYTHONDONTWRITEBYTECODE": "1",
+      "SPARK_LOCAL_IP": "127.0.0.1",
+      "STUDIO_SQL_HOST_POLICY": "allowlist",
+      "STUDIO_ALLOWED_SQL_HOSTS": "",
+      "C1_STUDIO_NATIVE_SQL_PRIVATE_IPS": "",
+      "C1_PIPELINE_ALLOWED_IPS": "",
+      "STUDIO_SQL_ALLOWED_NETWORKS": ""
+    },
+    "volumes": [
+      "/ND/pg-ca.crt:/run/studio/pg-ca.crt:ro",
+      "/ND/vault.key:/run/studio/vault.key:ro",
+      "parquet:/var/lib/coreanalytics/parquet"
+    ]
+  },
+  "studio-scheduler": {
+    "networks": [
+      "private"
+    ],
+    "restart": "unless-stopped",
+    "security_opt": [
+      "no-new-privileges:true"
+    ],
+    "tmpfs": [
+      "/tmp:size=512m,mode=1777"
+    ],
+    "platform": "linux/amd64",
+    "entrypoint": [
+      "python",
+      "-m",
+      "app.services.studio_worker_entrypoint"
+    ],
+    "command": [
+      "python",
+      "-m",
+      "app.services.studio_native_scheduler_worker",
+      "serve"
+    ],
+    "environment": {
+      "C1_PIPELINE_WORKER_PORT": "5432",
+      "C1_PIPELINE_WORKER_HOST": "postgres-db",
+      "STUDIO_BATCH_STORAGE_ROOT": "/var/lib/coreanalytics/parquet",
+      "CORE_STUDIO_GID": "185",
+      "C1_PIPELINE_WORKER_ENABLED": "YES_LOCAL_ONLY",
+      "C1_STUDIO_CONNECTION_VAULT_KEY_FILE": "/run/studio/vault.key",
+      "CORE_STUDIO_RUNTIME_ROLE": "native-worker",
+      "C1_PIPELINE_WORKER_SSLROOTCERT": "/run/studio/pg-ca.crt",
+      "CORE_STUDIO_UID": "185",
+      "C1_SCHEDULER_ENABLED": "YES_LOCAL_ONLY",
+      "C1_PIPELINE_DIRECT_SOURCES": "YES_LOCAL_ONLY",
+      "CORE_PG_POOL_SERVICE": "studio-scheduler",
+      "STUDIO_BATCH_DRIVER_MODE": "local",
+      "STUDIO_BATCH_LOCAL_PYTHON": "/usr/local/bin/python",
+      "STUDIO_BATCH_LOCAL_SCRIPT": "/opt/studio-worker/run_batch.py",
+      "STUDIO_SPARK_PREVIEW_PYTHON": "/usr/local/bin/python",
+      "STUDIO_SPARK_PREVIEW_RUNNER": "/opt/studio-worker/run_preview.py",
+      "STUDIO_SPARK_MASTER": "local[2]",
+      "STUDIO_SQLSERVER_JDBC_JAR": "/opt/studio-worker/drivers/mssql-jdbc-12.4.1.jre11.jar",
+      "STUDIO_POSTGRESQL_JDBC_JAR": "/opt/studio-worker/drivers/postgresql-42.7.14.jar",
+      "PYTHONDONTWRITEBYTECODE": "1",
+      "SPARK_LOCAL_IP": "127.0.0.1",
+      "STUDIO_SQL_HOST_POLICY": "allowlist",
+      "STUDIO_ALLOWED_SQL_HOSTS": "",
+      "STUDIO_SQL_ALLOW_PRIVATE": "false",
+      "C1_STUDIO_NATIVE_SQL_PRIVATE_IPS": "",
+      "C1_PIPELINE_ALLOWED_IPS": "",
+      "STUDIO_SQL_ALLOWED_NETWORKS": ""
+    },
+    "volumes": [
+      "/ND/pg-ca.crt:/run/studio/pg-ca.crt:ro",
+      "/ND/vault.key:/run/studio/vault.key:ro",
+      "parquet:/var/lib/coreanalytics/parquet"
+    ]
+  },
+  "parquet-reader": {
+    "networks": [
+      "private"
+    ],
+    "restart": "unless-stopped",
+    "security_opt": [
+      "no-new-privileges:true"
+    ],
+    "tmpfs": [
+      "/tmp:size=512m,mode=1777"
+    ],
+    "platform": "linux/amd64",
+    "entrypoint": [
+      "python3",
+      "server.py"
+    ],
+    "environment": {
+      "STUDIO_READER_GID": "185",
+      "STUDIO_HISTORICAL_AUDIT_ROOT": "/var/lib/coreanalytics/audit",
+      "STUDIO_HISTORICAL_VALIDATION_LOCAL": "YES_LOCAL_ONLY",
+      "STUDIO_PARQUET_STORAGE": "local",
+      "STUDIO_READER_UID": "185",
+      "STUDIO_BATCH_STORAGE_ROOT": "/var/lib/coreanalytics/parquet",
+      "PYTHONDONTWRITEBYTECODE": "1",
+      "SPARK_LOCAL_IP": "127.0.0.1"
+    },
+    "volumes": [
+      "/ND/reader.key:/run/secrets/parquet_reader_secret:ro",
+      "audit:/var/lib/coreanalytics/audit:ro",
+      "parquet:/var/lib/coreanalytics/parquet:ro"
+    ]
+  },
+  "nd-gateway": {
+    "networks": [
+      "private",
+      "entry"
+    ],
+    "restart": "unless-stopped",
+    "security_opt": [
+      "no-new-privileges:true"
+    ],
+    "tmpfs": [
+      "/tmp:size=512m,mode=1777"
+    ],
+    "platform": "linux/amd64",
+    "user": "185:185",
+    "command": [],
+    "environment": {
+      "STUDIO_DATASET_REFRESH": "YES_LOCAL_ONLY",
+      "C1_STUDIO_NATIVE_CHART_QUERY": "YES_LOCAL_ONLY",
+      "C1_STUDIO_NATIVE_SCHEDULE_DRAFTS": "YES_LOCAL_ONLY",
+      "C1_STUDIO_NATIVE_DASHBOARD_DRAFTS": "YES_LOCAL_ONLY",
+      "CORE_IDENTITY_PG_USER": "coreanalytics_app",
+      "STUDIO_FORENSIC_WINDOWS": "YES_LOCAL_ONLY",
+      "STUDIO_LINEAGE": "YES_LOCAL_ONLY",
+      "STUDIO_SQL_ALLOW_PRIVATE": "false",
+      "C1_STUDIO_NATIVE_CONNECTIONS_ENABLED": "YES_LOCAL_ONLY",
+      "STUDIO_ANALYZE": "YES_LOCAL_ONLY",
+      "STUDIO_PARQUET_STORAGE": "local",
+      "CORE_IDENTITY_PG_HOST": "postgres-db",
+      "STUDIO_PARQUET_ALLOW_HTTP": "true",
+      "STUDIO_OBJECT_ACCESS_BEAM_ENABLED": "false",
+      "STUDIO_PIPELINE_PROGRESS_ROOT": "/var/lib/coreanalytics/parquet",
+      "C1_STUDIO_NATIVE_CHARTS": "YES_LOCAL_ONLY",
+      "STUDIO_PARQUET_READER_TOKEN_FILE": "/run/secrets/parquet_reader_secret",
+      "C1_STUDIO_CONNECTION_VAULT_KEY_FILE": "/run/studio/vault.key",
+      "STUDIO_OBJECT_ACCESS_REGISTRATION_ENABLED": "false",
+      "C1_STUDIO_NATIVE_PREVIEW_ENABLED": "YES_LOCAL_ONLY",
+      "C1_STUDIO_PREVIEW_KEY_FILE": "/run/studio/preview.key",
+      "STUDIO_DATASET_ROW_ACCESS_DRAFTS_ENABLED": "true",
+      "C1_STUDIO_NATIVE_PIPELINE_DRAFTS": "YES_LOCAL_ONLY",
+      "C1_STUDIO_NATIVE_PIPELINE_RUNTIME": "YES_LOCAL_ONLY",
+      "C1_STUDIO_NATIVE_ACCESS_ENABLED": "YES_LOCAL_ONLY",
+      "STUDIO_DATASET_HEALTH": "YES_LOCAL_ONLY",
+      "CORE_PG_POOL_SERVICE": "voice-auth",
+      "CORE_IDENTITY_PG_SSLROOTCERT": "/run/studio/pg-ca.crt",
+      "C1_STUDIO_NATIVE_SCHEDULER_RUNTIME": "YES_LOCAL_ONLY",
+      "STUDIO_OBJECT_ACCESS_MUTATIONS_ENABLED": "true",
+      "CORE_IDENTITY_PG_DATABASE": "coreanalytics",
+      "CORE_IDENTITY_PG_ENABLE_WRITES": "YES_LOCAL_ONLY",
+      "STUDIO_OBJECT_ACCESS_SQL_ENABLED": "false",
+      "C1_STUDIO_NATIVE_PIPELINE_DIRECT": "YES_LOCAL_ONLY",
+      "CORE_IDENTITY_PG_MANAGEMENT_READ_PROVIDER": "postgres",
+      "STUDIO_PARQUET_READER_URL": "http://parquet-reader:8090",
+      "STUDIO_OBJECT_ACCESS_OWNERSHIP_CHANGES_ENABLED": "false",
+      "CORE_IDENTITY_PG_PORT": "5432",
+      "STUDIO_HISTORICAL_VALIDATION_LOCAL": "YES_LOCAL_ONLY",
+      "C1_STUDIO_NATIVE_PIPELINE_OUTPUTS": "YES_LOCAL_ONLY",
+      "STUDIO_BATCH_DRIVER_MODE": "local",
+      "STUDIO_BATCH_LOCAL_PYTHON": "/usr/local/bin/python",
+      "STUDIO_BATCH_LOCAL_SCRIPT": "/opt/studio-worker/run_batch.py",
+      "STUDIO_SPARK_PREVIEW_PYTHON": "/usr/local/bin/python",
+      "STUDIO_SPARK_PREVIEW_RUNNER": "/opt/studio-worker/run_preview.py",
+      "STUDIO_SPARK_MASTER": "local[2]",
+      "STUDIO_SQLSERVER_JDBC_JAR": "/opt/studio-worker/drivers/mssql-jdbc-12.4.1.jre11.jar",
+      "STUDIO_POSTGRESQL_JDBC_JAR": "/opt/studio-worker/drivers/postgresql-42.7.14.jar",
+      "PYTHONDONTWRITEBYTECODE": "1",
+      "SPARK_LOCAL_IP": "127.0.0.1",
+      "CORE_API_URL": "http://127.0.0.1:1",
+      "BEAM_X_CONNECTION": "disabled",
+      "BEAM_X_TOKEN": "disabled",
+      "CORE_USER_AVATAR_LOCAL": "YES_LOCAL_ONLY",
+      "CORE_SESSION_COOKIE_SECURE": "false",
+      "STUDIO_SQL_HOST_POLICY": "allowlist",
+      "STUDIO_ALLOWED_SQL_HOSTS": "",
+      "C1_STUDIO_NATIVE_SQL_PRIVATE_IPS": "",
+      "C1_PIPELINE_ALLOWED_IPS": "",
+      "STUDIO_SQL_ALLOWED_NETWORKS": "",
+      "PYTHONPATH": "/app:/code"
+    },
+    "entrypoint": [
+      "python",
+      "/code/gateway.py"
+    ],
+    "volumes": [
+      "/ND/vault.key:/run/studio/vault.key:ro",
+      "/ND/reader.key:/run/secrets/parquet_reader_secret:ro",
+      "/ND/pg-ca.crt:/run/studio/pg-ca.crt:ro",
+      "/ND/preview.key:/run/studio/preview.key:ro",
+      "parquet:/var/lib/coreanalytics/parquet:ro",
+      "/ND/bridge.key:/run/studio/bridge.key:ro",
+      "/PACKAGE/code:/code:ro"
+    ]
+  }
+}

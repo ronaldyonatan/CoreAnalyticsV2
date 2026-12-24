@@ -33,12 +33,17 @@ def verify():
             options, root = configuration(os.environ)
             connect = lambda: adapter.connect(**options)
             if service == 'studio-worker':
+                stage = 'worker imports'
                 from app.services.studio_forensic_window_worker import WindowIngest
                 from oss_parquet_storage import configured_storage
+                stage = 'SQL Server query guard access'
+                guard = Path(os.environ['STUDIO_SQLSERVER_QUERY_GUARD_JAR'])
+                if not guard.is_file() or not os.access(guard, os.R_OK):
+                    raise ValueError('guard unavailable')
+                stage = 'worker storage and features'
                 if (not os.access(root,os.W_OK) or configured_storage() is None or
                     os.environ.get('C1_PIPELINE_DIRECT_SOURCES')!='YES_LOCAL_ONLY' or
                     os.environ.get('STUDIO_DATASET_QUERY_SQLSERVER_ENABLED','').lower()!='true' or
-                    not Path(os.environ['STUDIO_SQLSERVER_QUERY_GUARD_JAR']).is_file() or
                     any(os.getenv(k)!='oss' for k in ('STUDIO_DATASET_REFRESH','STUDIO_FORENSIC_WINDOWS'))):
                     raise ValueError('worker features unavailable')
         else:

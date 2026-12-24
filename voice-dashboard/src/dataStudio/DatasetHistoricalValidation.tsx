@@ -125,6 +125,10 @@ export default function DatasetHistoricalValidation({datasetId,canConfigure,onCh
   const [origin,setOrigin]=useState<DOMRect|null>(null);
   const [configure,setConfigure]=useState(false),[columns,setColumns]=useState<{name:string;type:string}[]>([]),[keys,setKeys]=useState<string[]>([]),[dateColumn,setDateColumn]=useState('');
   const [search,setSearch]=useState(''),[people,setPeople]=useState<Person[]>([]),[reviewer,setReviewer]=useState<Person|null>(null),[grace,setGrace]=useState(0),[searchError,setSearchError]=useState('');
+  const [size,setSize]=useState(10),[cursors,setCursors]=useState([0]);
+  const [start,setStart]=useState(''),[end,setEnd]=useState('');
+  const [range,setRange]=useState({start:'',end:''});
+  const invalidRange=!!start&&!!end&&start>end;
   const [history,setHistory]=useState<Event[]>([]),[nextBefore,setNextBefore]=useState<number|null>(null),[historyBusy,setHistoryBusy]=useState(false),[historyError,setHistoryError]=useState('');
   const [prefill,setPrefill]=useState<'waiting'|'applied'|'stale'|'off'>(keyDraft?'waiting':'off');
   const canSetup=canConfigure&&(!policy||policy.state==='setup_error');
@@ -147,16 +151,16 @@ export default function DatasetHistoricalValidation({datasetId,canConfigure,onCh
   useEffect(()=>{
     if(!policy || policy.state.startsWith('setup_')) return;
     let cancelled=false;
-    setHistoryBusy(true);setHistoryError('');
-    void request(`${url}/history`).then((data:HistoryPage)=>{if(!cancelled){setHistory(data.items);setNextBefore(data.next_before);}}).catch(()=>{if(!cancelled)setHistoryError('Riwayat belum dapat dimuat.');}).finally(()=>{if(!cancelled)setHistoryBusy(false);});
+    const params=new URLSearchParams({size:String(size),before:String(cursors[cursors.length-1])});
+    if(range.start)params.set('start',range.start);
+    if(range.end)params.set('end',range.end);
+    setHistoryBusy(true);setHistoryError('');setHistory([]);setNextBefore(null);
+    void request(`${url}/history?${params}`).then((data:HistoryPage)=>{
+      if(!cancelled){setHistory(data.items);setNextBefore(data.next_before);}
+    }).catch(()=>{if(!cancelled)setHistoryError('Riwayat belum dapat dimuat.');})
+      .finally(()=>{if(!cancelled)setHistoryBusy(false);});
     return ()=>{cancelled=true;};
-  },[url,policy?.generation,policy?.state]);
-  async function moreHistory() {
-    if(nextBefore===null||historyBusy)return;
-    setHistoryBusy(true);setHistoryError('');
-    try {const data:HistoryPage=await request(`${url}/history?before=${nextBefore}`);setHistory(current=>[...current,...data.items]);setNextBefore(data.next_before);}
-    catch {setHistoryError('Riwayat sebelumnya belum dapat dimuat.');} finally {setHistoryBusy(false);}
-  }
+  },[url,policy?.generation,policy?.state,size,range,cursors]);
   useEffect(()=>{
     if(prefill!=='waiting'||!keyDraft||keyDraft.id!==datasetId||loading||error||!canSetup)return;
     let cancelled=false;
@@ -236,7 +240,9 @@ export default function DatasetHistoricalValidation({datasetId,canConfigure,onCh
       {reviewer ? <p className="historical-selected">PIC: {reviewer.name}</p> : people.map(person=><button key={person.id} type="button" className="datasets-action" onClick={()=>{setReviewer(person);setSearch(person.name);}}>{person.name}</button>)}{searchError && <small role="status">{searchError}</small>}</div></div></div>
       <div className="ea-actions"><button type="button" className="datasets-action" onClick={()=>{setConfigure(false);if(prefill==='applied'){setPrefill('off');setKeys([]);setDateColumn('')}}} disabled={busy}>Batal</button><button type="button" className="datasets-action" onClick={()=>void prepare()} disabled={busy||!keys.length||keys.length>MAX_IDENTITY_COLUMNS||!dateColumn||!reviewer||!Number.isInteger(grace)||grace<0||grace>3650}>Periksa dan aktifkan</button></div>
     </div>}
-    {policy && <><div className={`historical-status historical-status--${stateTone}`} role={policy.state==='pending'||policy.state==='error'?'alert':'status'}>
+     {policy && <><details className="fh-fold" key={policy.state} open={policy.state==='pending'||stateTone==='error'}>
+      <summary>Status dataset <span data-tone={stateTone}>{status[policy.state]}</span></summary>
+      <div className={`historical-status historical-status--${stateTone}`} role={policy.state==='pending'||policy.state==='error'?'alert':'status'}>
       <div className="historical-status-icon" aria-hidden="true">{activelyChecking?<span className="historical-status-spinner"/>:stateTone==='ready'?'✓':'!'}</div>
       <div><span className="historical-eyebrow">STATUS DATASET</span><h3>{status[policy.state]}</h3><p>{stateDescription[policy.state]}</p>
         {activelyChecking && <div className="historical-progress"><div className="historical-progress-track" role="progressbar" aria-label={status[policy.state]}><span/></div><small>Status diperbarui otomatis setiap 5 detik saat halaman terbuka.</small></div>}
@@ -253,10 +259,21 @@ export default function DatasetHistoricalValidation({datasetId,canConfigure,onCh
     {policy.state==='pending' && <p className="historical-note">Data terbaru di luar periode historis dapat digunakan setelah pemeriksaan. Kandidat berikutnya dibandingkan lagi dengan data yang aktif, sehingga perubahan yang belum disetujui tidak menumpuk sebagai antrean keputusan.</p>}
       {policy.state==='pending' && policy.can_decide && <div className="ea-actions"><button type="button" className="datasets-action" disabled={busy} onClick={()=>void decide(false)}>Tolak perubahan</button><button type="button" className="datasets-action" disabled={busy} onClick={()=>void decide(true)}>Setujui perubahan</button></div>}
       {policy.state==='pending' && !policy.can_decide && <p className="historical-note">Keputusan tersedia bagi PIC pemeriksa yang ditunjuk.</p>}
-    </div>
+    </div></details>
       {import.meta.env.VITE_STUDIO_FORENSIC_WINDOWS==='YES_LOCAL_ONLY' && !policy.state.startsWith('setup_') &&
         <ForensicWindows url={url+'/windows'} generation={policy.generation} load={request} refresh={()=>{void reload();onChanged?.();}}/>}
-      <div className="forensics-history-heading"><div><h3>Riwayat pemeriksaan</h3><p>Aktivitas yang tercatat setiap kali data diperiksa atau PIC mengambil keputusan · WIB</p></div></div>
+      <div className="forensics-history-heading"><h3>Riwayat pemeriksaan</h3>
+        <p>{range.start||range.end?`Periode aktivitas · ${range.start||'Awal'} – ${range.end||'Terakhir'} · WIB`:'Aktivitas terbaru · WIB'}</p>
+      </div>
+      <div className="fh-tools">
+        <label>Baris per halaman<select value={size} onChange={e=>{setSize(Number(e.target.value));setCursors([0])}}>
+          {[10,25,50].map(n=><option key={n}>{n}</option>)}</select></label>
+        <label>Dari tanggal<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label>
+        <label>Sampai tanggal<input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label>
+        <button type="button" className="datasets-action" disabled={invalidRange||historyBusy} onClick={()=>{setRange({start,end});setCursors([0])}}>Cari periode</button>
+        <button type="button" className="datasets-action" onClick={()=>{setStart('');setEnd('');setRange({start:'',end:''});setCursors([0])}}>Terbaru</button>
+      </div>
+      {invalidRange&&<p role="alert">Tanggal akhir harus sama atau setelah tanggal awal.</p>}
       {historyError && <p role="alert">{historyError}</p>}
       {!historyBusy && !history.length && !historyError && <p>Belum ada riwayat pemeriksaan.</p>}
       {!!history.length && <div className="forensics-history-table"><table><thead><tr><th>Waktu · WIB</th><th>Status</th><th>Baru</th><th>Berubah</th><th>Hilang</th><th>Aksi</th></tr></thead><tbody>
@@ -266,7 +283,11 @@ export default function DatasetHistoricalValidation({datasetId,canConfigure,onCh
           <td>{event.audit_id && <button type="button" className="datasets-action" disabled={busy} onClick={()=>void detail(event.audit_id!)}>Lihat rincian</button>}</td></tr>)}
       </tbody></table></div>}
       {historyBusy && <div className="studio-loading studio-loading--compact" role="status" aria-live="polite"><span className="studio-loading-spinner" aria-hidden="true"/><strong>Memuat riwayat…</strong></div>}
-      {nextBefore!==null && <button type="button" className="datasets-action" disabled={historyBusy} onClick={()=>void moreHistory()}>Muat riwayat lebih lama</button>}
+      <nav className="fh-pages" aria-label="Halaman riwayat">
+        <button type="button" className="datasets-action" disabled={historyBusy||cursors.length===1} onClick={()=>setCursors(cursors.slice(0,-1))}>← Sebelumnya</button>
+        <span aria-live="polite">Halaman {cursors.length}</span>
+        <button type="button" className="datasets-action" disabled={historyBusy||nextBefore===null} onClick={()=>nextBefore!==null&&setCursors([...cursors,nextBefore])}>Berikutnya →</button>
+      </nav>
       {page && audit && <AuditDialog page={page} event={history.find(item=>item.audit_id===audit) ?? policy.events.find(item=>item.audit_id===audit)}
         busy={busy} origin={origin} url={`${url}/audit/${audit}`} canReview={!!policy.can_decide && policy.state==='pending' && pendingEvent?.audit_id===audit} onPage={(offset,kind)=>void detail(audit,offset,kind)} onClose={()=>{setPage(null);setAudit(null);}} />}
     </>}

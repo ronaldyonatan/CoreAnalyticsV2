@@ -28,7 +28,7 @@ dialog.ca-alert-modal {
 .ca-alert-modal button:hover,.ca-alert-modal button[aria-pressed=true] {color:var(--accent);background:var(--tint);border-color:var(--accent)}
 .ca-alert-modal button:disabled {cursor:wait;opacity:.5}
 .ca-alert-head {position:relative;min-height:40px;padding:0 8px 0 14px;width:var(--tab);color:var(--accent)}
-.ca-alert-head::after {content:"";position:absolute;top:39px;left:calc(100% + 25px);height:1px;width:560px;background:var(--edge)}
+.ca-alert-modal::after {content:"";position:absolute;top:39px;left:calc(var(--tab) + 25px);right:0;height:1px;background:var(--edge);pointer-events:none}
 .ca-alert-modal .ca-alert-head button {padding:0;width:30px;height:30px;flex:none}
 .ca-alert-modal[data-settings=true] {height:min(590px,90dvh)}
 .ca-alert-head strong {margin-right:auto;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -91,6 +91,64 @@ dialog.ca-alert-modal {
 .ca-alert-modal [data-state=review] {--tone:#ffb775;--deep:#cf621e}
 .ca-alert-modal [data-state=fail] {--tone:#ff9298;--deep:#dc375a}
 .ca-alert-modal [data-state=wait] {--tone:#ffe08c;--deep:#cc8b2b}
+/* Keep the bell, summary and full inbox on the same semantic palette.
+   Unread is independent from severity and resolution. */
+[data-theme="crimson-nebula"] :is(.ca-alert-modal [data-state],.ca-alert-summary) {
+  --tone:var(--crimson-review);
+  --deep:#ab7119;
+}
+[data-theme="crimson-nebula"] :is(.ca-alert-modal [data-state=fail],.ca-alert-summary[data-state=fail]) {
+  --tone:var(--crimson-failure);
+  --deep:#b92e4a;
+}
+[data-theme="crimson-nebula"] .ca-alert-modal [data-state=ok] {
+  --tone:var(--crimson-ok);
+  --deep:#088572;
+}
+[data-theme="crimson-nebula"] .ca-alert-bell .ca-alert-badge {background:var(--crimson-failure);color:#170709}
+[data-theme="crimson-nebula"] .ca-alert-bell .ca-alert-warning {background:var(--crimson-review)}
+[data-theme="crimson-nebula"] dialog.ca-alert-modal:not([data-settings=true]) {
+  background:var(--crimson-status-bg);
+  --tint:#252c37;
+  --edge:#49505e;
+}
+[data-theme="crimson-nebula"] .ca-alert-card {
+  background:linear-gradient(125deg,#212733,var(--crimson-status-bg));
+  border-color:var(--edge);
+  box-shadow:inset 4px 0 var(--tone);
+}
+[data-theme="crimson-nebula"] .ca-card-line svg {color:var(--tone)}
+[data-theme="crimson-nebula"] .ca-alert-modal article[data-read] {
+  border-left-color:var(--tone);
+  background:var(--crimson-status-bg);
+}
+[data-theme="crimson-nebula"] .ca-alert-modal .ca-alert-meta {flex-wrap:wrap}
+[data-theme="crimson-nebula"] .ca-alert-modal article[data-state] .ca-alert-state {color:var(--tone)}
+[data-theme="crimson-nebula"] .ca-alert-modal .ca-alert-dot {background:var(--core-text)}
+[data-theme="crimson-nebula"] .ca-alert-modal [role=alert] {
+  color:var(--core-danger-text);background:var(--crimson-status-bg);border-left:3px solid var(--crimson-failure)
+}
+.lobby-quick-tools > .ca-alert-summary {display:none}
+@media (min-width:1120px) and (min-height:700px) {
+  .lobby-quick-tools:not([inert]):not(:has(.lobby-more-panel)) > .ca-alert-summary {
+    position:absolute;right:0;top:calc(100% + 10px);width:232px;
+    display:flex;align-items:center;padding:4px;
+    font:500 13px/1.35 system-ui,sans-serif;
+    border:1px solid #505460;border-radius:11px;
+    background:var(--crimson-status-bg);color:var(--tone);
+    box-shadow:inset 4px 0 var(--tone),0 7px 24px #12020b4d;
+  }
+  .lobby-quick-tools:not([inert]):has(.voice-header-cora-status,.voice-header-error) > .ca-alert-summary {
+    top:calc(100% + 36px);
+  }
+  .ca-alert-summary button {display:flex;align-items:center;gap:10px;padding:6px 10px;min-height:36px;
+    color:inherit;cursor:pointer;background:none;border:0;border-radius:7px;text-align:left;font:inherit}
+  .ca-alert-summary button:first-child {min-width:0;flex:1}
+  .ca-alert-summary button:is(:hover,:focus-visible) {outline:1px solid var(--tone)}
+  .ca-alert-summary span {display:grid;gap:2px;min-width:0;flex:1}
+  .ca-alert-summary small {font-size:11px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .ca-alert-summary :is(small,button:last-child) {color:#bdc7d5}
+}
 .ca-alert-card {
   padding:17px 22px 6px;border:1px solid #a4ddff30;border-radius:13px;color:#f5fbff;
   background:radial-gradient(circle,#94cbeb60 .7px,transparent 1px) 0 0/71px 57px,

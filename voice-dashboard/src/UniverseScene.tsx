@@ -1,16 +1,15 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {useTheme} from './theme/ThemeContext';
 import { LoginAtmosphere } from './LoginPortal';
-import VenusAtmosphere from './theme/VenusAtmosphere';
-import SolarEmberAtmosphere from './theme/SolarEmberAtmosphere';
-import SupernovaAtmosphere from './theme/SupernovaAtmosphere';
-import SaturnAtmosphere from './theme/SaturnAtmosphere';
+import { planetScenes } from './theme/planetScenes';
+import type { CoreThemeId } from './theme/themes';
 import WorkspaceStarField from './theme/WorkspaceStarField';
 import './theme/shared-universe-atmosphere.css';
 import { ComponentStyles } from './design-system/ComponentStyles';
 import AppReleaseNotes from './components/AppReleaseNotes';
 
-function SharedThemeSky({ themeId }: { themeId: string }) {
+function SharedThemeSky({ themeId }: { themeId: CoreThemeId }) {
+  const Sky = planetScenes[themeId]?.Sky;
   const sky = useRef<HTMLDivElement>(null);
   const [paused, setPaused] = useState(false);
   useEffect(() => {
@@ -26,9 +25,9 @@ function SharedThemeSky({ themeId }: { themeId: string }) {
   }, []);
   return <div ref={sky} className="core-shared-universe-atmosphere" data-paused={paused || undefined} aria-hidden="true">
     <div className="core-shared-sky-layer">
-      {themeId === 'solaris' ? <VenusAtmosphere paused={paused} /> : themeId === 'lunar-dawn' ? <SolarEmberAtmosphere paused={paused} /> : themeId === 'jec-skywave' ? <SupernovaAtmosphere paused={paused} /> : themeId === 'saturn-veil' ? <SaturnAtmosphere paused={paused} /> : <LoginAtmosphere paused={paused} motionRate={.75} auroraLightweight sharedStars />}
+      {Sky ? <Sky paused={paused} /> : <LoginAtmosphere paused={paused} motionRate={.75} auroraLightweight sharedStars />}
     </div>
-    <WorkspaceStarField paused={paused} />
+    {!planetScenes[themeId]?.includesStars && <WorkspaceStarField paused={paused} />}
   </div>;
 }
 

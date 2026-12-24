@@ -44,12 +44,18 @@ def _body(*, editing=False, native=False):
     if kind == 'bigquery':
         if body.get('server_port', 443) != 443 or body.get('encrypt_transport', True) is not True or body.get('trust_server_certificate', False):
             raise ValueError('BIGQUERY_TLS_REQUIRED')
+        if not editing:
+            body.setdefault('database_name', '')
+        if isinstance(body.get('database_name'), str):
+            body['database_name'] = body['database_name'].strip()
         # Existing connection metadata fields: host=project, database=dataset, username=service account email.
     if kind == 'typesense':
         body['database_name'] = 'typesense'; body['login_username'] = 'api-key'
         if body.get('trust_server_certificate',False):
             raise ValueError('TYPESENSE_TRUST_CERT_UNSUPPORTED')
     for key, limit in (('connection_name',150),('server_host',255),('database_name',128),('login_username',255)):
+        if kind == 'bigquery' and key == 'database_name' and body.get(key) == '':
+            continue
         if not isinstance(body.get(key), str) or not body[key].strip() or len(body[key]) > limit:
             raise ValueError('INVALID_' + key.upper())
     if (not editing or body.get('password')) and (not isinstance(body.get('password'), str) or not body['password'] or len(body['password']) > (10000 if kind == 'bigquery' else 1024)):

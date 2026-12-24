@@ -127,7 +127,7 @@ def columns(dataset_id):
 def query():
     actor=_principal()
     _mutating()
-    spec=parse_chart_spec(request.get_json(silent=True), allow_stored=True)
+    spec=parse_chart_spec(request.get_json(silent=True), allow_stored=True, dashboard_points=True)
     try:
         spec['dataset_id']=str(uuid.UUID(spec['dataset_id']))
     except (TypeError,ValueError,AttributeError):

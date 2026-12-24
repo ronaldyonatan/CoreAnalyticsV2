@@ -232,7 +232,9 @@
   color: var(--management-input-color) !important;
 }
 
-[data-surface-family="daylight"] .management-themed-root button[class*="bg-cyan-500"] {
+/* Only a base fill denotes a primary action. Hover utilities on category
+   headings must not turn the whole heading into a primary button. */
+[data-surface-family="daylight"] .management-themed-root button:is([class^="bg-cyan-500"],[class*=" bg-cyan-500"]) {
   background: var(--management-primary-action-background) !important;
   border-color: var(--management-primary-action-border-color) !important;
   color: var(--management-primary-action-color) !important;

@@ -1,3 +1,4 @@
+import {useChartRotation} from './ChartRotation';
 import type { ChartRenderers } from '../theme/renderer-config';
 import { ComponentStyles } from '../design-system/ComponentStyles';
 import React, { useEffect, useRef, useState } from 'react';
@@ -384,7 +385,7 @@ export default function DailyRevenueChart({
   const visual = theme.three.renderers.DailyRevenueChart;
   const [hover3D, setHover3D] = useState<Revenue3DTooltip | null>(null);
   const [tooltipPosition, setTooltipPosition] = useState({ x: 0, y: 0 });
-  const [autoRotate, setAutoRotate] = useState(() => !presentation || (!isStaticTheme && !window.matchMedia('(prefers-reduced-motion: reduce)').matches));
+  const [autoRotate, setAutoRotate] = useChartRotation(() => !presentation || (!isStaticTheme && !window.matchMedia('(prefers-reduced-motion: reduce)').matches));
   const [showPeriodFilter, setShowPeriodFilter] = useState(false);
   const safeSelectedMonth = Math.min(12, Math.max(1, selectedMonth));
   const previewLabel = `${MONTH_NAMES[safeSelectedMonth - 1]} ${selectedYear}`;
@@ -404,7 +405,7 @@ export default function DailyRevenueChart({
   if (isFullscreen && (!isStaticTheme || presentation)) {
     return (
       <div className={`daily-3d-shell w-full h-full min-h-0 min-w-0 flex flex-col border rounded-xl overflow-hidden relative ${visual.shellClassName}`}>
-        <div className={`relative flex shrink-0 flex-col gap-2 border-b px-3 py-2.5 backdrop-blur-xl sm:px-4 ${visual.headerClassName}`}>
+        <div className={`cl-scene-header relative flex shrink-0 flex-col gap-2 border-b px-3 py-2.5 backdrop-blur-xl sm:px-4 ${visual.headerClassName}`}>
           <div className="absolute inset-x-8 bottom-0 h-px bg-gradient-to-r from-transparent via-cyan-300/70 to-transparent" />
 
           {/* Top row: title + year + close */}
@@ -476,6 +477,7 @@ export default function DailyRevenueChart({
 
               <button
                 type="button"
+                data-folder-close=""
                 onClick={() => onExpand('daily-revenue')}
                 className="flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-400/40 text-cyan-200 transition-all hover:bg-cyan-400/10 hover:text-white"
                 title="Kembali ke mode normal"
@@ -511,6 +513,7 @@ export default function DailyRevenueChart({
                   return (
                     <button
                       key={month}
+                      aria-pressed={active}
                       onClick={() => onMonthChange?.(monthNumber)}
                       disabled={isPeriodLoading && active}
                       className={`rounded-md border px-2 py-1 text-[8px] font-bold tracking-[0.10em] transition-all duration-300 sm:px-2.5 sm:text-[9px] ${

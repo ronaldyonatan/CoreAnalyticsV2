@@ -35,6 +35,11 @@ def register_native_studio(app):
             from app.routes.local_saas_admin import admin_bp
             app.register_blueprint(admin_bp)
         app.register_blueprint(org_bp)
+    elif (os.getenv('CORE_PG_POOL_PROFILE')=='production'
+          and os.getenv('CORE_PG_POOL_SERVICE')=='voice-auth'
+          and os.getenv('STUDIO_PARQUET_STORAGE')=='oss'):
+        from app.routes.organization_registry import registry_bp
+        app.register_blueprint(registry_bp)
     if os.getenv('CORE_DATA_ALERTS') in ('YES_LOCAL_ONLY','oss'):
         from app.routes.data_notifications_api import notifications_bp
         app.register_blueprint(notifications_bp)
@@ -137,7 +142,7 @@ def register_native_studio(app):
         ) == 'YES_LOCAL_ONLY':
             return None
         if request.endpoint in ('c1_pipeline_drafts.create', 'c1_pipeline_drafts.update', 'c1_pipeline_drafts.sample_preview',
-                                'c1_pipeline_drafts.change_archive') and os.getenv(
+                                'c1_pipeline_drafts.change_archive', 'c1_pipeline_drafts.upload_file') and os.getenv(
             'C1_STUDIO_NATIVE_PIPELINE_DRAFTS'
         ) == 'YES_LOCAL_ONLY':
             return None

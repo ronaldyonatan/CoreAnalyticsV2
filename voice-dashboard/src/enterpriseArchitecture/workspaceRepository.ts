@@ -1,3 +1,4 @@
+import { inPtWorkspace } from '../marketing/organizationTransport';
 import { workspaceUpload } from './taskDetails';
 import { useEffect, useRef, useState } from 'react';
 import { emptyWorkspace } from './model';
@@ -152,6 +153,7 @@ export function readWorkspaceArchive(raw: string): State {
 
 export function readLegacyWorkspace() {
   try {
+    if (inPtWorkspace()) return null;
     const raw = localStorage.getItem(legacyKey);
     return raw ? readWorkspaceArchive(raw) : null;
   } catch { return null; }

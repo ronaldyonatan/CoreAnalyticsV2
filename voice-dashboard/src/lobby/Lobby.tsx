@@ -1,4 +1,4 @@
-import SaasAdmin, {AdminButton} from './SaasAdmin';
+import SaasAdmin, {AdminButton, OrganizationRegistry} from './SaasAdmin';
 import DataNotifications, {type AlertTarget} from '../components/DataNotifications';
 import TaskWorkspace from './TaskWorkspace';
 import { Building2, LogOut, PanelsTopLeft, PlayCircle, Speech } from 'lucide-react';
@@ -72,6 +72,7 @@ export default function Lobby({ organization, onOrganizationLogin, name, canStud
   const canTasks=authorizedRoutes.includes('ea_project_management');
   const canDesign=authorizedRoutes.includes('studio_designer');
   const localAdmin=import.meta.env.VITE_LOCAL_ORGANIZATIONS==='YES_LOCAL_ONLY' && !organization && !!onGroups;
+  const registryAdmin=import.meta.env.VITE_NATIVE_REGISTRY==='enabled' && !localAdmin && !organization && !!onGroups;
   const workspaceEnabled=import.meta.env.VITE_STUDIO_PRESENTATION_DESIGNER==='YES_LOCAL_ONLY';
   const workspaceNode: LobbyNode|null = !workspaceEnabled
     ? {id:'workspace',label:'Workspace',description:en?'Organize projects and tasks in one place':'Kelola proyek dan tugas dalam satu tempat',comingSoon:true}
@@ -112,7 +113,7 @@ export default function Lobby({ organization, onOrganizationLogin, name, canStud
             title={en?'Sign in with your organization email':'Masuk dengan email organisasi'}>
             <Building2 size={16}/><span>{en?'Organizations':'Organisasi'}</span>
           </button>}
-          {localAdmin && <AdminButton key={user?.user_id} open={rect=>{folderOrigin.current=rect;setFolder('saas');}}/>}
+          {(localAdmin || registryAdmin) && <AdminButton key={user?.user_id} open={rect=>{folderOrigin.current=rect;setFolder('saas');}}/>}
           {organization ? organization.controls : <DataNotifications authorizedRoutes={authorizedRoutes} onOpen={canStudio?onStudio:undefined}/>}
           <WorkspaceTools scope="lobby" en={en}
             profile={organization?.profile ?? {name, userId:user?.user_id, detail:user?.username}}
@@ -141,6 +142,7 @@ export default function Lobby({ organization, onOrganizationLogin, name, canStud
     </main>
     {folder && <FolderShell dirty={workspaceDirty} className={folder==='saas'?'sa-folder':folder==='workspace'?'task-hub-folder':folder === 'account' ? 'lobby-account-folder' : undefined} title={folder==='saas'?'SaaS Admin':folder==='workspace'?'Workspace':folder === 'account' ? (en?'My Account':'Akun Saya') : folder === 'users' ? (en?'Users':'Pengguna') : folder === 'groups' ? (en?'Groups & access':'Grup & akses') : (en?'Voice commands':'Perintah Suara')} glyph={folder==='workspace'?'▤':folder === 'account' ? '◎' : folder === 'users' ? '♙' : folder === 'groups' ? '◉' : '◉'} originRef={folderOrigin} onClose={closeFolder} busy={folderBusy} closeRequestRef={folderClose}>
       {folder==='saas' && localAdmin && <SaasAdmin en={en} dirty={setWorkspaceDirty} busy={setFolderBusy}/>}
+      {folder==='saas' && registryAdmin && <OrganizationRegistry key={user?.user_id} en={en}/>}
       {folder==='workspace' && workspaceEnabled && <TaskWorkspace canTasks={canTasks} canDesign={canDesign}
         actor={{id:user?.user_id,name}} en={en} dirty={setWorkspaceDirty} busy={setFolderBusy}/>}
       {folder === 'account' && authorizedRoutes.includes('my_account') && <MyAccount open user={user} onClose={requestFolderClose} onPasswordChanged={onPasswordChanged} embedded onBusyChange={setFolderBusy}/>}

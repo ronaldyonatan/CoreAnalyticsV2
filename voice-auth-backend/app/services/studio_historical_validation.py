@@ -79,16 +79,39 @@ def window_control(actor, dataset_id, action):
     return row[0]
 
 
-def history_page(actor, dataset_id, *, before=0):
+def history_page(actor, dataset_id, *, before=0, size=None, start='', end=''):
+    from datetime import date
+    if size is None and (start or end):
+        size = 10
+    if size is not None:
+        try:
+            if type(size) is not int or size not in (10, 25, 50) or (start and end and start > end):
+                raise ValueError
+            for value in (start, end):
+                if value and date.fromisoformat(value).isoformat() != value:
+                    raise ValueError
+        except (ValueError, TypeError):
+            raise ValueError('VALIDATION_INPUT_INVALID') from None
     if type(before) is not int or not 0 <= before <= 9223372036854775807:
         raise ValueError('VALIDATION_PAGE_INVALID')
     actor, dataset_id = uuid.UUID(str(actor)), uuid.UUID(str(dataset_id))
+    if size is not None:
+        with identity_connect(application_name='c1_historical_history') as conn:
+            available = conn.execute("SELECT to_regprocedure('ca_studio.historical_validation_history_page(uuid,uuid,bigint,uuid,bigint,integer,date,date,text)') IS NOT NULL").fetchone()[0]
+        if not available:
+            return _legacy_history_range(actor, dataset_id, before, size, start, end)
     epoch, nonce = int(time.time()), uuid.uuid4()
     context = f'{actor}|DATASET|{dataset_id}|{epoch}|{nonce}'
-    signature = hmac.new(_key(), f'historical-history-v1|{context}|{before}'.encode(), hashlib.sha256).hexdigest()
+    message = (f'historical-history-v1|{context}|{before}' if size is None else
+               f'historical-history-v2|{context}|{before}|{size}|{start}|{end}')
+    signature = hmac.new(_key(), message.encode(), hashlib.sha256).hexdigest()
     with identity_connect(application_name='c1_historical_history') as conn:
-        row = conn.execute('SELECT ca_studio.historical_validation_history(%s::uuid,%s::uuid,%s::bigint,%s::uuid,%s::bigint,%s)',
-                           (actor, dataset_id, epoch, nonce, before, signature)).fetchone()
+        if size is None:
+            row = conn.execute('SELECT ca_studio.historical_validation_history(%s::uuid,%s::uuid,%s::bigint,%s::uuid,%s::bigint,%s)',
+                               (actor, dataset_id, epoch, nonce, before, signature)).fetchone()
+        else:
+            row = conn.execute('SELECT ca_studio.historical_validation_history_page(%s::uuid,%s::uuid,%s::bigint,%s::uuid,%s::bigint,%s::integer,%s::date,%s::date,%s)',
+                               (actor, dataset_id, epoch, nonce, before, size, start or None, end or None, signature)).fetchone()
     if not row or not isinstance(row[0], dict):
         raise RuntimeError('VALIDATION_SERVICE_UNAVAILABLE')
     return row[0]
@@ -173,3 +196,25 @@ def row_review(actor, dataset_id, audit_id, operation, row_number):
     if not row or not isinstance(row[0], dict):
         raise RuntimeError('VALIDATION_SERVICE_UNAVAILABLE')
     return row[0]
+
+def _legacy_history_range(actor, dataset_id, before, size, start, end):
+    """Bound work on installations that only provide signed v1 history pages."""
+    from datetime import datetime, timezone, timedelta
+    wib = timezone(timedelta(hours=7))
+    items = []
+    for _ in range(20):
+        result = history_page(actor, dataset_id, before=before)
+        if result.get('success') is not True:
+            return result
+        page = result['data']
+        for item in page['items']:
+            day = datetime.fromisoformat(item['created_at'].replace('Z', '+00:00')).astimezone(wib).date().isoformat()
+            if (start and day < start) or (end and day > end):
+                continue
+            if len(items) == size:
+                return {'success': True, 'data': {'items': items, 'next_before': items[-1]['event_id']}}
+            items.append(item)
+        before = page['next_before']
+        if not before or (not start and not end and len(items) == size):
+            break
+    return {'success': True, 'data': {'items': items, 'next_before': before}}

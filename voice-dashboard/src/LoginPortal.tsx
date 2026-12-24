@@ -1,3 +1,4 @@
+import {dedicated,tenantSlug,loginUrl} from './marketing/dedicated';
 import { grantedRoutes } from './menuAccess';
 import { coraLocale, getCoraLanguage, rememberCoraLanguage } from './voiceCommand/coraLanguage';
 import { resolveCoraWakeRoute } from './voiceCommand/coraGateway';
@@ -32,15 +33,9 @@ import { cosmicLoginOffset } from './theme/login-config';
 import { orbState, orbLoginPhase } from './theme/orbState';
 import type { OrbState } from './theme/orbState';
 import { useTheme } from './theme/ThemeContext';
-import VenusAtmosphere from './theme/VenusAtmosphere';
+import { planetScenes } from './theme/planetScenes';
 import VenusCoreFlares from './theme/VenusCoreFlares';
 import VenusStarBursts from './theme/VenusStarBursts';
-import SolarEmberAtmosphere from './theme/SolarEmberAtmosphere';
-import SolarEmberCore from './theme/SolarEmberCore';
-import SupernovaAtmosphere from './theme/SupernovaAtmosphere';
-import SupernovaCore from './theme/SupernovaCore';
-import SaturnAtmosphere from './theme/SaturnAtmosphere';
-import SaturnCore from './theme/SaturnCore';
 import LoginSpotlightTour, { type LoginTourStepId } from './onboarding/LoginSpotlightTour';
 import ThemeSwitcher from './components/ThemeSwitcher';
 import LanguageSwitcher from './components/LanguageSwitcher';
@@ -173,11 +168,18 @@ const VOICE_API_BASE =
   import.meta.env.VITE_VOICE_API_URL ||
   '/voice-api';
 
-const unifiedLogin = import.meta.env.VITE_LOCAL_ORGANIZATIONS === 'YES_LOCAL_ONLY';
-const organizationEmail = (identifier:string) => unifiedLogin && identifier.includes('@');
+const ptLogin = dedicated && new URLSearchParams(location.search).get('tenant')===tenantSlug;
+const localOrganizations = import.meta.env.VITE_LOCAL_ORGANIZATIONS === 'YES_LOCAL_ONLY';
+const unifiedLogin = dedicated || localOrganizations;
+const ptEmail = (identifier:string) => /^[^@\s]+@jec\.co\.id$/i.test(identifier.trim());
+// Choose one identity provider before submission. Never retry a rejected member password as a native login.
+const organizationEmail = (identifier:string) => dedicated
+  ? ptLogin || ptEmail(identifier)
+  : localOrganizations && identifier.includes('@');
 
 function recoverPassword(step:'request'|'verify'|'reset', identifier:string, data:Record<string,string>={}) {
-  const org = organizationEmail(identifier);
+  // The dedicated organization does not use the local signup and recovery service.
+  const org = !dedicated && organizationEmail(identifier);
   const body = !org && step==='reset' ? data : {identifier,...data};
   return fetch(org ? '/voice-api/api/local-org/recovery-'+step : `${VOICE_API_BASE}/api/auth/forgot-password/${step}`, {
     method:'POST', headers:{'Content-Type':'application/json',...(org?{'X-Core-Organization':'local'}:{})},
@@ -3282,19 +3284,20 @@ function useStudioAnimationRate(paused: boolean, motionRate: number) {
 export function LoginAtmosphere({ paused = false, motionRate = 1, auroraLightweight = false, solarLightweight = false, sharedStars = false }: { paused?: boolean; motionRate?: number; auroraLightweight?: boolean; solarLightweight?: boolean; sharedStars?: boolean }) {
   const { themeId, theme } = useTheme();
   const login = theme.login;
+  const Sky = planetScenes[themeId]?.Sky;
   // These skies use a shared document clock across Lobby, Studio and EA.
   // Changing their playback rate on only some screens breaks the handoff.
-  const motionRef = useStudioAnimationRate(paused, themeId === 'solaris' || themeId === 'lunar-dawn' || themeId === 'jec-skywave' || themeId === 'saturn-veil' ? 1 : motionRate);
+  const motionRef = useStudioAnimationRate(paused, Sky ? 1 : motionRate);
   return <div ref={motionRef} className={`studio-login-atmosphere ${login.rootClassName}`} aria-hidden="true">
-    {themeId === 'solaris' ? <VenusAtmosphere paused={paused} /> : themeId === 'lunar-dawn' ? <SolarEmberAtmosphere paused={paused} /> : themeId === 'jec-skywave' ? <SupernovaAtmosphere paused={paused} /> : themeId === 'saturn-veil' ? <SaturnAtmosphere paused={paused} /> : login.solarAtmosphere && <div className="login-solaris-sky absolute inset-0 z-0 pointer-events-none"><div className="login-solaris-haze" /><div className="login-solaris-sun-disc" />{!paused && <SolarisSkyCanvas phase="idle" motionRate={motionRate} frameRate={solarLightweight ? 20 : 60} resolutionScale={solarLightweight ? 0.75 : 1} />}<div className="login-solaris-orbit login-solaris-orbit--a" /><div className="login-solaris-orbit login-solaris-orbit--b" /><div className="login-solaris-horizon" /></div>}
+    {Sky ? <Sky paused={paused} /> : login.solarAtmosphere && <div className="login-solaris-sky absolute inset-0 z-0 pointer-events-none"><div className="login-solaris-haze" /><div className="login-solaris-sun-disc" />{!paused && <SolarisSkyCanvas phase="idle" motionRate={motionRate} frameRate={solarLightweight ? 20 : 60} resolutionScale={solarLightweight ? 0.75 : 1} />}<div className="login-solaris-orbit login-solaris-orbit--a" /><div className="login-solaris-orbit login-solaris-orbit--b" /><div className="login-solaris-horizon" /></div>}
     {login.fieldAtmosphere && <div className={`login-jec-sky absolute inset-0 z-0 pointer-events-none ${login.fieldMotionClassName}`}><div className="login-jec-sky__deep" /><div className="login-jec-sky__mesh" /><div className="login-jec-sky__wave login-jec-sky__wave--a" /><div className="login-jec-sky__wave login-jec-sky__wave--b" /><div className="login-jec-sky__wave login-jec-sky__wave--c" /><div className="login-jec-sky__dots" /></div>}
     {login.curtainAtmosphere && <div className="login-aurora-sky absolute inset-0 z-0 pointer-events-none">{!paused && <AuroraSkyCanvas phase="idle" motionRate={motionRate} frameRate={auroraLightweight ? 14 : 24} resolutionScale={auroraLightweight ? 0.75 : 1} />}<div className="login-aurora-mountain login-aurora-mountain--far" /><div className="login-aurora-mountain login-aurora-mountain--near" /><div className="login-aurora-reflection absolute inset-x-0 bottom-0 h-[20%]" /></div>}
     {!sharedStars && login.spaceBackdrop && !paused && <div className="absolute inset-0 z-0 pointer-events-none"><Canvas style={{ pointerEvents: 'none' }} camera={{ position: [0, 1.3, 11], fov: 52 }} dpr={[1, 1.4]} gl={{ antialias: true }}><StudioMotionRate.Provider value={motionRate}>{themeId === 'cosmic-black' ? <SpaceScene phase="idle" /> : <CyberTunnelBackground phase="idle" overlay naturalMotion />}</StudioMotionRate.Provider></Canvas></div>}
-    {!sharedStars && !login.spaceBackdrop && !paused && !['solaris','lunar-dawn','jec-skywave','saturn-veil'].includes(themeId) && <ThemeStarField motionRate={motionRate} />}
+    {!sharedStars && !login.spaceBackdrop && !paused && !Sky && <ThemeStarField motionRate={motionRate} />}
     {login.staticSky && <div className={`login-static-sky ${login.staticSkyClassName}`} />}
     {login.nebula && <div className="absolute inset-0 z-[1] pointer-events-none bg-[radial-gradient(ellipse_at_78%_28%,rgba(0,140,255,.13)_0%,rgba(30,70,180,.045)_24%,transparent_48%),radial-gradient(ellipse_at_24%_72%,rgba(0,110,255,.070)_0%,transparent_38%),radial-gradient(ellipse_at_52%_48%,rgba(18,55,120,.055)_0%,transparent_42%)]" />}
-    {login.plasmaRibbons && themeId !== 'solaris' && themeId !== 'lunar-dawn' && themeId !== 'jec-skywave' && themeId !== 'saturn-veil' && <SolarisHorizontalRibbonsSvg phase="idle" />}
-    {login.heliosCrown && themeId !== 'solaris' && themeId !== 'lunar-dawn' && themeId !== 'jec-skywave' && themeId !== 'saturn-veil' && !solarLightweight && <SolarisHeliosCrownSvg phase="idle" />}
+    {login.plasmaRibbons && !Sky && <SolarisHorizontalRibbonsSvg phase="idle" />}
+    {login.heliosCrown && !Sky && !solarLightweight && <SolarisHeliosCrownSvg phase="idle" />}
   </div>;
 }
 
@@ -3303,12 +3306,11 @@ export function LoginIdleCore({ paused = false, motionRate = 1, state = 'idle' }
   const listening = state === 'armed';
   const { themeId, theme } = useTheme();
   const login = theme.login;
+  const Planet = planetScenes[themeId]?.Planet;
   const motionRef = useStudioAnimationRate(paused, motionRate);
   return <div ref={motionRef} className="studio-login-core" data-orb-state={state} data-paused={paused || undefined} aria-hidden="true">
-    {themeId === 'lunar-dawn' && <SolarEmberCore paused={paused} />}
-    {themeId === 'jec-skywave' && <SupernovaCore paused={paused} />}
-    {themeId === 'saturn-veil' && <SaturnCore paused={paused} />}
-    {login.stellarCore && themeId !== 'lunar-dawn' && themeId !== 'jec-skywave' && themeId !== 'saturn-veil' && <div className="login-solaris-core"><div className="login-solaris-core-rayfield" /><div className="login-solaris-core-aura" /><div className="login-solaris-core-orbit login-solaris-core-orbit--a" /><div className="login-solaris-core-orbit login-solaris-core-orbit--b" /><div className="login-solaris-core-orbit login-solaris-core-orbit--c" /><div className="login-solaris-core-shell"><div className="login-solaris-core-limb" /><div className="login-solaris-core-surface"><div className="login-solaris-core-granulation" />{themeId === 'solaris' && <VenusCoreFlares />}<div className="login-solaris-core-stream login-solaris-core-stream--a" /><div className="login-solaris-core-stream login-solaris-core-stream--b" /><div className="login-solaris-core-stream login-solaris-core-stream--c" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--a" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--b" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--c" /><div className="login-solaris-core-inner" /></div></div>{themeId === 'solaris' && <VenusStarBursts />}<div className="login-solaris-core-spaceAmbientIntensity">{login.coreLabel}</div></div>}
+    {Planet && <Planet paused={paused} />}
+    {login.stellarCore && !Planet && <div className="login-solaris-core"><div className="login-solaris-core-rayfield" /><div className="login-solaris-core-aura" /><div className="login-solaris-core-orbit login-solaris-core-orbit--a" /><div className="login-solaris-core-orbit login-solaris-core-orbit--b" /><div className="login-solaris-core-orbit login-solaris-core-orbit--c" /><div className="login-solaris-core-shell"><div className="login-solaris-core-limb" /><div className="login-solaris-core-surface"><div className="login-solaris-core-granulation" />{themeId === 'solaris' && <VenusCoreFlares />}<div className="login-solaris-core-stream login-solaris-core-stream--a" /><div className="login-solaris-core-stream login-solaris-core-stream--b" /><div className="login-solaris-core-stream login-solaris-core-stream--c" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--a" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--b" /><div className="login-solaris-core-hotspot login-solaris-core-hotspot--c" /><div className="login-solaris-core-inner" /></div></div>{themeId === 'solaris' && <VenusStarBursts />}<div className="login-solaris-core-spaceAmbientIntensity">{login.coreLabel}</div></div>}
     {login.nexusOrb && <AuroraOrbVisual phase={phase} isListening={listening} isSpeaking={false} paused={paused} motionRate={motionRate} />}
     {login.brandOrb && <JecBrandOrb phase={phase} isListening={listening} isSpeaking={false} />}
     {login.staticCore && <div className="login-static-core"><div className="login-static-core__diamond"><span className="login-static-core__surface"><i /><i /></span></div><div className="login-static-core__caption">{login.staticCoreLabel}</div></div>}
@@ -3325,6 +3327,7 @@ export default function LoginPortal({
 }: LoginPortalProps) {
   const { themeId, theme } = useTheme();
   const login = theme.login;
+  const { Sky, Planet } = planetScenes[themeId] ?? {};
   const { language } = useSpotlightLanguage();
 
   const authenticatedSessionRef = useRef<AuthenticatedUser | null>(null);
@@ -4541,6 +4544,11 @@ export default function LoginPortal({
           return;
         }
 
+        if (ptLogin && !ptEmail(username)) {
+          setStatusMessage(language==='id'?'Masukkan email anggota @jec.co.id.':'Enter your @jec.co.id member email.');
+          return;
+        }
+
         if (!manualPassword) {
           setStatusMessage('Password wajib diisi.');
           return;
@@ -4838,7 +4846,7 @@ export default function LoginPortal({
           return;
         }
 
-        if (unifiedLogin || !resetIdentifier.includes('@')) {
+        if ((!dedicated && unifiedLogin) || !resetIdentifier.includes('@')) {
           setManualUsername(resetIdentifier.trim());
         }
         setManualPassword('');
@@ -4948,7 +4956,7 @@ export default function LoginPortal({
           Bright solar atmosphere. V18 keeps the polished Helios Crown and Stellar Core, with only three subtle left-to-right plasma ribbons adding gentle depth behind the core.
       =================================================== */}
 
-      {themeId === 'solaris' ? <VenusAtmosphere /> : themeId === 'lunar-dawn' ? <SolarEmberAtmosphere /> : themeId === 'jec-skywave' ? <SupernovaAtmosphere /> : themeId === 'saturn-veil' ? <SaturnAtmosphere /> : login.solarAtmosphere && (
+      {Sky ? <Sky /> : login.solarAtmosphere && (
         <div
           className="login-solaris-sky absolute inset-0 z-0 pointer-events-none"
           aria-hidden="true"
@@ -5043,7 +5051,7 @@ export default function LoginPortal({
         />
       )}
 
-      {themeId !== 'cosmic-black' && (
+      {themeId !== 'cosmic-black' && !planetScenes[themeId]?.includesStars && (
         <div className="login-theme-starfield absolute inset-0 z-[1] pointer-events-none" aria-hidden="true">
           <Canvas style={{ pointerEvents: 'none' }} camera={{ position: [0, 1.3, 11], fov: 52 }} dpr={1} gl={{ alpha: true, antialias: false }}>
             <CyberTunnelBackground phase={phase} overlay naturalMotion />
@@ -5095,12 +5103,12 @@ export default function LoginPortal({
       {/* SOLARIS HORIZONTAL PLASMA RIBBONS — V18 FINAL
           Aurora-inspired up/down curtains add slow atmospheric motion behind
           the Helios Crown without covering the Stellar Core. */}
-      {login.plasmaRibbons && themeId !== 'solaris' && themeId !== 'lunar-dawn' && themeId !== 'jec-skywave' && themeId !== 'saturn-veil' && <SolarisHorizontalRibbonsSvg phase={phase} />}
+      {login.plasmaRibbons && !Sky && <SolarisHorizontalRibbonsSvg phase={phase} />}
 
       {/* SOLARIS HELIOS CROWN — FINAL V16
           A breathing radial corona surrounds a living stellar plasma core while
           pressure waves, solar wind, and an occasional flare radiate out. */}
-      {login.heliosCrown && themeId !== 'solaris' && themeId !== 'lunar-dawn' && themeId !== 'jec-skywave' && themeId !== 'saturn-veil' && <SolarisHeliosCrownSvg phase={phase} />}
+      {login.heliosCrown && !Sky && <SolarisHeliosCrownSvg phase={phase} />}
 
       {/* ===================================================
           TOP HUD
@@ -5270,7 +5278,7 @@ export default function LoginPortal({
               {/* HEADER */}
               <div className="flex items-center justify-between px-2 pt-3">
                 <div className="flex items-center gap-3">
-                  <div className="relative h-7 w-7">
+                  <div className="login-gateway-light relative h-7 w-7">
                     <div className="absolute inset-0 rounded-full border border-sky-400/35 shadow-[0_0_14px_rgba(56,189,248,.16)]" />
                     <div className="absolute inset-[6px] rounded-full bg-sky-300/70 shadow-[0_0_10px_rgba(125,211,252,.75)]" />
                   </div>
@@ -5457,7 +5465,7 @@ export default function LoginPortal({
                   onSubmit={handleManualLogin}
                 >
                   <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-[11px] font-bold tracking-[0.18em] text-sky-500/80">SECURE CREDENTIALS</span>
+                    <span className="text-[11px] font-bold tracking-[0.18em] text-sky-500/80">{dedicated && organizationEmail(manualUsername)?'PT Nitrasanata Dharma Tbk':'SECURE CREDENTIALS'}</span>
                     <span className={`text-[10px] font-black tracking-[0.16em] ${
                       accountLocked ? 'text-rose-400' : 'text-slate-600'
                     }`}>
@@ -5483,8 +5491,8 @@ export default function LoginPortal({
                         }}
                         disabled={isManualSubmitting || isVerified}
                         autoComplete="username"
-                        placeholder={unifiedLogin?(language==='id'?'USERNAME ATAU EMAIL':'USERNAME OR EMAIL'):'USERNAME'}
-                        aria-label={unifiedLogin?(language==='id'?'Username atau email':'Username or email'):'Username'}
+                        placeholder={ptLogin?'EMAIL @JEC.CO.ID':unifiedLogin?(language==='id'?'USERNAME ATAU EMAIL':'USERNAME OR EMAIL'):'USERNAME'}
+                        aria-label={ptLogin?'Email @jec.co.id':unifiedLogin?(language==='id'?'Username atau email':'Username or email'):'Username'}
                         className="h-10 w-full rounded-md border border-sky-500/22 bg-[#00111f]/90 px-3 text-[13px] tracking-[0.10em] text-sky-100 outline-none transition placeholder:text-slate-700 focus:border-sky-300/50 focus:shadow-[0_0_14px_rgba(0,183,255,.06)] disabled:opacity-50"
                       />
                       <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[10px] tracking-[0.12em] text-slate-700">
@@ -5515,10 +5523,13 @@ export default function LoginPortal({
                   </div>
 
                   <div className="mt-1.5 flex items-center justify-end">
-                    {unifiedLogin && <a className="mr-auto text-[11px] font-bold text-sky-300" data-action="register" href="/?core_view=signup">
+                    {dedicated && (ptLogin || !organizationEmail(manualUsername)) && <a className="mr-auto text-[11px] font-bold text-sky-300" href={loginUrl+(ptLogin?'':'&tenant='+tenantSlug)}>
+                      {ptLogin?(language==='id'?'Login utama':'Main login'):'PT Nitrasanata Dharma Tbk'} ↗
+                    </a>}
+                    {!dedicated && unifiedLogin && <a className="mr-auto text-[11px] font-bold text-sky-300" data-action="register" href="/?core_view=signup">
                       {language==='id'?'Daftar akun':'Sign up'} ↗
                     </a>}
-                    <button
+                    {!(dedicated && organizationEmail(manualUsername)) && <button
                       data-tour="login-forgot-password"
                       type="button"
                       onClick={openPasswordRecovery}
@@ -5526,11 +5537,13 @@ export default function LoginPortal({
                       className="text-[10px] font-black tracking-[0.13em] text-sky-500/70 transition hover:text-sky-200 disabled:opacity-40"
                     >
                       FORGOT PASSWORD?
-                    </button>
+                    </button>}
                   </div>
 
                   {organizationEmail(manualUsername) ? <div className="mt-2 text-[11px] text-sky-200/80">
-                    {language==='id'?'Gunakan sandi akun organisasi.':'Use your organization password.'}
+                    {dedicated
+                      ? (language==='id'?'Login pertama? Gunakan sandi sementara dari admin PT.':'First sign-in? Use the temporary password from your organization admin.')
+                      : (language==='id'?'Gunakan sandi akun organisasi.':'Use your organization password.')}
                   </div> : <div className="mt-2 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-1.5">
                       <span className="text-[10px] tracking-[0.12em] text-slate-600">
@@ -5609,7 +5622,8 @@ export default function LoginPortal({
                   </div>
 
                   <div className="rounded-md border border-sky-500/14 bg-[#00111f]/55 px-3 py-2 text-[10px] leading-relaxed tracking-[0.08em] text-slate-500">
-                    {unifiedLogin ? (language==='id'?'Masukkan username untuk akun lama atau email kerja untuk akun organisasi.':'Enter your username for a classic account or work email for an organization account.') : 'Enter your username or registered email. For security, the response is the same whether an account exists or not.'}
+                    {dedicated ? (language==='id'?'Pemulihan ini hanya untuk akun internal. Untuk akun PT, hubungi admin organisasi.':'Recovery is for internal accounts only. For PT accounts, contact your organization admin.') :
+                      unifiedLogin ? (language==='id'?'Masukkan username untuk akun lama atau email kerja untuk akun organisasi.':'Enter your username for a classic account or work email for an organization account.') : 'Enter your username or registered email. For security, the response is the same whether an account exists or not.'}
                   </div>
 
                   <div className="relative mt-2">
@@ -5943,7 +5957,7 @@ export default function LoginPortal({
                   : 'duration-700 scale-100 opacity-100 lg:translate-x-[var(--login-orb-offset,23vw)]'
               }`}
             >
-              {themeId === 'lunar-dawn' ? <SolarEmberCore /> : themeId === 'jec-skywave' ? <SupernovaCore /> : themeId === 'saturn-veil' ? <SaturnCore /> : <div className="login-solaris-core">
+              {Planet ? <Planet /> : <div className="login-solaris-core">
                 <div className="login-solaris-core-rayfield" />
                 <div className="login-solaris-core-aura" />
                 <div className="login-solaris-core-orbit login-solaris-core-orbit--a" />
@@ -6118,7 +6132,7 @@ export default function LoginPortal({
             className={`
               absolute
               bottom-[10%]
-              ${login.neuralCore ? 'inset-x-0' : 'left-1/2 -translate-x-1/2'}
+              inset-x-0
               hidden
               lg:block
               text-center

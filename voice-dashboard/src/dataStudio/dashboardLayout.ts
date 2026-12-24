@@ -16,6 +16,13 @@ export function makeFrames(widths: readonly number[], occupied: readonly Pick<Fr
   return widths.map(w => { const frame = { id: makeId(), x, y, w, h: height }; x += w; return frame; });
 }
 
+/** Snap a preset to the near edge. Preserve fractional coordinates inside gaps. */
+export function presetRow(items:readonly GridItem[], x:number, y:number) {
+  const target=items.find(item=>x>=item.x && x<item.x+item.w && y>=item.y && y<item.y+item.h);
+  if(!target) return y;
+  return y<target.y+target.h/2 ? target.y : target.y+target.h;
+}
+
 /** Insert a complete row without overwriting or splitting existing items. */
 export function insertFrameRow<T extends Frame>(widths: readonly number[], occupied: readonly T[], height: number, requestedY: number, makeId: () => string): { items: T[]; frames: Frame[]; y: number } {
   const frames = makeFrames(widths, [], height, makeId);

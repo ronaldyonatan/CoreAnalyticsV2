@@ -83,6 +83,9 @@ def aggregate_parquet(artifact_dir:Path, spec:dict, row_access=None):
             col=q(f['column']); op=f['operator']; value=f['value']
             if op=='contains':
                 where.append(f'contains(CAST({col} AS VARCHAR), ?)');params.append(value)
+            elif op in ('profile_in', 'profile_rest', 'profile_band', 'profile_set', 'profile_exclude'):
+                from chart_panels import profile_filter
+                where.append(profile_filter(col, op, value, params))
             elif op in OPS:
                 where.append(f'{col} {OPS[op]} ?');params.append(value)
             else:raise ValueError('CHART_FILTER_INVALID')

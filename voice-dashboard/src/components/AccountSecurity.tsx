@@ -172,7 +172,7 @@ export default function AccountSecurity({
 
   const modal = open && typeof document !== 'undefined'
     ? createPortal(
-        <div className="fixed inset-0 z-[10000] grid place-items-center bg-[#00050a]/75 p-4 font-mono text-slate-200 backdrop-blur-md">
+        <div className="management-themed-root management-overlay fixed inset-0 z-[10000] grid place-items-center bg-[#00050a]/75 p-4 font-mono text-slate-200 backdrop-blur-md">
           <button
             type="button"
             aria-label="Close change password"
@@ -180,7 +180,7 @@ export default function AccountSecurity({
             onClick={closeModal}
           />
 
-          <div className="relative z-10 w-full max-w-[520px] overflow-hidden rounded-2xl border border-cyan-400/25 bg-[#020b17]/98 shadow-[0_26px_90px_rgba(0,0,0,.72),0_0_42px_rgba(34,211,238,.10)]">
+          <div role="dialog" aria-modal="true" aria-label="Change Password" className="management-modal relative z-10 w-full max-w-[520px] overflow-hidden rounded-2xl border border-cyan-400/25 bg-[#020b17]/98 shadow-[0_26px_90px_rgba(0,0,0,.72),0_0_42px_rgba(34,211,238,.10)]">
             <div className="flex items-center justify-between border-b border-cyan-400/15 bg-[#041321]/75 px-5 py-4">
               <div>
                 <div className="text-[10px] font-black tracking-[0.20em] text-cyan-300 uppercase">
@@ -221,7 +221,7 @@ export default function AccountSecurity({
                     onChange={(event) => setCurrentPassword(event.target.value)}
                     disabled={busy}
                     autoComplete="current-password"
-                    className="h-11 w-full rounded-lg border border-cyan-400/20 bg-[#010916]/90 px-3 pr-11 text-[12px] text-cyan-50 outline-none transition focus:border-cyan-300/50 focus:shadow-[0_0_16px_rgba(34,211,238,.07)] disabled:opacity-50"
+                    className="management-input h-11 w-full rounded-lg border border-cyan-400/20 bg-[#010916]/90 px-3 pr-11 text-[12px] text-cyan-50 outline-none transition focus:border-cyan-300/50 focus:shadow-[0_0_16px_rgba(34,211,238,.07)] disabled:opacity-50"
                   />
                   <button
                     type="button"
@@ -245,7 +245,7 @@ export default function AccountSecurity({
                     onChange={(event) => setNewPassword(event.target.value)}
                     disabled={busy}
                     autoComplete="new-password"
-                    className="h-11 w-full rounded-lg border border-cyan-400/20 bg-[#010916]/90 px-3 pr-11 text-[12px] text-cyan-50 outline-none transition focus:border-cyan-300/50 focus:shadow-[0_0_16px_rgba(34,211,238,.07)] disabled:opacity-50"
+                    className="management-input h-11 w-full rounded-lg border border-cyan-400/20 bg-[#010916]/90 px-3 pr-11 text-[12px] text-cyan-50 outline-none transition focus:border-cyan-300/50 focus:shadow-[0_0_16px_rgba(34,211,238,.07)] disabled:opacity-50"
                   />
                   <button
                     type="button"
@@ -268,7 +268,7 @@ export default function AccountSecurity({
                   onChange={(event) => setConfirmPassword(event.target.value)}
                   disabled={busy}
                   autoComplete="new-password"
-                  className="mt-1.5 h-11 w-full rounded-lg border border-cyan-400/20 bg-[#010916]/90 px-3 text-[12px] text-cyan-50 outline-none transition focus:border-cyan-300/50 focus:shadow-[0_0_16px_rgba(34,211,238,.07)] disabled:opacity-50"
+                  className="management-input mt-1.5 h-11 w-full rounded-lg border border-cyan-400/20 bg-[#010916]/90 px-3 text-[12px] text-cyan-50 outline-none transition focus:border-cyan-300/50 focus:shadow-[0_0_16px_rgba(34,211,238,.07)] disabled:opacity-50"
                 />
               </label>
 

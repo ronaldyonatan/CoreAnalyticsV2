@@ -1,6 +1,6 @@
 import { coreConfirm } from '../components/coreDialog';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowRight, List, Maximize2, Minimize2, ChartColumn, Database, FileChartColumn, GitFork, LayoutDashboard, ListFilter, Network, Presentation, RefreshCw, Target } from 'lucide-react';
+import { AlertTriangle, ArrowRight, List, Maximize2, Minimize2, ChartColumn, Database, FileChartColumn, GitFork, LayoutDashboard, ListFilter, Network, Presentation, RefreshCw, Target, X } from 'lucide-react';
 import { labels, traverse, type Hit, type Kind, type Root } from './lineageGraph';
 import { loadLineage, setKpi, type Lineage } from './lineageLoader';
 import LineageDiagram from './LineageDiagram';
@@ -206,11 +206,16 @@ export function ImpactDialog({root,onClose,onDelete,onSave}:{root:Root;onClose:(
   },[]);
   return <dialog className="impact-dialog" ref={dialog} aria-label={'Lineage · '+root.name}
     onCancel={e=>{e.preventDefault();onClose()}} onKeyDown={e=>e.stopPropagation()}>
-    <div className="impact-dialog-bar"><b>{onDelete?'Hapus grafik dari Chart Library?':onSave?'Periksa dampak perubahan pipeline':root.name}</b>
-      <button type="button" className="u-dataset-action" onClick={onClose}>{onDelete||onSave?'Batal':'Tutup'}</button></div>
+    <header className="impact-folder-tab">
+      <Network size={16} aria-hidden="true"/>
+      <strong title={root.name}>{onDelete?'Hapus grafik dari Chart Library?':onSave?'Periksa dampak perubahan pipeline':root.name}</strong>
+      <button type="button" aria-label={onDelete||onSave?'Batal':'Tutup'} title={onDelete||onSave?'Batal':'Tutup'} onClick={onClose}><X size={16}/></button>
+    </header>
+    <div className="impact-folder-body">
     {onSave&&<p className="impact-dialog-bar">Jalur berdasarkan versi tersimpan. Periksa pemakai output sebelum menjalankan versi baru.</p>}
     <LineageImpact root={root} onChecking={setChecking}/>
     {(onDelete||onSave)&&<div className="impact-dialog-bar"><strong>{root.name}</strong>
       <button type="button" className="u-dataset-action" disabled={checking} onClick={onDelete||onSave}>{onDelete?'Hapus grafik':'Simpan perubahan'}</button></div>}
+    </div>
   </dialog>
 }

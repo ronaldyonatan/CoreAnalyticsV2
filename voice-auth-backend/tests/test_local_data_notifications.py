@@ -92,6 +92,15 @@ class NotificationTest(unittest.TestCase):
             finally:
                 db.rollback()
 
+    def test_test_message_environment(self):
+        from app.services import data_notifications as a
+        card=a.cards.summary([],dict(health=True,forensics=True))
+        for profile,label in [('local','Docker lokal'),('production','Production')]:
+            with patch.dict(os.environ, CORE_PG_POOL_PROFILE=profile):
+                text=a._caption(card,[],preview=True,scheduled=True)
+                self.assertIn(f'Tes notifikasi · {label} · Jadwal 07.00 WIB',text)
+                self.assertNotIn('Tes notifikasi',a._caption(card,[]))
+
     def test_digest(self):
         from app.services import data_notifications as a
         morning=datetime(2026,12,22,tzinfo=timezone.utc)

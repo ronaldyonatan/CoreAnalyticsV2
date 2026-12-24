@@ -435,14 +435,14 @@ export default function Pipelines({initialPipelineId,onPipelineSaved,startNew=fa
   const ownOutputSelected = Boolean(initialPipelineId) && nodes.some(node => node.data.label === 'Input Dataset' && datasets.some(d => d.dataset_id.toLowerCase() === node.data.datasetId?.toLowerCase() && d.pipeline_id?.toLowerCase() === initialPipelineId?.toLowerCase()));
   const parquetPreviewOnly = nodes.some(node => node.data.label === 'Input Dataset' && datasets.some(d => d.dataset_id.toLowerCase() === node.data.datasetId?.toLowerCase() && isPipelineParquetPreviewOnly(d)));
   const externalPreviewOnly = pipelineDraftTrial && nodes.some(node => node.data.label === 'Output Dataset' && Boolean(node.data.destination));
-  const localPreview = pipelineDraftTrial && (externalPreviewOnly || usesNativeSource || nodes.some(node => node.data.label === 'Fixed Input'));
+  const localPreview = pipelineDraftTrial && (externalPreviewOnly || usesNativeSource || nodes.some(node => ['Fixed Input','Input File'].includes(node.data.label)));
   // Only the sample-preview request omits sinks. The actual document is unchanged.
   const localGraph = externalPreviewOnly && definition.graph ? {...definition.graph, outputs:definition.graph.outputs.map(({id,name,input})=>({id,name,input}))} : definition.graph;
   let localPreviewError = '';
   if (localPreview) {
     localPreviewError = sourceFailure(allSourceIds) || (allSourceIds.length > 0 && allSourceIds.length <= 4 &&
       (datasetsLoading || allSourceIds.some(id => !sourceSchemas[id])) ? 'Memuat kolom dataset…' : '') || batchReadiness(definition);
-    if (localGraph?.sources.some(source => source.kind !== 'fixed' &&
+    if (localGraph?.sources.some(source => source.kind !== 'fixed' && source.kind !== 'file' &&
       (source.kind !== 'dataset' || !nativePipelineDirect || typeof source.dataset_id !== 'string' ||
         !nativeSourceIds.has(source.dataset_id.toLowerCase()))) ||
       localGraph?.outputs.some(output => 'destination' in output)) {

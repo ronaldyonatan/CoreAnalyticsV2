@@ -15,6 +15,19 @@ class PanelContract(unittest.TestCase):
         self.profile=dict(type='profile_mix',key='number',scope='org',unit='items',
                           breaks='25,45,66',subtitle='Profile',distribution='Years',groups=[group,group])
 
+    def test_dynamic_tabs(self):
+        auto = dict(field='branch', label='Cabang', top=5)
+        custom = dict(field='channel', label='Channel', categories=[
+            dict(label='Web', values='a,b', color='#123456')])
+        def parse(groups):
+            spec = dict(self.base, chart_type='profile_mix', panel=dict(self.profile, groups=groups))
+            return parse_chart_spec(spec, allow_stored=True)['panel']['groups']
+        groups = self.profile['groups'] + [auto,custom]
+        self.assertEqual(parse(groups), groups)
+        for invalid in [[],[auto]*7,[dict(auto, top=9)],[dict(custom, categories=custom['categories']*2)]]:
+            with self.assertRaises(ChartQueryError):
+                parse(invalid)
+
     def test_native_only(self):
         for panel in [self.calendar,self.profile]:
             spec=dict(self.base,chart_type=panel['type'],panel=panel)

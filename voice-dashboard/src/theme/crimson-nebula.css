@@ -1,0 +1,61 @@
+.crimson-sky {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 59%, #8a223b77, transparent 46%),
+    radial-gradient(ellipse at 4% -15%, #7b1b3765, transparent 57%),
+    radial-gradient(ellipse at 99% 93%, #641c3459, transparent 51%), #190810;
+}
+.crimson-sky canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.login-solaris-core.crimson-core {
+  filter: none;
+  pointer-events: none;
+  background: radial-gradient(circle at 42% 39%, #f7977980, transparent 27%),
+    radial-gradient(circle, #c54155a0, #911c3f55 36%, transparent 69%);
+}
+.crimson-core canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Keep the transition measurement on the visible planet, excluding rings. */
+.login-solaris-core.crimson-core .crimson-core__sphere {
+  width: 43.59%;
+  animation: none;
+  border-radius: 50%;
+  background: radial-gradient(circle at 28% 22%, #ffe0c2, #982a40 41%, #2c101b 78%);
+  box-shadow: -6px -6px 28px #ffd6ab4d;
+}
+[data-orb-state="listening"] .crimson-core__sphere,
+[data-orb-state="armed"] .crimson-core__sphere { box-shadow: 0 0 30px var(--core-primary); }
+[data-orb-state="success"] .crimson-core__sphere { box-shadow: 0 0 30px var(--crimson-ok); }
+[data-theme="crimson-nebula"] img:is([alt="Core Analytics"],[alt="CoreAnalytics"]) {
+  filter: grayscale(1) sepia(.65) saturate(1.2) hue-rotate(335deg) brightness(1.2) drop-shadow(0 0 6px #e8b49a38) !important;
+}
+[data-theme="crimson-nebula"] .studio-core-reticle { opacity: .2; }
+.login-crimson-mode .login-gateway-light > div:first-child {
+  border-color: var(--core-border-strong);
+  box-shadow: 0 0 14px var(--core-glow);
+}
+.login-crimson-mode .login-gateway-light > div:last-child,
+.login-crimson-mode .login-hud-surface .bg-sky-400 {
+  background: var(--core-primary);
+  box-shadow: 0 0 10px var(--core-primary);
+}
+.login-crimson-mode .login-hud-surface [class*="text-emerald-"] { color: var(--crimson-ok); }
+.login-crimson-mode .login-hud-surface [class*="text-amber-"] { color: var(--crimson-review); }
+.login-crimson-mode .login-hud-surface [class*="text-rose-"] { color: var(--core-danger-text); }
+[data-theme="crimson-nebula"] .ea-shell {
+  --ea-bg: var(--core-bg);
+  --ea-ink: var(--core-text);
+  --ea-muted: var(--core-text-secondary);
+  --ea-accent: var(--core-primary);
+  --ea-panel: var(--core-panel);
+  --ea-line: var(--core-border);
+}
+[data-theme="crimson-nebula"] .ea-atlas::before { background: radial-gradient(ellipse at 50% 47%,#8a223b55,transparent 68%); }
+[data-theme="crimson-nebula"] .ea-shell .ea-node { --ea-accent:var(--core-primary); }
+[data-theme="crimson-nebula"] .ea-node :is(strong,svg) { color: var(--core-text); background:var(--core-control); }

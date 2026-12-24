@@ -104,8 +104,9 @@ async function loadDatasetConnections(signal: AbortSignal): Promise<Connection[]
   return [...active.values()];
 }
 
-function datasetSourcesUrl(connectionId: string, native: boolean, query: string, offset: number) {
+function datasetSourcesUrl(connectionId: string, native: boolean, query: string, offset: number, dataset = '') {
   const params = new URLSearchParams({q: query, offset: String(offset)});
+  if (native && dataset) params.set('dataset',dataset);
   if (!native) params.set('limit', '50');
   const id = encodeURIComponent(connectionId);
   return `${native ? `${nativeConnectionsBase}/${id}/sources` : `${BASE}/sources/${id}`}?${params}`;
@@ -188,6 +189,15 @@ export default function Datasets({ initialHealthId,en=false,onForensics,canForen
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [mode, setMode] = useState<Mode>('DIRECT');
+  const [bqSelection,setBqSelection] = useState('');
+  const activeConnection=connections.find(item=>item.connection_id===connection);
+  const bqProject=activeConnection?.provider==='native' && (activeConnection.connector_type||activeConnection.connection_type||'').toLowerCase()==='bigquery' && !activeConnection.database_name;
+  const bqDataset=bqProject?bqSelection:'';
+  const choosingDataset=bqProject&&!bqDataset;
+  function resetSource(dataset:string){
+    setBqSelection(dataset);setSourceLoading(true);setSources([]);setSourceIndex('');
+    setSourceSearch('');setSourceHasMore(false);setSourceError('');setError('');
+  }
   const typesenseSource = (connections.find(item => item.connection_id === connection)?.connector_type || connections.find(item => item.connection_id === connection)?.connection_type || '').toLowerCase() === 'typesense';
   const nativeSource = connections.find(item => item.connection_id === connection)?.provider === 'native';
   const nativeSqlPreview = nativeSource && import.meta.env.VITE_STUDIO_NATIVE_SQL_QUERY_PREVIEW === 'YES_LOCAL_ONLY'
@@ -402,17 +412,17 @@ export default function Datasets({ initialHealthId,en=false,onForensics,canForen
     const controller = new AbortController();
     if (!connection) return () => controller.abort();
     const timer = window.setTimeout(() => {
-      api(datasetSourcesUrl(connection, nativeSource, sourceSearch, 0), controller.signal).then(result => { setSources(Array.isArray(result?.items) ? result.items : []); setSourceHasMore(result?.has_more === true); }).catch(err => { if (!controller.signal.aborted) setSourceError(err instanceof Error ? err.message : 'DATASET_SOURCE_UNAVAILABLE'); }).finally(() => { if (!controller.signal.aborted) setSourceLoading(false); });
+      api(datasetSourcesUrl(connection, nativeSource, sourceSearch, 0, bqDataset), controller.signal).then(result => { if(controller.signal.aborted)return; setSources(Array.isArray(result?.items) ? result.items : []); setSourceHasMore(result?.has_more === true); }).catch(err => { if (!controller.signal.aborted) setSourceError(err instanceof Error ? err.message : 'DATASET_SOURCE_UNAVAILABLE'); }).finally(() => { if (!controller.signal.aborted) setSourceLoading(false); });
     }, 250);
     return () => { window.clearTimeout(timer); controller.abort(); moreController.current?.abort(); };
-  }, [connection, nativeSource, sourceAttempt, sourceSearch]);
+  }, [connection, nativeSource, sourceAttempt, sourceSearch, bqDataset]);
   async function loadMoreSources() {
     if (!connection || sourceLoading || !sourceHasMore) return;
     setSourceLoading(true);
     const controller = new AbortController();
     moreController.current = controller;
     try {
-      const result = await api(datasetSourcesUrl(connection, nativeSource, sourceSearch, sources.length), controller.signal);
+      const result = await api(datasetSourcesUrl(connection, nativeSource, sourceSearch, sources.length, bqDataset), controller.signal);
       if (controller.signal.aborted) return;
       setSources(previous => [...previous, ...(Array.isArray(result?.items) ? result.items : [])]);
       setSourceHasMore(result?.has_more === true);
@@ -654,8 +664,13 @@ export default function Datasets({ initialHealthId,en=false,onForensics,canForen
         <section className="datasets-create-step datasets-create-step-source" aria-labelledby="ds52-source">
           <div className="datasets-create-step-header"><span className="datasets-create-step-number">01</span><div><h2 id="ds52-source">Source</h2><p>{sourceKind === 'query' ? 'Pilih koneksi dan tulis query untuk membentuk dataset.' : typesenseSource ? 'Pilih koneksi Typesense dan collection yang tersedia.' : 'Pilih koneksi aktif dan tabel atau view yang tersedia.'}</p></div></div>
           <div className="datasets-fields-grid datasets-create-fields">
-            <SearchPicker label="Connection" placeholder={loading ? 'Memuat koneksi…' : 'Cari koneksi aktif'} value={connection} options={connections.map(item => ({ value: item.connection_id, label: `${item.connection_name} · ${item.database_name}` }))} onSelect={value => { setConnection(value); setSourceLoading(Boolean(value)); setSources([]); setSourceIndex(''); setSourceSearch(''); setSourceHasMore(false); setSourceError(''); setError(''); }} disabled={loading} />
-            {sourceKind === 'table' && <SearchPicker key={connection} label={typesenseSource ? 'Collection' : 'Tabel atau view'} placeholder={!connection ? 'Pilih koneksi terlebih dahulu' : typesenseSource ? 'Cari collection Typesense' : 'Cari schema, tabel, atau view'} value={sourceIndex} options={sources.map((item, index) => ({ value: String(index), label: typesenseSource ? item.name : `${item.schema}.${item.name}`, detail: typesenseSource ? 'Collection' : item.type === 'VIEW' ? 'View' : 'Table' }))} onSelect={setSourceIndex} onSearch={value => { if (value !== sourceSearch) { setSourceSearch(value); setSources([]); setSourceHasMore(false); setSourceError(''); setSourceLoading(true); } }} disabled={!connection || !!sourceError} loading={sourceLoading} hasMore={sourceHasMore} onMore={() => void loadMoreSources()} />}
+            <SearchPicker label="Connection" placeholder={loading ? 'Memuat koneksi…' : 'Cari koneksi aktif'} value={connection} options={connections.map(item => ({ value: item.connection_id, label: `${item.connection_name} · ${item.database_name || 'Project'}` }))} onSelect={value => { setConnection(value); setBqSelection(''); setSourceLoading(Boolean(value)); setSources([]); setSourceIndex(''); setSourceSearch(''); setSourceHasMore(false); setSourceError(''); setError(''); }} disabled={loading} />
+            {sourceKind==='table' && choosingDataset && <SearchPicker key={'dataset-'+connection} label="BigQuery Dataset" placeholder="Cari dataset di proyek ini" value=""
+              options={sources.filter(item=>item.type==='DATASET').map(item=>({value:item.name,label:item.name}))}
+              onSelect={resetSource} onSearch={value=>{if(value!==sourceSearch){resetSource('');setSourceSearch(value)}}}
+              disabled={!!sourceError} loading={sourceLoading} hasMore={sourceHasMore} onMore={()=>void loadMoreSources()}/>}
+            {sourceKind==='table' && bqDataset && <button type="button" className="datasets-action" onClick={()=>resetSource('')}>{bqDataset} · Ganti dataset</button>}
+            {sourceKind === 'table' && !choosingDataset && <SearchPicker key={connection+bqDataset} label={typesenseSource ? 'Collection' : 'Tabel atau view'} placeholder={!connection ? 'Pilih koneksi terlebih dahulu' : typesenseSource ? 'Cari collection Typesense' : 'Cari schema, tabel, atau view'} value={sourceIndex} options={sources.map((item, index) => ({ value: String(index), label: typesenseSource ? item.name : `${item.schema}.${item.name}`, detail: typesenseSource ? 'Collection' : item.type === 'VIEW' ? 'View' : 'Table' }))} onSelect={setSourceIndex} onSearch={value => { if (value !== sourceSearch) { setSourceSearch(value); setSourceIndex(''); setSources([]); setSourceHasMore(false); setSourceError(''); setSourceLoading(true); } }} disabled={!connection || !!sourceError} loading={sourceLoading} hasMore={sourceHasMore} onMore={() => void loadMoreSources()} />}
           </div>
           {(nativeSqlPreview || (!nativeSource && (queryFeatureAvailable || sqlScriptDevAvailable))) && <div className="datasets-query-editor">
             <div className="datasets-query-choice" role="group" aria-label="Jenis sumber">
@@ -677,7 +692,7 @@ export default function Datasets({ initialHealthId,en=false,onForensics,canForen
           </div>}
           {!loading && !connections.length && !connectionError && <p className="datasets-message">Belum ada koneksi aktif. Tambahkan atau aktifkan koneksi melalui Connections.</p>}
           {sourceKind === 'table' && sourceError && <div className="datasets-source-error" role="alert"><span>{sourceError === 'DATASET_CONNECTION_METADATA_UNAVAILABLE' ? 'Metadata koneksi belum tersedia dari BEAM. Periksa apakah mode dataset sudah diterapkan dan koneksi masih aktif.' : sourceError === 'HTTP_404' ? 'Endpoint dataset belum tersedia. Pastikan backend yang terbaru sudah dijalankan.' : typesenseSource ? `Collection belum dapat dimuat (${sourceError}). Periksa izin baca API key dan koneksi Typesense.` : `Daftar tabel belum dapat dimuat (${sourceError}). Periksa layanan dataset, kebijakan jaringan, dan akses akun SQL.`}</span><button type="button" onClick={() => { setSourceError(''); setSourceLoading(true); setSourceAttempt(value => value + 1); }}>Coba lagi</button></div>}
-          {sourceKind === 'table' && connection && !sourceLoading && !sourceError && !sources.length && <p className="datasets-source-error">{typesenseSource ? 'Tidak ada collection yang cocok atau dapat diakses oleh API key ini.' : sourceSearch ? 'Tidak ada tabel atau view yang cocok dengan pencarian.' : 'Tidak ada tabel atau view yang terlihat oleh akun SQL pada database ini.'}</p>}
+          {sourceKind === 'table' && connection && !sourceLoading && !sourceError && !sources.length && <p className="datasets-source-error">{choosingDataset ? "Tidak ada dataset yang cocok. Periksa izin Service Account." : typesenseSource ? 'Tidak ada collection yang cocok atau dapat diakses oleh API key ini.' : sourceSearch ? 'Tidak ada tabel atau view yang cocok dengan pencarian.' : 'Tidak ada tabel atau view yang terlihat oleh akun SQL pada database ini.'}</p>}
         </section>
         <section className="datasets-create-step datasets-create-step-identity" aria-labelledby="ds52-identity">
           <div className="datasets-create-step-header"><span className="datasets-create-step-number">02</span><div><h2 id="ds52-identity">Identity</h2><p>Berikan nama yang mudah dikenali di katalog.</p></div></div>

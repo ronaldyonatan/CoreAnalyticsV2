@@ -1,0 +1,67 @@
+.dd-shell .dd-card>.dx-open {position:absolute;right:44px;top:7px;z-index:4;border:1px solid var(--core-line,#59879b);color:var(--core-primary,#68dbff);background:var(--core-panel,#102333);padding:4px 9px;border-radius:16px;font:600 11px monospace;cursor:pointer}
+.dd-shell .dd-card:has(.dd-card-body[inert])>.dx-open {pointer-events:none;visibility:hidden}
+.dd-explore {
+  --lip:36px;
+  --tab:min(320px,78%);
+  --edge:var(--core-border-strong,#41758d);
+  box-sizing:border-box;inset:0;margin:auto;
+  width:min(1120px,94vw);height:min(840px,92dvh);max-width:98vw;max-height:96dvh;
+  padding:0;overflow:hidden;border:1px solid var(--edge);border-radius:16px;
+  clip-path:polygon(0 0,var(--tab) 0,calc(var(--tab) + 24px) var(--lip),100% var(--lip),100% 100%,0 100%);
+  background:var(--folder-decorated,var(--core-panel,#0b2032));
+  background-position:right top var(--lip),0 0,0 0,0 0;
+  color:var(--core-text,#eefaff);box-shadow:var(--folder-shadow);
+  font:14px/1.5 system-ui;
+}
+.dd-explore[open]{display:flex;flex-direction:column}
+.dd-explore::backdrop{background:var(--folder-dim,#010816a8);backdrop-filter:blur(6px)}
+.dd-explore[data-full=true]{width:97vw;height:96dvh}
+.dd-explore .dx-tab{
+  display:flex;align-items:center;gap:10px;width:var(--tab);padding:0 8px 0 16px;
+  flex:0 0 var(--lip);font:600 13px monospace;position:relative;
+}
+.dd-explore .dx-tab::after{
+  content:"";position:absolute;left:100%;top:0;width:24px;height:100%;
+  background:linear-gradient(to top right,transparent 47%,var(--edge) 50%,transparent 53%);
+}
+.dd-explore .dx-tab span{color:var(--core-primary);font-size:18px}
+.dd-explore .dx-tab button{margin-left:auto;width:28px;height:28px;padding:0;border-color:transparent;background:transparent;font-size:20px}
+.dd-explore:not(.dx-inline)>header::before{content:"";position:absolute;top:var(--lip);left:calc(var(--tab) + 24px);right:0;height:1px;background:var(--edge)}
+.dd-explore :is(header,footer,nav,article,form){display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+.dd-explore>header,.dd-explore>footer,.dd-explore>nav{flex:none;padding:10px 22px;background:color-mix(in srgb,var(--core-primary,#4ad4ff) 4%,transparent)}
+.dd-explore>header div{flex:1;min-width:0}
+.dd-explore>header h2{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.dd-explore>nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;box-sizing:border-box;height:60px}
+.dd-explore>nav button{flex:none;white-space:nowrap}
+.dd-explore>footer{min-height:62px;box-sizing:border-box;border-top:1px solid var(--core-border)}
+@media(max-width:600px){
+  .dd-explore>header div{flex-basis:100%}
+  .dd-explore>header,.dd-explore>nav,.dd-explore>footer{padding:6px 12px}
+  .dd-explore>header h2{font-size:16px}
+}
+.dd-explore h2,.dd-explore h3{margin:5px 0;color:inherit}
+.dd-explore small{letter-spacing:.16em;font:600 11px monospace;color:var(--core-primary,#62dfff)}
+.dd-explore>section{padding:20px 24px;overflow:auto;flex:1 1 0;min-height:0;scrollbar-gutter:stable;overscroll-behavior:contain}
+.dd-explore article{margin:10px 0;padding:12px;border:1px solid color-mix(in srgb,currentColor 19%,transparent);border-radius:12px}
+.dd-explore :is(input,button,select){font:inherit;max-width:100%;color:inherit;background:var(--core-panel,#123148);border:1px solid color-mix(in srgb,currentColor 30%,transparent);border-radius:8px;padding:7px 10px}
+.dd-explore article :is(input,select){max-width:180px}
+.dd-explore button,.dd-explore select{cursor:pointer}
+.dd-explore button:hover,.dd-explore button:focus-visible{border-color:var(--core-primary,#4ad4ff)}
+.dd-explore button:disabled,.dd-explore select:disabled{opacity:.55;cursor:default}
+.dd-explore footer{justify-content:flex-end}
+.dd-explore footer button:last-child{background:var(--core-primary,#66dfff);color:var(--core-bg,#071d30)}
+.dx-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;overflow-wrap:anywhere}
+.dx-fields label{display:flex;align-items:center;gap:6px}
+.dx-table{max-height:46vh;overflow:auto;margin:16px 0}
+.dx-table table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}
+.dx-table :is(th,td){padding:8px 14px;border-bottom:1px solid color-mix(in srgb,currentColor 14%,transparent)}
+.dx-table th{position:sticky;top:0;background:var(--core-panel,#123148)}
+@media(prefers-reduced-motion:no-preference){.dd-explore>section{animation:dx-open .26s ease-out}@keyframes dx-open{from{transform:translateY(8px)}}}
+.dd-shell .dd-template-slot>.dd-card{position:relative}
+.dd-explore .cl-expand{display:none!important}
+.dd-explore>section.dx-scene{position:relative;padding:0;overflow:hidden;background:#071421}
+.dd-explore .dx-scene .cl-panel-scene{position:relative;height:100%}
+.dd-explore>footer button[aria-pressed=true]{border-color:currentColor;background:color-mix(in srgb,currentColor 14%,transparent)}
+:is(.cl-folder-body,.dd-period-view)>.dd-explore.dx-inline{display:flex;clip-path:none;background:transparent;border:0;box-shadow:none;border-radius:0;flex-direction:column;width:100%;height:100%;max-width:none;max-height:none}
+.dd-shell .dd-card>.cl-panel.cl-drill{display:contents}
+.dd-shell .dd-card>.cl-drill>.cl-expand{top:6px;right:9px}

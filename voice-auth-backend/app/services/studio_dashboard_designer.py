@@ -25,6 +25,28 @@ def _uuid(value):
         raise DashboardError('DASHBOARD_ID_INVALID') from None
 
 
+def validate_exploration(value):
+    def require(ok):
+        if not ok:
+            raise DashboardError('DASHBOARD_INTERACTION_INVALID')
+
+    def name(v):
+        return isinstance(v, str) and 1 <= len(v) <= 128 and chr(0) not in v
+
+    require(isinstance(value, dict) and set(value) == {'levels', 'fields'})
+    levels, fields = value['levels'], value['fields']
+    require(isinstance(fields, list) and len(fields) <= 30 and all(map(name, fields))
+            and len(set(fields)) == len(fields))
+    require(isinstance(levels, list) and len(levels) <= 8)
+    for level in levels:
+        require(isinstance(level, dict) and set(level) == {'name', 'unit', 'kind', 'agg', 'measure', 'title'})
+        require(name(level['name']) and name(level['title'])
+                and level['unit'] in ('raw', 'year', 'quarter', 'month', 'day')
+                and level['kind'] in ('column', 'bar', 'line', 'area', 'donut', 'pie', 'table')
+                and level['agg'] in ('count', 'distinct', 'sum', 'avg', 'min', 'max')
+                and (name(level['measure']) or (level['measure'] == '' and level['agg'] == 'count')))
+
+
 def validate_document(document):
     if isinstance(document, dict) and document.get('version') == 2:
         return _validate_v2(document)
@@ -123,8 +145,10 @@ def _validate_presentations(presentations, page_ids, card_pages, cards):
 
 
 def _validate_v2(document):
-    if set(document) - {'global_filters', 'presentation', 'company_panels'} != {'version', 'pages', 'cards', 'frames', 'blocks', 'style'} or type(document['version']) is not int:
+    if set(document) - {'global_filters', 'presentation', 'company_panels', 'cross_filter'} != {'version', 'pages', 'cards', 'frames', 'blocks', 'style'} or type(document['version']) is not int:
         raise DashboardError('DASHBOARD_DOCUMENT_INVALID')
+    if document.get('cross_filter', 'auto') not in ('auto', 'dataset', 'manual'):
+        raise DashboardError('DASHBOARD_INTERACTION_INVALID')
     global_filters = document.get('global_filters', [])
     if not isinstance(global_filters, list) or len(global_filters) > 8:
         raise DashboardError('DASHBOARD_INTERACTION_INVALID')
@@ -159,12 +183,19 @@ def _validate_v2(document):
     cards = cards + panels
     if not isinstance(pages, list) or not 1 <= len(pages) <= 12 or not all(isinstance(v, list) for v in (cards, frames, blocks)) or sum(map(len, (cards, frames, blocks))) > 40:
         raise DashboardError('DASHBOARD_DOCUMENT_INVALID')
-    if (not isinstance(style, dict) or set(style) not in ({'background', 'textColor'}, {'background', 'textColor', 'appearance'})
+    if (not isinstance(style, dict) or set(style) - {'appearance', 'backdrop'} != {'background', 'textColor'}
             or not isinstance(style['background'], str)
             or (style['background'] != 'theme' and not re.fullmatch(r'#[0-9a-fA-F]{6}', style['background']))
             or not isinstance(style['textColor'], str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', style['textColor'])
             or ('appearance' in style and style['appearance'] != 'cosmic')):
         raise DashboardError('DASHBOARD_STYLE_INVALID')
+    if 'backdrop' in style:
+        backdrop = style['backdrop']
+        if (not isinstance(backdrop, dict) or set(backdrop) != {'pattern', 'animated'}
+                or backdrop['pattern'] not in ('plain', 'cosmic', 'aurora', 'contour', 'grid')
+                or type(backdrop['animated']) is not bool
+                or (backdrop['pattern'] == 'plain' and backdrop['animated'])):
+            raise DashboardError('DASHBOARD_STYLE_INVALID')
     page_ids = set()
     for page in pages:
         if not isinstance(page, dict) or set(page) != {'id', 'name'} or not isinstance(page['name'], str) or not page['name'].strip() or len(page['name']) > 60:
@@ -178,9 +209,27 @@ def _validate_v2(document):
         for item in items:
             fields = {'id','page_id','x','y','w','h'}
             extra = {'chart_id','title','background','mappings','drill_path'} if kind == 'card' else {'kind','text','image','alt','color','font_size','align'} if kind == 'block' else set()
+            if kind in ('card', 'block') and isinstance(item, dict) and 'surface' in item:
+                surface = item['surface']
+                if (not isinstance(surface, dict) or set(surface) != {'transparent', 'sky'}
+                        or any(type(value) is not bool for value in surface.values())):
+                    raise DashboardError('DASHBOARD_ITEM_INVALID')
+                extra.add('surface')
             if kind == 'card' and 'report' in item:
                 extra.remove('chart_id')
                 extra.add('report')
+            if kind == 'card' and isinstance(item, dict) and 'composition' in item and 'report' not in item:
+                from app.services.studio_chart_query import valid_composition
+                if not valid_composition(item['composition']):
+                    raise DashboardError('DASHBOARD_CARD_INVALID')
+                extra.add('composition')
+            if kind == 'card' and isinstance(item, dict) and 'executive' in item and 'report' not in item:
+                if type(item['executive']) is not bool:
+                    raise DashboardError('DASHBOARD_CARD_INVALID')
+                extra.add('executive')
+            if kind == 'card' and isinstance(item, dict) and 'exploration' in item and 'report' not in item:
+                extra.add('exploration')
+                validate_exploration(item['exploration'])
             if kind == 'card' and isinstance(item, dict) and 'control' in item:
                 extra.add('control')
                 if item['control'] not in ('month', 'year', 'healthcare'):

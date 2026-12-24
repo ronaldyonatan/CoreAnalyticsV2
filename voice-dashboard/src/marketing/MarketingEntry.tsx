@@ -1,3 +1,4 @@
+import {dedicated} from './dedicated';
 import { cosmicLoginOffset } from '../theme/login-config';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import MarketingLanding from './MarketingLanding';
@@ -6,7 +7,7 @@ import { sectionFromHash } from './marketingSections';
 // Keep the native App/LoginPortal untouched: it is mounted offscreen only
 // during the handoff, then faded in after its existing WebGL core is ready.
 const ExistingApp = lazy(() => import('../App'));
-const OrganizationPortal = import.meta.env.VITE_LOCAL_ORGANIZATIONS === 'YES_LOCAL_ONLY'
+const OrganizationPortal = dedicated || import.meta.env.VITE_LOCAL_ORGANIZATIONS === 'YES_LOCAL_ONLY'
   ? lazy(() => import('./OrganizationPortal')) : null;
 const SignupPreview = import.meta.env.VITE_SIGNUP_PREVIEW === 'YES_LOCAL_ONLY'
   ? lazy(() => import('./SignupPreview')) : null;
@@ -239,7 +240,7 @@ export default function MarketingEntry() {
   const showLanding = phase !== 'login';
   const showApp = phase !== 'home';
   const view = new URLSearchParams(window.location.search).get('core_view');
-  if (OrganizationPortal && phase === 'home' && (view === 'signup' || view === 'organization')) {
+  if (OrganizationPortal && phase === 'home' && ((!dedicated && view === 'signup') || view === 'organization')) {
     return <Suspense fallback={<div className="ca-marketing-login-loading" role="status">CoreAnalytics…</div>}>
       <OrganizationPortal signup={view === 'signup'}/>
     </Suspense>;

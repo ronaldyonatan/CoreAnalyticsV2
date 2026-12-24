@@ -129,14 +129,8 @@
 .lobby-command-workspace.is-returning-handoff :is(.studio-command-heading,.lobby-command-tools,.studio-network,.studio-command-card,.studio-core-reticle,.studio-orb-caption){animation:lobby-architecture-return 1200ms ease-out both!important}
 /* The returning Solar orb is already travelling towards this position. Keep
    the destination hidden until handoff so two suns are never visible apart. */
-[data-theme="lunar-dawn"] .lobby-command-workspace.is-returning-travel .studio-orb-area .studio-login-core{opacity:0}
-[data-theme="lunar-dawn"] .lobby-command-workspace.is-returning-handoff .studio-orb-area .studio-login-core{animation:lobby-solar-orb-handoff 1000ms ease-in-out both}
-[data-theme="solaris"] .lobby-command-workspace.is-returning-travel .studio-orb-area .studio-login-core{opacity:0}
-[data-theme="solaris"] .lobby-command-workspace.is-returning-handoff .studio-orb-area .studio-login-core{animation:lobby-solar-orb-handoff 1000ms ease-in-out both}
-[data-theme="jec-skywave"] .lobby-command-workspace.is-returning-travel .studio-orb-area .studio-login-core{opacity:0}
-[data-theme="jec-skywave"] .lobby-command-workspace.is-returning-handoff .studio-orb-area .studio-login-core{animation:lobby-solar-orb-handoff 1000ms ease-in-out both}
-[data-theme="saturn-veil"] .lobby-command-workspace.is-returning-travel .studio-orb-area .studio-login-core{opacity:0}
-[data-theme="saturn-veil"] .lobby-command-workspace.is-returning-handoff .studio-orb-area .studio-login-core{animation:lobby-solar-orb-handoff 1000ms ease-in-out both}
+:is([data-theme="lunar-dawn"],[data-theme="solaris"],[data-theme="jec-skywave"],[data-theme="saturn-veil"],[data-theme="crimson-nebula"],[data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .lobby-command-workspace.is-returning-travel .studio-orb-area .studio-login-core{opacity:0}
+:is([data-theme="lunar-dawn"],[data-theme="solaris"],[data-theme="jec-skywave"],[data-theme="saturn-veil"],[data-theme="crimson-nebula"],[data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .lobby-command-workspace.is-returning-handoff .studio-orb-area .studio-login-core{animation:lobby-solar-orb-handoff 1000ms ease-in-out both}
 @keyframes lobby-solar-orb-handoff{from{opacity:0}to{opacity:1}}
 @keyframes lobby-architecture-return{from{opacity:0}to{opacity:1}}
 .studio-command-brand{display:block;width:145px;max-width:40vw;height:30px;object-fit:contain;object-position:left center;margin-bottom:10px}

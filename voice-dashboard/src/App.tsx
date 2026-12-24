@@ -1,3 +1,5 @@
+import {useArchitectureTravel} from './lobby/useArchitectureTravel';
+import {useStudioTravel} from './lobby/useStudioTravel';
 import { coreAlert, coreConfirm } from './components/coreDialog';
 import { grantedRoutes } from './menuAccess';
 import { CompanySourceContext } from './dataStudio/companySource';
@@ -476,25 +478,6 @@ async function fetchVerifiedSession(): Promise<{ user: Record<string, unknown>; 
 // APP
 // =========================================================
 
-// Some themed spheres do not scale with their responsive wrapper. Measure the
-// visible sphere so the transition matches what the user sees.
-function orbTravelGeometry(source: HTMLElement, target: HTMLElement, themeId: string) {
-  const wrapper = source.getBoundingClientRect();
-  const visibleSphere = themeId === 'aurora' ? '.aurora-orb-shell' : themeId === 'solaris' || themeId === 'lunar-dawn' || themeId === 'jec-skywave' || themeId === 'saturn-veil' ? '.login-solaris-core-shell' : null;
-  const from = visibleSphere ? source.querySelector<HTMLElement>(visibleSphere)?.getBoundingClientRect() || wrapper : wrapper;
-  const to = visibleSphere ? target.querySelector<HTMLElement>(visibleSphere)?.getBoundingClientRect() || target.getBoundingClientRect() : target.getBoundingClientRect();
-  if (!wrapper.width || !from.width || !from.height || !to.width || !to.height) return null;
-  const scale = to.width / from.width;
-  // Viewport rectangles include the presentation zoom. Keyframe offsets use local CSS pixels.
-  const zoom = source.currentCSSZoom || Number(getComputedStyle(source.closest('.studio-content, .ea-main') ?? source).zoom) || 1;
-  const wrapperX = wrapper.left + wrapper.width / 2, wrapperY = wrapper.top + wrapper.height / 2;
-  return {
-    scale,
-    dx: (to.left + to.width / 2 - (wrapperX + (from.left + from.width / 2 - wrapperX) * scale)) / zoom,
-    dy: (to.top + to.height / 2 - (wrapperY + (from.top + from.height / 2 - wrapperY) * scale)) / zoom,
-  };
-}
-
 function AppContent() {
   const { themeId, theme, isStaticTheme, isLight } = useTheme();
   const [authenticatedUser, setAuthenticatedUser] = useState<AuthenticatedUser | null>(
@@ -506,11 +489,6 @@ function AppContent() {
   const [isWidgetMode, setIsWidgetMode] = useState(false);
   const [lobbyPage, setLobbyPage] = useState<'home' | 'dashboards' | 'app' | 'architecture'>('home');
   const [showManager, setShowManager] = useState(false);
-  const [architectureEntering, setArchitectureEntering] = useState(false);
-  const [architectureIntro, setArchitectureIntro] = useState(false);
-  const [architectureReturning, setArchitectureReturning] = useState<'travel' | 'handoff' | null>(null);
-  const [studioEntering, setStudioEntering] = useState<'prepare' | 'intro' | null>(null);
-  const [studioReturning, setStudioReturning] = useState<'travel' | 'handoff' | null>(null);
   const [architectureGrant, setArchitectureGrant] = useState<string | null>(null);
   const sessionUserId = authenticatedUser?.user_id;
   const authorizedRouteKeys = useMemo(() => grantedRoutes(authenticatedUser?.menus), [authenticatedUser]);
@@ -535,6 +513,8 @@ function AppContent() {
   const [universeWarp, setUniverseWarp] = useState(false);
   const warpTimers = useRef<number[]>([]);
   const warping = useRef(false);
+  const {architectureEntering,architectureIntro,architectureReturning,enterArchitecture,returnFromArchitecture}
+    = useArchitectureTravel(setLobbyPage,warping);
   useEffect(() => () => { warpTimers.current.forEach(window.clearTimeout); }, []);
   const [selectedHealthcareId, setSelectedHealthcareId] =
     useState<string>('');
@@ -702,20 +682,12 @@ function AppContent() {
       window.setTimeout(() => { warping.current = false; setUniverseWarp(false); warpTimers.current = []; }, 850),
     ];
   }, [isStaticTheme]);
-  const enterArchitecture = useCallback(() => {
-    if (architectureEntering || warping.current) return;
-    if (isStaticTheme || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setLobbyPage('architecture'); return; }
-    setArchitectureEntering(true);
-  }, [architectureEntering, isStaticTheme]);
-  const returnFromArchitecture = useCallback(() => {
-    if (architectureReturning || architectureEntering) return;
-    setArchitectureIntro(false);
-    if (isStaticTheme || window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.ea-shell[data-motion="off"]')) { setLobbyPage('home'); return; }
-    setArchitectureReturning('travel');
-  }, [architectureReturning, architectureEntering, isStaticTheme]);
   useEffect(() => {
     if (!isLoggedIn || lobbyPage !== 'app' || effectiveRoute !== 'data_studio') setAlertTarget(undefined);
   }, [isLoggedIn,lobbyPage,effectiveRoute]);
+  const showStudioPage = useCallback(() => navigateTo('data_studio'), [navigateTo]);
+  const showLobbyPage = useCallback(() => { setDesignerTarget(undefined); setLobbyPage('home'); }, []);
+  const {studioEntering, studioReturning, startStudioTravel, returnFromStudio} = useStudioTravel(showStudioPage, showLobbyPage);
   const enterStudio = useCallback((target?:AlertTarget) => {
     if (studioEntering || studioReturning || warping.current || !canAccess('data_studio')) return;
     setDesignerTarget(undefined);
@@ -725,126 +697,8 @@ function AppContent() {
       navigateTo('data_studio');
       return;
     }
-    if (isStaticTheme || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { navigateTo('data_studio'); return; }
-    setStudioEntering('prepare');
-  }, [studioEntering, studioReturning, canAccess, isStaticTheme, navigateTo]);
-  const returnFromStudio = useCallback(() => {
-    if (studioReturning || studioEntering) return;
-    if (isStaticTheme || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setDesignerTarget(undefined); setLobbyPage('home'); return; }
-    setStudioReturning('travel');
-  }, [studioEntering, studioReturning, isStaticTheme]);
-  useEffect(() => {
-    if (studioEntering !== 'prepare') return;
-    let first = 0, second = 0, fallback = 0;
-    let cancelled = false, completed = false;
-    let travel: Animation | undefined;
-    const handoff = () => { if (!cancelled && !completed) { completed = true; navigateTo('data_studio'); setStudioEntering('intro'); } };
-    first = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
-      const source = document.querySelector<HTMLElement>('.lobby-command-workspace .studio-orb-area .studio-login-core');
-      const target = document.querySelector<HTMLElement>('.studio-workspace[data-studio-transition="prepare"] .studio-orb-area .studio-login-core');
-      if (!source || !target) { fallback = window.setTimeout(handoff, 550); return; }
-      const geometry = orbTravelGeometry(source, target, themeId);
-      if (!geometry) { fallback = window.setTimeout(handoff, 550); return; }
-      const { dx, dy, scale } = geometry;
-      travel = source.animate([{ transform:'translate(0,0) scale(1)' }, { transform:`translate(${dx}px,${dy}px) scale(${scale})` }], { delay:650, duration:1350, easing:'cubic-bezier(.45,0,.2,1)', fill:'forwards' });
-      travel.finished.then(handoff).catch(() => {});
-      fallback = window.setTimeout(handoff, 5000);
-    }); });
-    return () => { cancelled = true; cancelAnimationFrame(first); cancelAnimationFrame(second); window.clearTimeout(fallback); if (!completed) travel?.cancel(); };
-  }, [studioEntering, navigateTo, themeId]);
-  useEffect(() => {
-    if (studioEntering !== 'intro') return;
-    const timer = window.setTimeout(() => setStudioEntering(null), 2400);
-    return () => window.clearTimeout(timer);
-  }, [studioEntering]);
-  useEffect(() => {
-    if (studioReturning !== 'travel') return;
-    let first = 0, second = 0, fallback = 0;
-    let cancelled = false, completed = false;
-    let travel: Animation | undefined;
-    const handoff = () => { if (!cancelled && !completed) { completed = true; setStudioReturning('handoff'); } };
-    first = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
-      const source = document.querySelector<HTMLElement>('.studio-workspace[data-studio-transition="travel"] .studio-orb-area .studio-login-core');
-      const target = document.querySelector<HTMLElement>('.lobby-command-workspace .studio-orb-area .studio-login-core');
-      if (!source || !target) { fallback = window.setTimeout(handoff, 550); return; }
-      const geometry = orbTravelGeometry(source, target, themeId);
-      if (!geometry) { fallback = window.setTimeout(handoff, 550); return; }
-      const { dx, dy, scale } = geometry;
-      travel = source.animate([{ transform:'translate(0,0) scale(1)' }, { transform:`translate(${dx}px,${dy}px) scale(${scale})` }], { delay:550, duration:1350, easing:'cubic-bezier(.45,0,.2,1)', fill:'forwards' });
-      travel.finished.then(handoff).catch(() => {});
-      fallback = window.setTimeout(handoff, 5000);
-    }); });
-    return () => { cancelled = true; cancelAnimationFrame(first); cancelAnimationFrame(second); window.clearTimeout(fallback); if (!completed) travel?.cancel(); };
-  }, [studioReturning, themeId]);
-  useEffect(() => {
-    if (studioReturning !== 'handoff') return;
-    const timer = window.setTimeout(() => { setDesignerTarget(undefined); setLobbyPage('home'); setStudioReturning(null); }, 1050);
-    return () => window.clearTimeout(timer);
-  }, [studioReturning]);
-  useEffect(() => {
-    if (!architectureEntering) return;
-    let firstFrame = 0, secondFrame = 0, finish = 0, handoff = 0;
-    let cancelled = false, completed = false;
-    const animations: Animation[] = [];
-    const showArchitecture = () => {
-      if (cancelled || completed) return;
-      completed = true;
-      setArchitectureIntro(true);
-      setLobbyPage('architecture');
-      // Keep the original orb and atmosphere mounted underneath EA until its
-      // own atmosphere and orb have finished fading in.
-      handoff = window.setTimeout(() => setArchitectureEntering(false), 1050);
-    };
-    const startedAt = performance.now();
-    const startTravel = () => {
-      if (cancelled) return;
-      const source = document.querySelector<HTMLElement>('.lobby-command-workspace .studio-orb-area .studio-login-core');
-      const target = document.querySelector<HTMLElement>('.ea-shell[data-preparing] .ea-theme-orb .studio-login-core');
-      if (!source || !target) {
-        if (performance.now() - startedAt < 5000) secondFrame = requestAnimationFrame(startTravel);
-        else showArchitecture();
-        return;
-      }
-      const geometry = orbTravelGeometry(source, target, themeId);
-      if (!geometry) { showArchitecture(); return; }
-      const { dx, dy, scale } = geometry;
-      const travel = source.animate([{ transform: 'translate(0,0) scale(1)' }, { transform: `translate(${dx}px,${dy}px) scale(${scale})` }], { delay: 650, duration: 1350, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards' });
-      animations.push(travel);
-      travel.finished.then(showArchitecture).catch(() => {});
-      finish = window.setTimeout(showArchitecture, 5000);
-    };
-    firstFrame = requestAnimationFrame(() => { secondFrame = requestAnimationFrame(startTravel); });
-    return () => { cancelled = true; cancelAnimationFrame(firstFrame); cancelAnimationFrame(secondFrame); window.clearTimeout(finish); window.clearTimeout(handoff); animations.forEach(animation => animation.cancel()); };
-  }, [architectureEntering, themeId]);
-  useEffect(() => {
-    if (architectureReturning !== 'travel') return;
-    let frame = 0, second = 0, fallback = 0;
-    let cancelled = false, completed = false;
-    let travel: Animation | undefined;
-    const handoff = () => { if (!cancelled && !completed) { completed = true; setArchitectureReturning('handoff'); } };
-    frame = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
-      const source = document.querySelector<HTMLElement>('.ea-shell .ea-orb');
-      const target = document.querySelector<HTMLElement>('.lobby-command-workspace .studio-orb-area .studio-login-core');
-      if (!source || !target) { fallback = window.setTimeout(handoff, 550); return; }
-      const geometry = orbTravelGeometry(source, target, themeId);
-      if (!geometry) { fallback = window.setTimeout(handoff, 550); return; }
-      const { dx, dy, scale } = geometry;
-      travel = source.animate([{ transform: 'translate(0,0) scale(1)' }, { transform: `translate(${dx}px,${dy}px) scale(${scale})` }], { delay: 550, duration: 1350, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards' });
-      travel.finished.then(handoff).catch(() => {});
-      fallback = window.setTimeout(handoff, 5000);
-    }); });
-    return () => { cancelled = true; cancelAnimationFrame(frame); cancelAnimationFrame(second); window.clearTimeout(fallback); if (!completed) travel?.cancel(); };
-  }, [architectureReturning, themeId]);
-  useEffect(() => {
-    if (architectureReturning !== 'handoff') return;
-    const timer = window.setTimeout(() => { setLobbyPage('home'); setArchitectureReturning(null); }, 1050);
-    return () => window.clearTimeout(timer);
-  }, [architectureReturning]);
-  useEffect(() => {
-    if (!architectureIntro) return;
-    const timer = window.setTimeout(() => setArchitectureIntro(false), 8500);
-    return () => window.clearTimeout(timer);
-  }, [architectureIntro]);
+    startStudioTravel();
+  }, [studioEntering, studioReturning, canAccess, startStudioTravel, navigateTo]);
   const firstDashboardRoute = SCREEN_ORDER.find(route => route !== 'dashboard_designer' && canAccess(route));
   const closeDashboardDesigner = () => {
     if (firstDashboardRoute) {

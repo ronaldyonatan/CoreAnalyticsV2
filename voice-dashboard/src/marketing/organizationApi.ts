@@ -1,6 +1,7 @@
+import {dedicated,tenantSlug,tenantRoot,tenantHeaders,internal,endInternalSession,loginUrl} from './dedicated';
 export type Member = { id: string; email: string; name: string };
-export type OrgMember = Member & {role:string;enabled:boolean;internal?:boolean;temporary?:boolean};
-export type AccessGroup = {id:string;name:string;revision:number;routes:string[];members:string[]};
+export type OrgMember = Member & {role:string;enabled:boolean;internal?:boolean;temporary?:boolean;readOnly?:boolean};
+export type AccessGroup = {id:string;name:string;revision:number;routes:string[];members:string[];readOnly?:boolean};
 export type Invitation = { email: string; role: string; group?:string|null };
 export type Quota = {plan:string;seats:number;members:number;gib:number;bytes:number|null;blockedJobs:number;measuredAt:string|null};
 type Organization = { slug: string; name: string; role: string };
@@ -35,6 +36,8 @@ export type Action = 'domain-start'|'domain-verify'|'create-user'|'activate'|'se
 export type Run = (action: Action, data?: Record<string,unknown>) => Promise<boolean>;
 
 const messages:Record<string,[string,string]> = {
+  SESSION_CONFLICT:['Sign out of the main account first.','Keluar dari akun utama dahulu.'],
+  LOGIN_FAILED:['Check your email and password or try again later.','Periksa email dan sandi atau coba lagi nanti.'],
   DOMAIN_INVALID:['Use a valid domain without @.','Masukkan domain yang valid tanpa @.'],
   DOMAIN_MISMATCH:['Use an approved email domain for this organization.','Gunakan domain email yang disetujui untuk organisasi ini.'],
   DOMAIN_REQUIRED:['Verify the domain before creating an organization. Codes expire after 24 hours.','Verifikasi domain sebelum membuat organisasi. Kode berlaku 24 jam.'],
@@ -46,7 +49,8 @@ const messages:Record<string,[string,string]> = {
   GROUP_INVALID:['This group is unavailable. Refresh and select an active group.','Grup tidak tersedia. Muat ulang dan pilih grup aktif.'],
   RECIPIENT:['This account cannot be added to this organization.','Akun ini tidak dapat ditambahkan ke organisasi ini.'],
   TEMP_EXPIRED:['Temporary password expired. Use Forgot password.','Sandi sementara kedaluwarsa. Gunakan Lupa sandi.'],
-  PASSWORD_REUSE:['Choose a different password.','Gunakan sandi yang berbeda dari sandi sementara.'],
+  PASSWORD_REUSE:['Choose a different password.','Gunakan sandi yang berbeda dari sandi saat ini.'],
+  CURRENT_PASSWORD:['The current password is incorrect.','Sandi saat ini tidak sesuai.'],
   MAIL_FAILED:['Delivery failed. Check email settings and try again.','Pengiriman gagal. Periksa pengaturan email dan coba lagi.'],
   SEAT_QUOTA:['Member quota reached. Ask the organization admin to free a seat or upgrade.','Kuota anggota penuh. Hubungi admin organisasi untuk mengosongkan atau menambah kuota.'],
   GROUP_TAKEN:['This group name is already in use.','Nama grup sudah digunakan.'],
@@ -61,6 +65,7 @@ const messages:Record<string,[string,string]> = {
   SLUG_TAKEN:['This organization ID is taken. Edit the ID and try again.','ID organisasi sudah dipakai. Ubah ID lalu coba lagi.'],
   SESSION:['Your session has changed. Log in again.','Sesi berubah atau berakhir. Silakan masuk kembali.'],
   FORBIDDEN:['Access denied. Refresh to check your active organization.','Akses ditolak. Muat ulang untuk memeriksa organisasi aktif.'],
+  ACCESS_DENIED:['You cannot change this account or grant this access. Refresh to see current permissions.','Anda tidak dapat mengubah akun atau memberikan akses ini. Muat ulang untuk melihat izin terbaru.'],
   INVITE:['Invitation expired, already used or not for this email.','Kode kedaluwarsa, sudah dipakai, atau untuk email lain.'],
   NOT_FOUND:['Organization or request not found.','Organisasi atau permintaan tidak ditemukan.'],
   LOGO:['Choose a valid logo image.','Pilih berkas logo yang valid.'],
@@ -72,7 +77,30 @@ export function organizationError(code:string, en:boolean) {
   return code ? (messages[code] ?? messages.UNAVAILABLE)[en ? 0 : 1] : '';
 }
 
-async function request(action: Action|'invitation-info', data:Record<string,unknown>) {
+export async function changeMemberPassword(actor:string,current:string,password:string,en:boolean) {
+  if(!dedicated || internal) throw Error(organizationError('ACCESS_DENIED',en));
+  try {
+    const result=await request('change-password',{actor,current,password});
+    if(!result?.success) throw Error('UNAVAILABLE');
+  } catch(error) {
+    const code=error instanceof Error?error.message:'UNAVAILABLE';
+    if(code==='SESSION') window.location.replace(loginUrl);
+    throw Error(organizationError(code,en));
+  }
+}
+
+async function request(action: Action|'invitation-info'|'change-password', data:Record<string,unknown>) {
+  if (dedicated) {
+    if(action==='logout' && internal) {await endInternalSession();return {user:null};}
+    const res = await fetch(tenantRoot+action, {
+      method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
+      headers:{...tenantHeaders,'Content-Type':'application/json'},
+      body:JSON.stringify({slug:tenantSlug,...data}),
+    });
+    const payload=await res.json();
+    if(!res.ok) throw Error(action!=='login' && (res.status===401 || (res.status===403 && payload.code!=='ACCESS_DENIED'))?'SESSION':payload.code);
+    return action==='logout'?{user:null}:payload;
+  }
   const response = await fetch('/voice-api/api/local-org/'+action, {
     method:'POST', credentials:'same-origin', cache:'no-store',
     headers:{'Content-Type':'application/json','X-Core-Organization':'local'},

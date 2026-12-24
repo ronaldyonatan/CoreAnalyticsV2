@@ -15,8 +15,8 @@
 .forensics-metrics button[aria-pressed=true] { border-color: currentColor; background: color-mix(in srgb,currentColor 12%,transparent); }
 .forensics-alert { justify-content: flex-start; padding: .8rem 1rem; }
 .forensics-alert button { margin-inline-start: auto; }
-.forensics-page [data-tone=review],.forensics-status[data-state=pending] { color: #ffcf86; }
-.forensics-page [data-tone=failed],.forensics-status:is([data-state=error],[data-state=setup_error]) { color: #ffa1b4; }
+.forensics-page [data-tone=review],.forensics-status[data-state=pending] { color: var(--folder-caution); }
+.forensics-page [data-tone=failed],.forensics-status:is([data-state=error],[data-state=setup_error]) { color: var(--folder-error); }
 .forensics-list,.forensics-detail { display: grid; gap: .75rem; padding: 1rem; min-width: 0; }
 .forensics-list-heading input { color: inherit; background: transparent; border: 1px solid color-mix(in srgb,currentColor 28%,transparent); border-radius: .5rem; padding: .5rem .65rem; }
 .forensics-table { overflow-x: auto; }
@@ -24,8 +24,8 @@
 .forensics-table :is(td,th) { padding: .65rem .5rem; border-bottom: 1px solid color-mix(in srgb,currentColor 16%,transparent); }
 .forensics-table small { display: block; }
 .forensics-metrics button:nth-child(1) { color:var(--core-text,#cfefff); border-color:color-mix(in srgb,#75c9ff 45%,transparent); }
-.forensics-metrics button:nth-child(2) { color:#c9b1ff; border-color:color-mix(in srgb,#b99aff 48%,transparent); }
-.forensics-metrics button:nth-child(3) { color:#83e1be; border-color:color-mix(in srgb,#63d9aa 48%,transparent); }
+.forensics-metrics button:nth-child(2) { color:var(--core-primary); border-color:color-mix(in srgb,#b99aff 48%,transparent); }
+.forensics-metrics button:nth-child(3) { color:var(--folder-ok); border-color:color-mix(in srgb,#63d9aa 48%,transparent); }
 .forensics-metrics button[data-tone=failed] { background:color-mix(in srgb,#d63459 15%,transparent); border-color:#e87d96; }
 .forensics-metrics button[data-tone=review] { background:color-mix(in srgb,#dc9d29 15%,transparent); border-color:#edbb65; }
 .forensics-status:is([data-state=setup_queued],[data-state=setup_checking],[data-state=checking]) { display:inline-flex; align-items:center; gap:.4rem; }

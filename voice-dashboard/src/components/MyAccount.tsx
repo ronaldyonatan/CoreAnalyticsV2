@@ -34,6 +34,11 @@ interface VoiceSample {
 }
 
 interface MyAccountProps {
+  organization?: {
+    name: string;
+    role: string;
+    changePassword?: (current:string, next:string)=>Promise<void>;
+  };
   open: boolean;
   user: AccountUser | null;
   onClose: () => void;
@@ -112,6 +117,7 @@ function formatProfileDate(value?: string) {
 }
 
 export default function MyAccount({
+  organization,
   open,
   user,
   onClose,
@@ -233,12 +239,26 @@ export default function MyAccount({
       setPasswordError('Konfirmasi password baru tidak sama.');
       return;
     }
+    if (organization && (newPassword.length < 12 || newPassword.length > 128)) {
+      setPasswordError('Gunakan sandi baru sepanjang 12–128 karakter.');
+      return;
+    }
 
     setPasswordBusy(true);
     setPasswordError('');
     setPasswordSuccess('');
 
     try {
+      if (organization) {
+        if (!organization.changePassword) return;
+        await organization.changePassword(currentPassword,newPassword);
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+        setPasswordSuccess('Sandi akun PT berhasil diubah. Silakan masuk kembali.');
+        window.setTimeout(onPasswordChanged, 900);
+        return;
+      }
       const response = await fetch(`${API_BASE}/api/auth/change-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -461,7 +481,9 @@ export default function MyAccount({
           <div className="my-account-identity">
             <div className="my-account-eyebrow">COREANALYTICS · MY ACCOUNT</div>
             <h2>{user.display_name || user.username}</h2>
-            <div className="my-account-username">@{user.username} · {user.auth_method === 'voice' ? 'VOICE LOGIN' : 'PASSWORD LOGIN'}</div>
+            {organization?<div className="my-account-username" style={{overflowWrap:'anywhere',whiteSpace:'normal'}}>
+              {user.username}<br/>{organization.name} · {organization.role}
+            </div>:<div className="my-account-username">@{user.username} · {user.auth_method === 'voice' ? 'VOICE LOGIN' : 'PASSWORD LOGIN'}</div>}
           </div>
           {!embedded && <button type="button" className="my-account-close" onClick={close} disabled={passwordBusy || voiceBusy || recording}>×</button>}
         </header>
@@ -470,20 +492,20 @@ export default function MyAccount({
           <button type="button" className={tab === 'avatar' ? 'active' : ''} onClick={() => setTab('avatar')} disabled={passwordBusy || voiceBusy || recording} aria-current={tab === 'avatar' ? 'page' : undefined}>
             <UserIcon /><span>Profile</span>
           </button>
-          <button type="button" className={tab === 'security' ? 'active' : ''} onClick={() => setTab('security')} disabled={passwordBusy || voiceBusy || recording} aria-current={tab === 'security' ? 'page' : undefined}>
+          {(!organization || organization.changePassword)&&<button type="button" className={tab === 'security' ? 'active' : ''} onClick={() => setTab('security')} disabled={passwordBusy || voiceBusy || recording} aria-current={tab === 'security' ? 'page' : undefined}>
             <LockIcon />
             <span>Account Security</span>
-          </button>
-          <button type="button" className={tab === 'voice' ? 'active' : ''} onClick={() => setTab('voice')} disabled={passwordBusy || voiceBusy || recording} aria-current={tab === 'voice' ? 'page' : undefined}>
+          </button>}
+          {!organization&&<button type="button" className={tab === 'voice' ? 'active' : ''} onClick={() => setTab('voice')} disabled={passwordBusy || voiceBusy || recording} aria-current={tab === 'voice' ? 'page' : undefined}>
             <VoiceIcon />
             <span>Voice Identity</span>
-          </button>
+          </button>}
         </nav>
 
         <div className="my-account-content">
           {tab === 'security' ? (
             <form className="my-account-panel" onSubmit={changePassword}>
-              <div className="my-account-panel-intro"><div className="my-account-section-title">ACCOUNT SECURITY</div><h3>Ubah password</h3><p>Gunakan password baru minimal 8 karakter, dengan huruf besar, huruf kecil, angka, dan karakter khusus.</p></div>
+              <div className="my-account-panel-intro"><div className="my-account-section-title">ACCOUNT SECURITY</div><h3>Ubah password</h3><p>{organization?'Gunakan 12–128 karakter. Setelah sandi akun PT berubah, Anda perlu masuk kembali.':'Gunakan password baru minimal 8 karakter, dengan huruf besar, huruf kecil, angka, dan karakter khusus.'}</p></div>
 
               <label className="my-account-field">
                 <span>Current Password</span>
@@ -515,7 +537,9 @@ export default function MyAccount({
               </div>
             </form>
           ) : tab === 'avatar' ? (
-            <div className="my-account-panel"><div className="my-account-panel-intro"><div className="my-account-section-title">MY ACCOUNT</div><h3>Profile</h3><p>Atur foto atau warna default untuk identitas Anda.</p></div><UserAvatarEditor key={user.user_id} userId={user.user_id} variant="account" userName={user.display_name || user.username}/></div>
+            <div className="my-account-panel"><div className="my-account-panel-intro"><div className="my-account-section-title">MY ACCOUNT</div><h3>Profile</h3><p>{organization?'Foto dan warna profil hanya berlaku di organisasi ini.':'Atur foto atau warna default untuk identitas Anda.'}</p>
+              {organization&&!organization.changePassword&&<p>Kelola sandi dan identitas suara admin internal melalui My Account di Lobby utama.</p>}
+            </div><UserAvatarEditor key={user.user_id} userId={user.user_id} variant="account" userName={user.display_name || user.username}/></div>
           ) : (
             <div className="my-account-panel">
               <div className="my-account-panel-intro"><div className="my-account-section-title">VOICE IDENTITY</div><h3>Identitas suara</h3><p>Verifikasi password untuk melihat atau mendaftarkan profil suara pada akun Anda.</p></div>

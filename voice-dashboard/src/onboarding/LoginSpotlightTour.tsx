@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { dedicated } from '../marketing/dedicated';
 import useSpotlightNarration from './useSpotlightNarration';
 import useSpotlightLanguage, {
   SPOTLIGHT_LANGUAGE_OPTIONS,
@@ -38,7 +39,7 @@ interface LoginSpotlightTourProps {
 
 const STORAGE_KEY = 'core_login_onboarding_v1';
 
-const unified = import.meta.env.VITE_LOCAL_ORGANIZATIONS === 'YES_LOCAL_ONLY';
+const unified = dedicated || import.meta.env.VITE_LOCAL_ORGANIZATIONS === 'YES_LOCAL_ONLY';
 const LOGIN_STEPS: Record<SpotlightLanguage, LoginTourStep[]> = {
   id: [
     { id:'welcome', eyebrow:'COREANALYTICS · AKSES PERTAMA', title:'Selamat datang di CoreAnalytics', description:'Sebelum masuk ke Lobby, kenali tiga jalur akses utama: autentikasi suara, login manual, dan pemulihan password.', target:'[data-tour="login-hud"]', tip:'Tour ini tidak menjalankan proses login. Spotlight hanya memperkenalkan kontrol yang tersedia.' },
@@ -74,7 +75,22 @@ export default function LoginSpotlightTour({
   const ui = SPOTLIGHT_UI[language];
   const steps = LOGIN_STEPS[language];
   const safeStepIndex = Math.min(stepIndex, steps.length - 1);
-  const step = steps[safeStepIndex];
+  const step = { ...steps[safeStepIndex] };
+  if (dedicated && step.id === 'manual-login') {
+    step.description = language === 'id'
+      ? 'Anggota PT Nitrasanata Dharma masuk dengan email kerja @jec.co.id. Untuk akun internal, gunakan username.'
+      : 'PT Nitrasanata Dharma members sign in with their @jec.co.id email. Internal users sign in with a username.';
+    step.tip = language === 'id'
+      ? 'Saat pertama masuk sebagai anggota, ganti sandi sementara dari admin PT dengan sandi pribadi.'
+      : 'On first sign-in, replace the temporary password from your organization admin with a personal password.';
+  }
+  if (dedicated && step.id === 'forgot-password') {
+    step.description = language === 'id'
+      ? 'Untuk akun anggota PT, hubungi admin organisasi. Pemulihan lewat email hanya tersedia untuk akun internal.'
+      : 'Contact your organization admin for help with a PT account. Email recovery is available for internal accounts only.';
+    step.target = '[data-tour="login-manual-form"]';
+    step.tip = undefined;
+  }
 
   const {
     audioEnabled,
@@ -129,6 +145,7 @@ export default function LoginSpotlightTour({
     if (completed || (unified && new URLSearchParams(location.search).get('mode')==='manual')) return;
 
     const timer = window.setTimeout(() => {
+      if (dedicated && document.querySelector('[data-tour="login-manual-form"]')) return;
       setStepIndex(0);
       setActive(true);
     }, 900);

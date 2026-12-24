@@ -45,6 +45,7 @@ export async function requestAnalysis<T>(url:string,signal:AbortSignal,body?:obj
   const res=await fetch(url,{signal,credentials:'include',cache:'no-store',method:body?'POST':'GET',
     headers:body?{'Content-Type':'application/json','X-CSRF-Token':token?decodeURIComponent(token.slice(10)):''}:{},
     body:body?JSON.stringify(body):undefined});
+  if(res.status===429)throw Error('ANALYZE_BUSY');
   const json=await res.json();
   if(!res.ok||json.success!==true)throw Error(json.code||'ANALYZE_UNAVAILABLE');
   return json.data;

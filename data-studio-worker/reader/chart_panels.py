@@ -2,6 +2,35 @@
 import re
 
 
+def profile_filter(column, operator, raw, params):
+    """Match the profile panel's original buckets, including the fallback for NULL."""
+    if operator in ('profile_set','profile_exclude'):
+        import json
+        items = json.loads(raw) if len(raw)<=4096 else None
+        if not isinstance(items,list) or not 1<=len(items)<=8 or not all(x is None or isinstance(x,str) and len(x)<=256 for x in items):
+            raise ValueError('CHART_FILTER_INVALID')
+        params.extend(items)
+        expr = '(' + ' OR '.join(f'CAST({column} AS VARCHAR) IS NOT DISTINCT FROM ?' for _ in items) + ')'
+        expr = 'NOT ' + expr if operator=='profile_exclude' else expr
+        return expr
+    if not isinstance(raw, str) or len(raw) > 512 or '\0' in raw:
+        raise ValueError('CHART_FILTER_INVALID')
+    if operator == 'profile_band':
+        if not re.fullmatch(r'[0-3]:-?[0-9]{1,9}(,\s*-?[0-9]{1,9}){2}', raw):
+            raise ValueError('CHART_FILTER_INVALID')
+        edges = list(map(int, raw[2:].split(',')))
+        if sorted(set(edges)) != edges:
+            raise ValueError('CHART_FILTER_INVALID')
+        params.extend([*edges, int(raw[0])])
+        return 'CASE ' + ' '.join(f'WHEN coalesce({column},0) < ? THEN {i}' for i in range(3)) + ' ELSE 3 END = ?'
+    values = [v.strip().lower() for v in raw.split(',') if v.strip()]
+    if operator not in ('profile_in', 'profile_rest') or not 1 <= len(values) <= 128:
+        raise ValueError('CHART_FILTER_INVALID')
+    params.extend(values)
+    test = f'lower(trim(CAST({column} AS VARCHAR))) IN (' + ','.join('?' for _ in values) + ')'
+    return f'({test}) IS NOT TRUE' if operator == 'profile_rest' else test
+
+
 def panel_query(spec, cols, quote, prefix, table, where, params, numeric):
     panel = spec['panel']
     if not isinstance(panel, dict) or panel.get('type') != spec['chart_type']:
@@ -103,12 +132,50 @@ def panel_query(spec, cols, quote, prefix, table, where, params, numeric):
             SELECT strftime(first_day, '%Y-%m'), 'ytd', (SELECT avg(line_value) FROM daily)
                 FROM period WHERE first_day IS NOT NULL"""
         return sql
-    if panel['type'] != 'profile_mix' or len(panel['groups']) != 2:
+    if panel['type'] != 'profile_mix' or not 1 <= len(panel['groups']) <= 6:
         raise ValueError('CHART_PANEL_INVALID')
     identity = [quote(panel['key'])]
     if panel['scope']:
         identity.append(quote(panel['scope']))
     identity.append(number(spec['dimension']))
+    tabs = panel['groups']
+    if len(tabs) != 2 or any('top' in g or 'categories' in g for g in tabs):
+        edges = list(map(int, panel['breaks'].split(',')))
+        if len(edges) != 3 or sorted(set(edges)) != edges:
+            raise ValueError('CHART_PANEL_INVALID')
+        params.extend(edges)
+        bucket = 'CASE ' + ' '.join(f'WHEN coalesce(k{len(identity)-1},0) < ? THEN {i}' for i in range(3)) + ' ELSE 3 END'
+        dims = ', '.join(f'{expr} AS k{i}' for i,expr in enumerate(identity))
+        fields = ', '.join(f"{quote(g['field'])} AS f{i}" for i,g in enumerate(tabs))
+        keys = ', '.join(f'k{i}' for i in range(len(identity)))
+        sql += f'base AS (SELECT {dims}, {fields} FROM filtered), bands AS (SELECT *, {bucket} AS band FROM base) '
+        queries = []
+        for i,g in enumerate(tabs):
+            # Keep the original joint distinct key when adding automatic/custom tabs.
+            extra = ''.join(f', f{j}' for j,other in enumerate(tabs)
+                            if j != i and 'values' in g and 'values' in other)
+            src = f'(SELECT DISTINCT {keys}, band, f{i} AS category{extra} FROM bands)'
+            if 'top' in g:
+                n = g['top']
+                if type(n) is not int or not 1 <= n <= 8:
+                    raise ValueError('CHART_PANEL_INVALID')
+                queries.append(f"""SELECT band, CASE WHEN pos > {n} THEN '{i}*'
+                    WHEN category IS NULL THEN '{i}~' ELSE '{i}:' || CAST(category AS VARCHAR) END AS tag, SUM(cnt)
+                    FROM (SELECT *, dense_rank() OVER (ORDER BY total DESC,category ASC NULLS LAST) pos
+                    FROM (SELECT band, category, count(*) cnt, sum(count(*)) OVER (PARTITION BY category) total
+                          FROM {src} GROUP BY band, category)) GROUP BY 1,2""")
+            else:
+                value = 'lower(trim(CAST(category AS VARCHAR)))'
+                if 'categories' in g:
+                    if not 1 <= len(g['categories']) <= 8:
+                        raise ValueError('CHART_PANEL_INVALID')
+                    cases = ' '.join(f"WHEN {matches(value,c['values'],True)} THEN '{i}#{j}'" for j,c in enumerate(g['categories']))
+                else:
+                    first = matches(value,g['values'],True)
+                    other = matches(value,g['other'],True) if g['other'].strip() else 'TRUE'
+                    cases = f"WHEN {first} THEN '{i}a' WHEN {other} THEN '{i}b'"
+                queries.append(f"SELECT band, CASE {cases} ELSE '{i}x' END AS tag, COUNT(*) FROM {src} GROUP BY 1,2")
+        return sql + ' UNION ALL '.join(queries)
     identity.extend(quote(group['field']) for group in panel['groups'])
     # Deduplicate the original tuple before bucketization. No identifiers leave the reader.
     sql += 'distinct_rows AS (SELECT DISTINCT ' + ', '.join(

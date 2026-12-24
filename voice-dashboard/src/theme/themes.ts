@@ -1,6 +1,6 @@
 import { spaceLogin, curtainLogin, solarLogin, darkStaticLogin, lightStaticLogin, staticFieldLogin } from './login-config';
 import type { LoginConfiguration } from './login-config';
-import { deepSpaceCharts, daylightCharts, luminousCharts, clinicalCharts } from './renderer-config';
+import { deepSpaceCharts, luminousCharts, clinicalCharts } from './renderer-config';
 import type { ChartRenderers, ScenePalette } from './renderer-config';
 // Vite discovers theme styles automatically: add a CSS file and register metadata below.
 import.meta.glob('./themes/*.css', { eager: true });
@@ -202,6 +202,105 @@ export const CORE_THEMES = {
     environment: 'space',
     login: { ...solarLogin, rootClassName: 'login-solaris-mode login-saturn-mode', gatewayTitle: 'SATURN VEIL GATEWAY', networkLabel: 'RING OBSERVATORY', coreLabel: 'SATURN CORE' },
     three: { renderers: deepSpaceCharts, background:'#100e17', fog:'#2d202a', star:'#ffe2f0', ambientIntensity:.95, floor:'#271b27', gridPrimary:'#f5a9c9', gridSecondary:'#835b73', wall:'#261b27', wallSecondary:'#492d40', wallAccent:'#a45c80' },
+  },
+
+  'crimson-nebula': {
+    id: 'crimson-nebula',
+    name: 'Crimson Nebula',
+    description: 'A burgundy planet with rose-gold orbits in a deep maroon nebula.',
+    icon: '✧',
+    appearance: 'dark',
+    performance: 'immersive',
+    surfaceFamily: 'holographic',
+    environment: 'space',
+    login: {
+      ...solarLogin,
+      rootClassName: 'login-solaris-mode login-crimson-mode',
+      gatewayTitle: 'CRIMSON NEBULA GATEWAY',
+      networkLabel: 'NEBULA OBSERVATORY',
+      coreLabel: 'CRIMSON CORE',
+      starColor: '#ffdecb',
+      coreDirectionalColor: '#fff2ed',
+    },
+    three: {
+      renderers: deepSpaceCharts,
+      background: '#190810',
+      fog: '#35121f',
+      star: '#ffdecb',
+      ambientIntensity: .95,
+      floor: '#2b101b',
+      gridPrimary: '#e8b49a',
+      gridSecondary: '#885665',
+      wall: '#29111a',
+      wallSecondary: '#431827',
+      wallAccent: '#b37b68',
+    },
+  },
+
+  'aureum-eclipse': {
+    id: 'aureum-eclipse',
+    name: 'Helios Crown',
+    description: 'A pearl planet crowned in gold, surrounded by sunlit nebulae and stardust.',
+    icon: '◐',
+    appearance: 'light',
+    performance: 'immersive',
+    surfaceFamily: 'daylight',
+    environment: 'space',
+    login: {
+      ...solarLogin,
+      rootClassName: 'login-solaris-mode login-aureum-mode',
+      gatewayTitle: 'HELIOS CROWN GATEWAY',
+      networkLabel: 'SOLAR OBSERVATORY',
+      coreLabel: 'HELIOS CORE',
+      starColor: '#cf9132',
+      coreDirectionalColor: '#ffedc2',
+    },
+    three: {
+      renderers: clinicalCharts,
+      background: '#fffdf6',
+      fog: '#eae6dd',
+      star: '#d19938',
+      ambientIntensity: 1.2,
+      floor: '#f2eee6',
+      gridPrimary: '#966324',
+      gridSecondary: '#d2be9f',
+      wall: '#fffdf7',
+      wallSecondary: '#eef1f5',
+      wallAccent: '#b88227',
+    },
+  },
+
+  'lyra-dawn': {
+    id: 'lyra-dawn',
+    name: 'Lyra Dawn',
+    description: 'First light over a rotating planet, framed by pink clouds and a violet starfield.',
+    icon: '✴',
+    appearance: 'light',
+    performance: 'immersive',
+    surfaceFamily: 'daylight',
+    environment: 'space',
+    login: {
+      ...solarLogin,
+      rootClassName: 'login-solaris-mode login-lyra-mode',
+      gatewayTitle: 'LYRA DAWN GATEWAY',
+      networkLabel: 'LYRA OBSERVATORY',
+      coreLabel: 'LYRA CORE',
+      starColor: '#ffe5ed',
+      coreDirectionalColor: '#fff2de',
+    },
+    three: {
+      renderers: clinicalCharts,
+      background: '#fff9fc',
+      fog: '#f4e8f0',
+      star: '#ae4977',
+      ambientIntensity: 1.2,
+      floor: '#f6eaf2',
+      gridPrimary: '#953f71',
+      gridSecondary: '#dac0d2',
+      wall: '#fffafd',
+      wallSecondary: '#f1eaf6',
+      wallAccent: '#c16188',
+    },
   },
 
   'jec-horizon': {

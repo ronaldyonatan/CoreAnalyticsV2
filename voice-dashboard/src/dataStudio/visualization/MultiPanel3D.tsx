@@ -1,3 +1,4 @@
+import {useChartRotation} from '../../components/ChartRotation';
 import {useMemo, useState} from 'react';
 import {Canvas} from '@react-three/fiber';
 import {Html, Line, OrbitControls} from '@react-three/drei';
@@ -77,11 +78,38 @@ function PieBars({panel,rows,rotate}:{panel:PieConfig;rows:ChartResultRow[];rota
  <OrbitControls enablePan enableDamping autoRotate={rotate} autoRotateSpeed={.4} target={[0,2,0]} minDistance={8} maxDistance={45}/></>;
 }
 export function MultiPanel3D({panel,rows,points,title,controls,close,pieStyle='bars'}:{panel:CalendarConfig|PieConfig;rows:ChartResultRow[];points?:Point[];title:string;controls?:React.ReactNode;close:()=>void;pieStyle?:'bars'|'pie'}) {
- const [rotate,setRotate]=useState(()=>!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+ const [rotate,setRotate]=useChartRotation(()=>!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
  const negative=useMemo(()=>panel.type==='calendar_combo' ? (points??[]).some(p=>p.bar0<0 || p.bar1<0 || p.line<0) : rows.some(r=>(r.value??0)<0),[panel,points,rows]);
- if(negative)return <div role="status" className="cl-three-error">Nilai negatif belum didukung dalam tampilan 3D. Pilih 2D. {controls}<button type="button" onClick={close}>Tutup</button></div>;
+ if(negative)return <div role="status" className="cl-three-error">Nilai negatif belum didukung dalam tampilan 3D. Pilih 2D. {controls}<button type="button" data-folder-close="" onClick={close}>Tutup</button></div>;
  const labels=panel.type==='calendar_combo'?[...panel.bars,panel.line].map(m=>({label:m.label,color:m.color})):Array.from(pieCategoryColors(panel,rows),([label,color])=>({label,color}));
- return <div className="cl-three-wrap"><div className="cl-three-header"><strong>{title}</strong><div><button type="button" onClick={()=>setRotate(!rotate)}>Auto Rotate {rotate?'ON':'OFF'}</button>{controls}<button type="button" onClick={close} aria-label="Tutup 3D">×</button></div></div>
+ return <div className="cl-three-wrap"><div className="cl-three-header"><strong>{title}</strong><div><button type="button" onClick={()=>setRotate(!rotate)}>Auto Rotate {rotate?'ON':'OFF'}</button>{controls}<button type="button" data-folder-close="" onClick={close} aria-label="Tutup 3D">×</button></div></div>
  <div className="cl-three-body"><Canvas camera={{position:[0,6,panel.type!=='calendar_combo' && (panel.metrics.length>4 || (pieStyle==='bars' && panel.metrics.length>3)) ? 24 : 15],fov:42}} dpr={[1,1.5]}><color attach="background" args={['#071426']}/>{panel.type==='calendar_combo'?<CalendarScene points={points??[]} panel={panel} rotate={rotate}/>:pieStyle==='bars'?<PieBars panel={panel} rows={rows} rotate={rotate}/>:<PieScene panel={panel} rows={rows} rotate={rotate}/>}</Canvas></div>
  <div className="cl-three-legend">{labels.map((l,i)=><span key={i}><i style={{background:l.color}}/>{'label' in l?l.label:''}</span>)}{panel.type!=='calendar_combo' && pieStyle==='bars' && <small>Skala persentase sama untuk semua metrik</small>}<small>Geser untuk memutar · scroll untuk zoom</small></div></div>;
+}
+
+import {profileSeries,type ProfileConfig} from './panelConfig';
+
+export function Profile3D({panel,rows,tab,setTab,title,controls}:{panel:ProfileConfig;rows:ChartResultRow[];tab:number;setTab:(n:number)=>void;title:string;controls:React.ReactNode}){
+ const [rotate,setRotate]=useChartRotation(()=>!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+ const {bands,slices,total}=profileSeries(rows,panel,tab);
+ const scale=4/Math.max(1,...bands.map(b=>b.count));
+ return <div className="cl-three-wrap" style={{display:'flex',flexDirection:'column'}}>
+  <div className="cl-three-header"><strong>{title}</strong><div><button type="button" onClick={()=>setRotate(!rotate)}>Auto Rotate {rotate?'ON':'OFF'}</button>{controls}</div></div>
+  <div className="cl-segments" style={{alignSelf:'center'}}>{panel.groups.map((g,i)=><button type="button" key={i} aria-pressed={i===tab} onClick={()=>setTab(i)}>{g.label}</button>)}</div>
+  <div className="cl-three-body" style={{flex:1,minHeight:0}}>
+    {total?<Canvas camera={{position:[0,4,12],fov:40}} dpr={[1,1.5]}>
+      <ambientLight intensity={1.2}/><directionalLight position={[4,9,6]} intensity={2}/>
+      <Ring values={slices} x={-2.5} title={panel.groups[tab].label} donut/>
+      <Html position={[2,3.9,0]} center><span className="cl-three-tick">{panel.distribution}</span></Html>
+      {bands.map((b,i)=><group key={i} position={[.5,3.1-i*.88,0]}>
+        <Html position={[-.5,0,0]} center><span className="cl-three-tick">{b.label}</span></Html>
+        {b.values.map((n,j)=>n>0?<mesh key={j} position={[(b.values.slice(0,j).reduce((a,v)=>a+v,0)+n/2)*scale,0,0]}>
+          <boxGeometry args={[n*scale,.4,.42]}/><meshStandardMaterial color={slices[j].color}/></mesh>:null)}
+        <Html position={[b.count*scale+.55,0,0]} center><span className="cl-three-tick">{fmt(b.count)}</span></Html>
+      </group>)}
+      <OrbitControls enableDamping autoRotate={rotate} autoRotateSpeed={.4} target={[0,2,0]} minDistance={6} maxDistance={30}/>
+    </Canvas>:<span>Tidak ada data</span>}
+  </div>
+  <div className="cl-three-legend">{slices.map((s,i)=><span key={i}><i style={{background:s.color}}/>{s.name} · {fmt(s.value)}</span>)}</div>
+ </div>;
 }

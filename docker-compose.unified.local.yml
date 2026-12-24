@@ -5,15 +5,31 @@ services:
       default: {}
       studio-bridge: {}
     environment:
+      STUDIO_FILE_SOURCE_ROOT: /srv/cora-inputs
+      STUDIO_FILE_WORKER_GROUP: "185"
       CORE_LOCAL_STUDIO_BRIDGE: YES_LOCAL_ONLY
     volumes:
+      - csv-inputs:/srv/cora-inputs
+      - ./voice-auth-backend/app/services/studio_dashboard_designer.py:/app/app/services/studio_dashboard_designer.py:ro
+      - ./voice-auth-backend/app/services/studio_chart_query.py:/app/app/services/studio_chart_query.py:ro
+      - ./voice-auth-backend/app/studio_native_runtime.py:/app/app/studio_native_runtime.py:ro
+      - ./voice-auth-backend/app/routes/c1_studio_native_pipeline_draft_api.py:/app/app/routes/c1_studio_native_pipeline_draft_api.py:ro
+      - ./voice-auth-backend/app/services/studio_file_sources.py:/app/app/services/studio_file_sources.py:ro
       - ./.release-backups/unified-local/bridge:/run/tenant-services:ro
       - ${CORE_LOCAL_QUERY_POLICY:-./scripts/unified-studio/empty-sql-logins.json}:/run/studio/sql-query-logins.json:ro
   studio-worker:
+    environment:
+      STUDIO_FILE_SOURCE_ROOT: /srv/cora-inputs
     image: coreanalytics-studio-worker:sql-policy-local
     volumes:
+      - csv-inputs:/srv/cora-inputs:ro
+      - ./voice-auth-backend/app/services/studio_native_pipeline_dispatcher.py:/app/app/services/studio_native_pipeline_dispatcher.py:ro
+      - ./voice-auth-backend/app/services/studio_native_query_policy.py:/app/app/services/studio_native_query_policy.py:ro
       - ${CORE_LOCAL_QUERY_POLICY:-./scripts/unified-studio/empty-sql-logins.json}:/run/studio/sql-query-logins.json:ro
 networks:
   studio-bridge:
     external: true
     name: ca-local-studio-bridge
+
+volumes:
+  csv-inputs: {}

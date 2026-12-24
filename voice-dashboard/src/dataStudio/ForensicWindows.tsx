@@ -89,6 +89,12 @@ export default function ForensicWindows({url,generation,load,refresh}:Props) {
   const running=run && ['queued','reading','checking','merging'].includes(run.stage);
   const failed=run && ['failed','error','cancelled'].includes(run.stage);
   return <section className="fw-schedule" aria-label="Jadwal pembaruan dan pemeriksaan">
+    <details className="fh-fold">
+    <summary>Jadwal Forensics · 12 bulan terakhir
+      <span data-tone={data.enabled?'ready':'attention'}>{data.enabled?'Aktif':'Dijeda'}</span>
+      {run&&<span data-tone={failed?'error':running?'checking':''}>{stages[run.stage]||run.stage}</span>}
+    </summary>
+    <div className="fh-schedule-body">
     <header><div><h3>Jadwal Forensics <span data-on={data.enabled}>{data.enabled?'Aktif':'Dijeda'}</span></h3>
       <p>Waktu Indonesia Barat · {active?'Status diperbarui otomatis setiap 4 detik.':'Data di luar periode tetap tersimpan.'}</p></div>
       {data.can_manage && <button className="datasets-action" type="button" disabled={sending}
@@ -118,5 +124,6 @@ export default function ForensicWindows({url,generation,load,refresh}:Props) {
         </div>
       </article>
     </div>
+    </div></details>
   </section>;
 }

@@ -19,8 +19,76 @@
 .core-shared-universe-atmosphere :is(.venus-atmosphere-stardust, .solar-ember-stars, .supernova-stars, .saturn-atmosphere__stars) { display: none; }
 html[data-theme] .core-universe-scene :is(.lobby-command-workspace, .studio-universe-workspace, .ea-shell) { background: transparent; }
 .core-universe-scene .ea-atmosphere::after { display: none; }
-html:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="jec-skywave"], [data-theme="saturn-veil"]) .core-universe-scene .ea-stars { background-image: none; }
-html:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="jec-skywave"], [data-theme="saturn-veil"]) .core-universe-scene .ea-stars i:last-child { display: none; }
+html:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="jec-skywave"], [data-theme="saturn-veil"], [data-theme="crimson-nebula"],[data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .core-universe-scene .ea-stars { background-image: none; }
+html:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="jec-skywave"], [data-theme="saturn-veil"], [data-theme="crimson-nebula"],[data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .core-universe-scene .ea-stars i:last-child { display: none; }
+
+/* Lobby and Data Studio use the same hit areas. Feather the fill and the
+   hairline separately so only the icon end has a well-defined edge. */
+[data-theme="crimson-nebula"] .studio-command-stage {
+  --orbit-surface: 48, 9, 24;
+  --orbit-sheen: 240, 170, 144;
+  --orbit-ink: #fff3ed;
+  --orbit-line: #fac39e;
+  --orbit-detail: #efd4ce;
+  --orbit-shadow: #2007124a;
+}
+[data-theme="aureum-eclipse"] .studio-command-stage {
+  --orbit-surface: 255, 254, 248;
+  --orbit-sheen: 186, 131, 40;
+  --orbit-ink: #102840;
+  --orbit-line: #764708;
+  --orbit-detail: #334a60;
+  --orbit-shadow: #47321017;
+}
+/* In stacked menus the planet sits above the cards, clear of the login form. */
+.studio-command-stage .studio-orb-area :is(.aureum-core, .lyra-core, .crimson-core) { opacity: 1; }
+html:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"], [data-theme="crimson-nebula"]) .studio-command-stage .studio-command-card {
+  isolation: isolate;
+  border: 1px solid transparent;
+  border-radius: 19px;
+  background: transparent;
+  color: var(--orbit-ink);
+  box-shadow: none;
+}
+html:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"], [data-theme="crimson-nebula"]) .studio-command-stage .studio-command-card::before {
+  z-index: -1;
+  inset: 0;
+  width: auto;
+  height: auto;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 13% 10%, rgba(var(--orbit-sheen),.14), transparent 65%),
+    linear-gradient(105deg, rgba(var(--orbit-surface),.78), rgba(var(--orbit-surface),.66) 58%, rgba(var(--orbit-surface),.24));
+  box-shadow: inset 0 1px rgba(var(--orbit-sheen),.28),inset 1px 0 rgba(var(--orbit-sheen),.18),
+              inset 0 -1px rgba(var(--orbit-sheen),.12),0 7px 18px -9px var(--orbit-shadow);
+  mask-image: linear-gradient(90deg, black 46%,rgba(0,0,0,.83) 76%,transparent);
+  opacity: .86;
+  transition: opacity .22s ease;
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"],[data-theme="crimson-nebula"]) .studio-command-stage .studio-command-card::after {
+  inset: -24% -10%;
+  opacity: .48;
+  animation: none;
+  background: radial-gradient(ellipse,rgba(var(--orbit-surface),.84) 5%,transparent 72%);
+  transition: opacity .22s ease;
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"],[data-theme="crimson-nebula"]) .studio-command-stage .studio-command-card:is(:hover,:focus-visible)::before,
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"],[data-theme="crimson-nebula"]) .studio-command-stage .studio-command-card:is(:hover,:focus-visible)::after {
+  opacity: 1;
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"],[data-theme="crimson-nebula"]) .studio-command-stage .studio-command-node-icon {
+  color: var(--orbit-line);
+  background: radial-gradient(circle at 32% 23%, rgba(var(--orbit-surface),.55),rgba(var(--orbit-sheen),.16));
+  border-color: rgba(var(--orbit-sheen),.55);
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"],[data-theme="crimson-nebula"]) .studio-command-stage .studio-command-card-copy strong {
+  color: var(--orbit-ink);
+  letter-spacing: .01em;
+}
+:is([data-theme="aureum-eclipse"], [data-theme="lyra-dawn"], [data-theme="crimson-nebula"]) .studio-command-stage .studio-command-card-copy > :is(.studio-node-index, small) {
+  color: var(--orbit-detail);
+}
 
 /* Keep the drift of the large colored layers inside a bounded viewport. */
 .core-shared-sky-layer :is(.supernova-nebula, .supernova-dust, .saturn-atmosphere__haze) {
@@ -29,7 +97,7 @@ html:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="jec-skyw
   mask-image: none;
   animation: core-workspace-sky-drift 65s ease-in-out infinite alternate;
 }
-html:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="jec-skywave"], [data-theme="saturn-veil"]) .core-universe-scene :is(.studio-command-card, .studio-header-button) {
+html:is([data-theme="solaris"], [data-theme="lunar-dawn"], [data-theme="jec-skywave"], [data-theme="saturn-veil"], [data-theme="crimson-nebula"],[data-theme="aureum-eclipse"], [data-theme="lyra-dawn"]) .core-universe-scene :is(.studio-command-card, .studio-header-button) {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }

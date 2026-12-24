@@ -1,0 +1,160 @@
+/* A portal can be a sibling of the workspace. Keep the palette at the root
+   so a second dialog inherits the selected sky, even in the browser top layer. */
+html[data-appearance="dark"] {
+  --folder-dim: color-mix(in srgb, var(--core-bg) 36%, rgb(0 0 0 / 48%));
+  --folder-shadow: 0 16px 42px rgb(0 0 0 / 32%);
+  --folder-glass:
+    radial-gradient(ellipse 60% 60% at 100% 0%, color-mix(in srgb, var(--core-primary) 10%, transparent), transparent 85%),
+    linear-gradient(145deg, var(--core-surface-strong), transparent),
+    color-mix(in srgb, var(--core-bg) 94%, transparent);
+}
+
+html[data-theme] {
+  --folder-decorated: var(--folder-motif, none) right top / min(42%, 248px) auto no-repeat, var(--folder-glass);
+  --folder-menu: linear-gradient(140deg, color-mix(in srgb, var(--core-primary) 7%, transparent), transparent 78%),
+    linear-gradient(var(--core-surface-strong), var(--core-surface-strong)), var(--core-bg);
+  --folder-ok: var(--core-success-text, #78e4b9);
+  --folder-caution: var(--core-warning-text, #ffd184);
+  --folder-error: var(--core-danger-text, #ffa8b5);
+}
+html[data-appearance="light"] {
+  --folder-ok: var(--core-success-text, #086647);
+  --folder-caution: var(--core-warning-text, #97410a);
+  --folder-error: var(--core-danger-text, #a51d44);
+}
+
+/* The dashboard input recipe also matches portal fields and uses important
+   styles. Supply the local palette without changing the published dashboard. */
+html[data-appearance="light"] :where(.studio-window, dialog, .management-themed-root, .ownership-popover,
+    .ea-calendar-portal, .ca-chart-settings-overlay, .dd-settings-backdrop, .dd-filter-dialog-backdrop,
+    .explorer-filter-panel, .ca-clock-menu, .sql-workbench-overlay) {
+  --dashboard-daylight-daily-themed-input-select-input-background-color: var(--core-control);
+  --dashboard-daylight-daily-themed-input-select-input-border-tint: var(--core-border);
+  --dashboard-daylight-daily-themed-input-select-input-foreground: var(--core-text);
+}
+html[data-appearance="light"] .studio-window {
+  --u-facet-primary-strong-top: color-mix(in srgb, var(--core-primary-strong) 90%, var(--core-text));
+  --u-facet-primary-strong-bottom: color-mix(in srgb, var(--core-primary-strong) 76%, var(--core-text));
+  --u-facet-primary-contrast: #fff;
+}
+
+/* Studio's legacy editors and body-level portals share one palette.
+   Scope generic aliases to those forms, never to a published dashboard. */
+html[data-theme] :where(.studio-window, .studio-dense-overlay, .ca-chart-library, .dd-shell:not(.dd-shell-viewer),
+    .sql-workbench, .ca-storage-delete-dialog, .ownership-popover, .explorer-filter-panel, .ca-clock-menu,
+    .cl-panel-modal, .studio-archive-confirmation, .dataset-pdp-picker-dialog, .datasets-schedule-dialog) {
+  --studio-surface: var(--core-bg);
+  --studio-panel: var(--core-surface-strong);
+  --studio-bg: var(--core-bg);
+  --studio-accent: var(--core-primary);
+  --studio-info: var(--core-primary-strong);
+  --studio-text: var(--core-text);
+  --studio-muted: var(--core-text-secondary);
+  --studio-border: var(--core-border);
+  --studio-danger: var(--folder-error);
+  --studio-warning: var(--folder-caution);
+  --studio-success: var(--folder-ok);
+  --surface-card: var(--core-surface-strong);
+  --surface-raised: var(--core-panel);
+  --surface-primary: var(--core-bg);
+  --text-primary: var(--core-text);
+  --text-secondary: var(--core-text-secondary);
+  --ds-text-muted: var(--core-text-secondary);
+  --ds-border: var(--core-border);
+  --ds-accent: var(--core-primary);
+  --ds-surface: var(--core-panel);
+}
+
+/* One shade per modal layer, including native dialogs opened from a portal.
+   Full-screen slides and dashboard previews keep their own stage lighting. */
+html[data-theme] dialog:is(.ea-folder-dialog,.ea-qa-dialog,.ea-delete-dialog,.ds-release-dialog,
+  .ca-alert-modal,.ca-core-dialog,.du-guide,.dhc,.impact-dialog,.dataset-pdp-picker-dialog,
+  .forensics-audit-dialog,.ca-storage-delete-dialog,.studio-archive-confirmation,.cl-panel-modal,
+  .pd-modal:not(.pd-show),.th-read,.dd-html-dialog,.ca-chart-imported-preview)::backdrop,
+html[data-theme] :is(.studio-window-overlay,.datasets-schedule-overlay,.studio-dense-overlay,
+  .ca-storage-delete-overlay,.sql-workbench-overlay,.ca-chart-settings-overlay,.dd-filter-dialog-backdrop,
+  .dd-settings-backdrop,.ea-calendar-dialog-backdrop,.my-account-backdrop) {
+  background: var(--folder-dim);
+  backdrop-filter: blur(5px);
+}
+
+/* Motif is painted behind the content. Offset the origin on clipped folders
+   so the seal starts at the fold. No overlay or hit area on the form. */
+html[data-theme] :is(.studio-window-overlay > .studio-window, .ea-shell dialog.ea-folder-dialog, .ea-shell .ea-qa-dialog,
+    .ea-delete-dialog, .ea-calendar-dialog, .ds-release-dialog, .ca-alert-modal, .ca-dialog-panel,
+    .du-guide, .dhc, .impact-dialog, .dataset-pdp-picker-dialog, .forensics-audit-dialog,
+    .studio-archive-confirmation, .cl-panel-modal, .pd-modal:not(.pd-show), .th-read,
+    .ca-storage-delete-dialog, .datasets-schedule-dialog, .ca-chart-settings-modal,
+    .ca-chart-imported-preview, .ca-chart-table-dialog, .dd-html-dialog, .dd-filter-dialog,
+    .dd-settings-dialog, .sql-workbench.is-expanded, .my-account-overlay .my-account-shell) {
+  background: var(--folder-decorated);
+  color: var(--core-text);
+  border-color: var(--core-border-strong);
+  box-shadow: var(--folder-shadow);
+}
+
+html[data-theme] :is(.studio-window-overlay > .studio-window, .ea-shell dialog.ea-folder-dialog, .ea-shell .ea-qa-dialog,
+    .ds-release-dialog, .dd-settings-dialog, .dd-filter-dialog, .dd-html-dialog, .ca-chart-settings-modal,
+    .ca-chart-table-dialog, .forensics-audit-dialog, .ca-alert-modal, .dhc, .impact-dialog) {
+  background-position: right top var(--lip, 36px), 0 0, 0 0, 0 0;
+}
+
+/* The folder already provides the glass. Avoid a second opaque layer or
+   blur over the ornament when an account or member list is embedded. */
+html[data-theme] .lobby-folder-management :is(.user-management-root, .group-management-root):not(.management-floating-surface,.management-overlay) {
+  background: transparent !important;
+}
+html[data-theme] .lobby-account-folder .my-account-embedded .my-account-shell.is-refined-account {
+  backdrop-filter: none;
+}
+
+/* These components also use important utilities from the original drawers. */
+html[data-appearance="dark"] .management-themed-root [class*="bg-[#"]:not(.management-overlay,.management-modal,.management-drawer,.management-floating-surface) {
+  background-color: color-mix(in srgb, var(--core-control) 80%, transparent);
+}
+html[data-theme] .management-themed-root .management-overlay,
+html[data-theme] .management-themed-root.management-overlay {
+  background: var(--folder-dim) !important;
+}
+html[data-theme] .management-themed-root :is(.management-modal,.management-drawer),
+html[data-theme] .studio-dense-overlay .studio-dense-dialog {
+  background: var(--folder-decorated) !important;
+  color: var(--core-text) !important;
+  border-color: var(--core-border-strong) !important;
+  box-shadow: var(--folder-shadow) !important;
+}
+
+html[data-theme] :is(.ea-calendar-menu, .ea-calendar-preview, .ea-task-person-picker, .ea-related-picker,
+    .ea-org-picker, .ea-chat-picker, .ownership-popover-portal, .explorer-filter-panel,
+    .dd-context-menu, .universe-quick-menu, .lobby-more-panel, .ds-theme-menu, .datasets-picker-menu) {
+  background: var(--folder-menu);
+  color: var(--core-text);
+  border-color: var(--core-border);
+  box-shadow: var(--folder-shadow);
+}
+html[data-theme] .management-floating-surface {
+  background: var(--folder-menu) !important;
+  box-shadow: var(--folder-shadow) !important;
+}
+
+/* Text-entry fields only. Retain color swatches, selection, sliders,
+   schedule indicators, invalid states and keyboard focus outlines. */
+html[data-theme] :is(.studio-window, .ea-folder-dialog, .ea-calendar-dialog, .ca-alert-modal, .dhc,
+    .dd-settings-dialog, .dd-filter-dialog, .ca-chart-settings-modal, .pd-modal, .ownership-popover,
+    .studio-archive-confirmation, .ca-storage-delete-dialog, .studio-dense-dialog, .datasets-schedule-dialog)
+  :is(select,textarea,input:where(:not([type]),[type=text],[type=search],[type=email],[type=password],[type=number],[type=date],[type=time])):not(:disabled,[aria-invalid=true]) {
+  color: var(--core-text);
+  background-color: var(--core-control);
+  caret-color: var(--core-primary-strong);
+}
+html[data-theme] :is(.studio-window,.ea-shell,dialog,.management-themed-root,.ownership-popover,.ca-chart-library,.dd-shell)
+  :is(input[type=checkbox], input[type=radio], input[type=range]) {
+  accent-color: var(--core-primary);
+}
+html[data-theme] :is(.studio-window,.ea-shell,dialog,.management-themed-root,.ownership-popover,.ca-chart-library,.dd-shell) select option {
+  background: var(--core-surface-strong);
+  color: var(--core-text);
+}
+@media (forced-colors: active), print {
+  html[data-theme] { --folder-decorated: Canvas; }
+}

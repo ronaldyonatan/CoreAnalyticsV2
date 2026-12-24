@@ -493,7 +493,7 @@
   background: var(--v5-accent) !important;
   color: var(--core-on-primary, var(--v5-base, #082630)) !important;
 }
-.studio-window[data-aurora-deck="v5"] .ca-scheduler :is(.ca-scheduler-section, .ca-scheduler-form) {
+.studio-window[data-aurora-deck="v5"] .ca-scheduler :is(.ca-scheduler-section, .ca-scheduler-form):where(:not(.studio-dense-dialog, .datasets-schedule-dialog *)) {
   border: 0 !important;
   border-radius: 18px !important;
   background: linear-gradient(142deg,

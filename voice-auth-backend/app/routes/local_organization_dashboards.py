@@ -26,11 +26,12 @@ def check_document(doc):
     return doc
 
 
-def visible_fields(chart, doc):
+def visible_fields(chart, doc, published=()):
     names = {f['name'] for f in chart['fields']}
     if doc is None:
         return names, names
-    # Only the published drill levels and explicitly linked targets are interactive.
+    # Never allow the client to nominate a source column. Infer filter-only
+    # fields from dimensions already published on this same dashboard.
     cfg = chart['config']
     dimensions = {cfg['group']}
     targets = set()
@@ -40,14 +41,30 @@ def visible_fields(chart, doc):
             targets.add(card['id'])
     filters = {m['target_column'] for c in doc['cards'] for m in c['mappings']
                if m['target_card_id'] in targets}
+    mode = doc.get('cross_filter', 'auto')
+    if targets and mode in ('auto', 'dataset'):
+        sources = {c['id']: c for c in published}
+        schema = {f['name']: f['type'] for f in chart['fields']}
+        for card in doc['cards']:
+            source = sources.get(card['chart_id'])
+            if not source or card['mappings'] or (card['id'] in targets and len(targets) == 1):
+                continue
+            if mode == 'dataset' and source['asset'] != chart['asset']:
+                continue
+            types = {f['name']: f['type'] for f in source['fields']}
+            for name in [source['config']['group'], *card['drill_path']]:
+                matches = [n for n in schema if n.strip().lower() == name.strip().lower()]
+                target = name if name in schema else matches[0] if len(matches) == 1 else None
+                if target and name in types and types[name] == schema[target]:
+                    filters.add(target)
     return dimensions & names, (filters | dimensions) & names
 
 
-def aggregate(org, chart, doc, body):
+def aggregate(org, chart, doc, body, published=()):
     folder = ROOT / org.hex
     if folder.is_symlink():
         raise Problem('STORAGE', 503)
-    dimensions, allowed = visible_fields(chart, doc)
+    dimensions, allowed = visible_fields(chart, doc, published)
     group = field(body, 'dimension', 100)
     if group not in dimensions:
         raise Problem('FORBIDDEN', 403)
@@ -102,10 +119,22 @@ def dashboard(db, key, org, body):
     if result is None:
         raise Problem('DASHBOARD_VERSION_CONFLICT',409)
     if op in ('edit-data','view-data'):
-        return aggregate(org, result['charts'][0], result['document'], body)
+        chart, doc = result['charts'][0], result['document']
+        published = ()
+        if op == 'view-data' and doc and doc.get('cross_filter') != 'manual' and body.get('filters'):
+            # view-data pins the published revision and authorizes the target.
+            # Fetch the linked charts via the same scoped Library permission.
+            view = db.execute('SELECT ca_saas.local_dashboard(%s,%s,%s,%s)',
+                              (key,slug,'view',Jsonb({'id':args['id']}))).fetchone()[0]
+            if not view or view['revision'] != args['revision']:
+                raise Problem('DASHBOARD_VERSION_CONFLICT',409)
+            published = view['charts']
+        return aggregate(org, chart, doc, body, published)
+    published_fields = {c['id']:visible_fields(c,result['document'],result['charts'])
+                        for c in result.get('charts', []) if op == 'view'}
     for chart in result.get('charts', []):
         del chart['snapshot']
         if op=='view':
-            dimensions, filters = visible_fields(chart, result['document'])
+            dimensions, filters = published_fields[chart['id']]
             chart['fields'] = [c for c in chart['fields'] if c['name'] in dimensions | filters]
     return result

@@ -2,6 +2,7 @@ import type { ChartConfig, ChartKind, ChartProperties, ChartResultRow } from './
 
 type Metric = {label:string; color:string; field:string};
 type Stack = Metric & {match:string; values:string};
+export type ProfileGroup=Split | {field:string;label:string;top:number} | {field:string;label:string;categories:{label:string;color:string;values:string}[]};
 type Split = {
   field:string; label:string; values:string; other:string;
   first:string; second:string; shortA:string; shortB:string; colorA:string; colorB:string;
@@ -12,7 +13,7 @@ export type CalendarConfig = {
 };
 export type ProfileConfig = {
   type:'profile_mix'; key:string; scope:string; breaks:string;
-  unit:string; subtitle:string; distribution:string; groups:Split[];
+  unit:string; subtitle:string; distribution:string; groups:ProfileGroup[];
 };
 export type SliceMetric = {
   label:string; aggregate:'sum'|'count'|'distinct'; field:string;
@@ -28,6 +29,13 @@ export type PanelPeriod = {
   load:(month:string, ytd:boolean, signal:AbortSignal)=>Promise<ChartResultRow[]>;
 };
 export type PanelViewer = {mode:'2d'|'3d'; close:()=>void};
+
+export function fullscreenFilters(type:PanelConfig['type'], properties?:ChartProperties) {
+  const cumulative=type==='profile_mix'||type==='donut'||type==='pie';
+  const daily=type==='calendar_combo' && (properties?.calendarGrain??'day')==='day';
+  return {month:(cumulative||daily)&&properties?.showFullscreenMonth!==false,
+    ytd:cumulative&&properties?.showFullscreenYtd!==false};
+}
 
 export function supportsPanel3D(panel?:PanelConfig, properties?:ChartProperties) {
   void properties;
@@ -107,9 +115,21 @@ export function panelIssue(config:ChartConfig, columns:{name:string; type:string
     if(!type(p.key) || (p.scope && !type(p.scope))) return 'Pilih identitas unik dan periksa kolom lingkup.';
     const breaks = p.breaks.split(',').map(Number);
     if(!/^-?\d{1,9}(,\s*-?\d{1,9}){2}$/.test(p.breaks) || !(breaks[0]<breaks[1] && breaks[1]<breaks[2])) return 'Isi tiga batas bilangan bulat yang menaik, misalnya 25,45,66.';
-    if(!p.distribution.trim() || p.groups.some(g=>!type(g.field) || !split(g.values).length ||
-      [g.first,g.second,g.label,g.shortA,g.shortB].some(v=>!v.trim()))) return 'Lengkapi label, kolom dan nilai kelompok pada kedua tab.';
-    if(p.groups.some(g=>split(g.values).some(v=>split(g.other).includes(v)))) return 'Nilai A dan B harus berbeda.';
+    if(!p.distribution.trim()||!p.groups.length||p.groups.length>6)return 'Isi judul distribusi dan pilih 1–6 tab.';
+    for(const g of p.groups){
+      if(!g.label.trim()||!type(g.field))return 'Lengkapi judul dan kolom setiap tab.';
+      if('top' in g){
+        if(!Number.isInteger(g.top)||g.top<1||g.top>8)return 'Pilih 1–8 kategori utama.';
+      }else if('categories' in g){
+        const values=g.categories.flatMap(c=>split(c.values));
+        if(!g.categories.length||g.categories.length>8||g.categories.some(c=>!c.label.trim()||!split(c.values).length)||
+          new Set(values).size!==values.length||new Set(g.categories.map(c=>c.label.trim().toLowerCase())).size!==g.categories.length)
+          return 'Isi label dan nilai unik untuk setiap kategori.';
+      }else{
+        if(!split(g.values).length||[g.first,g.second,g.shortA,g.shortB].some(v=>!v.trim()))return 'Lengkapi label dan nilai kategori.';
+        if(split(g.values).some(v=>split(g.other).includes(v)))return 'Nilai A dan B harus berbeda.';
+      }
+    }
   } else {
     if(!type(config.dimension)) return 'Pilih kategori bersama untuk semua metrik.';
     if(!p.metrics.length || p.metrics.length>8) return 'Pilih 1–8 metrik.';
@@ -210,4 +230,38 @@ export function calendarData(rows:ChartResultRow[], p:CalendarConfig) {
   const label=date.toLocaleDateString('en-US',{month:'long',timeZone:'UTC'});
   return {data, period, month:label, date:label+'-'+period.slice(2,4),
     current:count?(sum/count).toFixed(2):'—', ytd:summary?.value==null?'—':(summary.value/p.divisor).toFixed(2)};
+}
+
+export const profileColors=['#818cf8','#ec4899','#22d3ee','#34d399','#fbbf24','#c084fc','#fb8364','#60a5fa'];
+export function profileSeries(rows:ChartResultRow[],p:ProfileConfig,tab:number){
+  const g=p.groups[tab], prefix=String(tab);
+  const counts=new Map<string,number[]>();
+  for(const r of rows){
+    if(!r.series?.startsWith(prefix))continue;
+    const bucket=counts.get(r.series)??[0,0,0,0];
+    bucket[Number(r.dimension)]+=r.value??0;
+    counts.set(r.series,bucket);
+  }
+  const sum=(v:number[])=>v.reduce((a,b)=>a+b,0);
+  const count=(tag:string)=>sum(counts.get(tag)??[]);
+  const slice=(tag:string,name:string,color:string,operator:import('./chartTypes').ChartFilterOperator,value:string,short=name)=>
+    ({tag,name,color,value:count(tag),short,predicate:{operator,value}});
+  let slices:ReturnType<typeof slice>[];
+  if('top' in g){
+    const tags=[...counts.keys()].filter(t=>t.startsWith(prefix+':')||t===prefix+'~').sort((a,b)=>count(b)-count(a)||a.localeCompare(b));
+    const raw=tags.map(t=>t===prefix+'~'?null:t.slice(2));
+    slices=tags.map((t,i)=>slice(t,raw[i]===null?'(Null)':raw[i]||'(Kosong)',profileColors[i],'profile_set',JSON.stringify([raw[i]])));
+    if(counts.has(prefix+'*'))slices.push(slice(prefix+'*','Lainnya','#94a3b8','profile_exclude',JSON.stringify(raw)));
+  }else if('categories' in g){
+    slices=g.categories.map((c,i)=>slice(prefix+'#'+i,c.label,c.color,'profile_in',c.values));
+  }else{
+    const rest=!g.other.trim();
+    slices=[slice(prefix+'a',g.first,g.colorA,'profile_in',g.values,g.shortA),
+      slice(prefix+'b',g.second,g.colorB,rest?'profile_rest':'profile_in',rest?g.values:g.other,g.shortB)];
+  }
+  const bands=profileBands(rows,p,tab).map(({label},i)=>{
+    const values=slices.map(s=>counts.get(s.tag)?.[3-i]??0);
+    return {label,values,count:sum(values)};
+  });
+  return {bands,slices,total:sum(slices.map(s=>s.value)),unknown:count(prefix+'x')};
 }

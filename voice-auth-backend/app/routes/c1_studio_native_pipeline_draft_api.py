@@ -141,6 +141,44 @@ def imported_pipeline(pipeline_id=None):
     return _respond(result)
 
 
+def _files():
+    if not os.getenv("STUDIO_FILE_SOURCE_ROOT") or os.getenv("C1_STUDIO_NATIVE_PIPELINE_DIRECT") != "YES_LOCAL_ONLY" or os.getenv("CA_SHARED_SLOT"):
+        raise ValueError("FILE_STORAGE_UNAVAILABLE")
+    from app.services import studio_file_sources
+    return studio_file_sources
+
+
+@pipeline_drafts_bp.post("/files")
+@pipeline_drafts_bp.post("/files/<uuid:source_id>/replace")
+def upload_file(source_id=None):
+    from werkzeug.exceptions import RequestEntityTooLarge
+    actor = _principal()
+    _mutating()
+    store = _files()
+    request.max_content_length = int(os.getenv("STUDIO_FILE_UPLOAD_MAX_BYTES", 20*1024*1024)) + 65536
+    try:
+        if len(request.files.getlist("file")) != 1 or set(request.files) != {"file"} or set(request.form) - {"options", "reusable"}:
+            raise ValueError("FILE_UPLOAD_INVALID")
+        reusable = request.form.get("reusable", "false")
+        if reusable not in ("true", "false"):
+            raise ValueError("FILE_OPTIONS_INVALID")
+        options = json.loads(request.form.get("options", "{}"))
+        data = store.upload(actor, request.files["file"], options, reusable == "true", source_id)
+    except RequestEntityTooLarge:
+        return _respond({"success":False,"code":"FILE_UPLOAD_TOO_LARGE"},413)
+    return _respond({"success":True,"data":data},201)
+
+
+@pipeline_drafts_bp.get("/files/<uuid:source_id>")
+def file_detail(source_id):
+    from app.integration_runtime.files import inspect
+    actor = _principal()
+    store = _files()
+    meta = store.get(actor, source_id)
+    preview = inspect(store.directory(actor, source_id)/meta["generation"],meta["kind"],meta["options"])
+    return _respond({"success":True,"data":{**store.public(meta),"preview":preview}})
+
+
 @pipeline_drafts_bp.post("/sample-preview")
 def sample_preview():
     actor = _principal()
@@ -149,7 +187,7 @@ def sample_preview():
     graph = request.get_json(silent=True)
     validate_batch_graph(graph)
     direct_enabled = os.getenv("C1_STUDIO_NATIVE_PIPELINE_DIRECT") == "YES_LOCAL_ONLY"
-    if any(source["kind"] not in ("fixed", "dataset") for source in graph["sources"]) or any(
+    if any(source["kind"] not in ("fixed", "dataset", "file") for source in graph["sources"]) or any(
         "destination" in output for output in graph["outputs"]
     ):
         raise ValueError("PIPELINE_NATIVE_SOURCE_UNAVAILABLE")
@@ -193,6 +231,16 @@ def sample_preview():
     has_more = False
     with _source_policy():
         for source in graph["sources"]:
+            if source["kind"] == "file":
+                from app.integration_runtime.files import inspect
+                file = _files().bind(actor, source)
+                sample = inspect(Path(file["path"]),file["format"],file["options"])
+                if len(sample["columns"]) > 30:
+                    raise ValueError("FILE_PREVIEW_COLUMN_LIMIT")
+                samples.append({"id":source["id"], "columns":[c["name"] for c in sample["columns"]],
+                                "rows":[[None if v is None else str(v)[:256] for v in row] for row in sample["rows"][:50]]})
+                has_more |= sample["has_more"] or len(sample["rows"]) > 50
+                continue
             if source["kind"] == "fixed":
                 samples.append({key:source[key] for key in ("id", "columns", "rows")})
                 continue
@@ -328,7 +376,10 @@ def save(pipeline_id):
     document = validate_document(body["document"])
     if document["graph"] is not None:
         validate_batch_graph(document["graph"])
-        allowed_sources = ("fixed", "dataset") if os.getenv("C1_STUDIO_NATIVE_PIPELINE_DIRECT") == "YES_LOCAL_ONLY" else ("fixed",)
+        for source in document["graph"]["sources"]:
+            if source["kind"] == "file":
+                _files().bind(actor, source)
+        allowed_sources = ("fixed", "dataset", "file") if os.getenv("C1_STUDIO_NATIVE_PIPELINE_DIRECT") == "YES_LOCAL_ONLY" else ("fixed",)
         if (any(source["kind"] not in allowed_sources for source in document["graph"]["sources"])
                 or (any("destination" in output for output in document["graph"]["outputs"])
                     and os.getenv("C1_STUDIO_NATIVE_PIPELINE_DIRECT") != "YES_LOCAL_ONLY")):

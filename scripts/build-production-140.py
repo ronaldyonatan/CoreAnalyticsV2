@@ -26,6 +26,10 @@ def build(name, directory, lines):
         dockerfile = [parent, *lines]
     else:
         assert lines[-1].startswith('RUN ') and all(x.startswith('COPY ') for x in lines[:-1])
+        # COPY --chmod=644 in a scratch stage also removes the search bit
+        # from new parent directories. Set modes on the source files only.
+        for source in directory.iterdir():
+            source.chmod(0o644)
         dockerfile = ['FROM scratch AS patch', *lines[:-1], parent, 'COPY --from=patch / /', lines[-1]]
     (directory/'Dockerfile').write_text('\n'.join(dockerfile)+'\n')
     ref = 'coreanalytics-140-' + name
@@ -37,9 +41,11 @@ def build(name, directory, lines):
     return f'{name} {tag} {digest}\n'
 
 
-def dashboard():
-    for dist in base['frontend'](briefing=True,studio_release=True):
+def dashboard(*, registry=False):
+    for dist in base['frontend'](briefing=True,studio_release=True,registry=registry):
         bundle = b''.join(p.read_bytes() for p in (dist/'assets').glob('*.js'))
+        if registry and b'Persiapan organisasi' not in bundle:
+            raise ValueError('Missing registry')
         for marker in ('/briefing-data/idx.json','/briefing-data/lasik.json','Dari pemeriksaan data hingga presentasi',
                        'From data checks to presentations','1.3.4','1.4.0','Presentation Designer',
                        'Data Health','Lineage','Analyze'):
@@ -56,10 +62,39 @@ def main():
     if (root/'.env.native-mode').read_text().strip()!='STUDIO_COMPOSE_TARGET=1':
         raise SystemExit('Gunakan Docker Desktop lokal')
     cache.mkdir(parents=True,exist_ok=True)
+    if sys.argv[1:]==['--sql']:
+        # Separate lock so the running native and registry builds remain recoverable.
+        lock = ''
+        for line in (scripts/'images-140-org.lock').read_text().splitlines(True):
+            name = line.split()[0]
+            if name in ('studio-api', 'studio-worker'):
+                with tempfile.TemporaryDirectory(dir=cache) as tmp:
+                    lock += backend(name, Path(tmp), dynamic_sql=True)
+            else:
+                lock += line
+        (scripts/'images-140-sql.lock').write_text(lock)
+        print(lock)
+        return
+    if sys.argv[1:]==['--organization']:
+        lock=dashboard(registry=True)
+        with tempfile.TemporaryDirectory(dir=cache) as tmp:
+            lock+=backend('studio-api',Path(tmp))
+        lock+=''.join(x for x in (scripts/'images-140.lock').read_text().splitlines(True)
+                      if x.split()[0] in ('parquet-reader','studio-worker'))
+        (scripts/'images-140-org.lock').write_text(lock)
+        print(lock)
+        return
     if sys.argv[1:]==['--dashboard']:
         (cache/'dashboard-140.lock').write_text(dashboard())
         return
-    lock = (cache/'dashboard-140.lock').read_text() if sys.argv[1:]==['--reuse-dashboard'] else dashboard()
+    if sys.argv[1:]==['--keep-dashboard']:
+        line, = (x for x in (scripts/'images-140.lock').read_text().splitlines() if x.startswith('voice-dashboard '))
+        _, tag, digest = line.split()
+        if docker('image','inspect','--format','{{.Id}}','coreanalytics-140-voice-dashboard:'+tag) != digest:
+            raise ValueError('Dashboard image mismatch')
+        lock = line+'\n'
+    else:
+        lock = (cache/'dashboard-140.lock').read_text() if sys.argv[1:]==['--reuse-dashboard'] else dashboard()
     for name in ('studio-api','parquet-reader','studio-worker'):
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
             lock += backend(name, Path(tmp))
@@ -69,11 +104,14 @@ def main():
     print(lock)
 
 
-def backend(name, directory):
+def backend(name, directory, *, dynamic_sql=False):
     lines = []
     def add(path, target):
         shutil.copyfile(path, directory/path.name)
-        lines.append('COPY --chmod=644 '+path.name+' '+target+'/')
+        lines.append('COPY '+path.name+' '+target+'/')
+    if dynamic_sql:
+        for module in ('studio_native_query_policy', 'studio_local_sqlserver_query'):
+            add(api/'services'/(module+'.py'),'/app/app/services')
     if name=='studio-api':
         add(api/'studio_native_runtime.py','/app/app')
         # Only incorporate the transfer-directory change. Retain the production
@@ -88,18 +126,23 @@ def backend(name, directory):
         if 'CORE_SQL_QUERY_PRODUCTION' not in live or 'purpose' not in sharing(source):
             raise ValueError('Invalid connection source')
         (directory/connector).write_text(live.replace(sharing(live),sharing(source))+'\n')
-        lines.append('COPY --chmod=644 '+connector+' /app/app/routes/')
+        if dynamic_sql:
+            # 1.4 SQL uses the shared route including production guards and ACL checks.
+            (directory/connector).write_text(source)
+        lines.append('COPY '+connector+' /app/app/routes/')
         for module in ('c1_studio_native_access_api','enterprise_architecture_api',
-                       'studio_dataset_refresh_api','data_notifications_api'):
+                       'studio_dataset_refresh_api','data_notifications_api','organization_registry'):
             add(api/'routes'/(module+'.py'),'/app/app/routes')
         for module in ('core_pg_pool','studio_menu_access','studio_dashboard_designer','presentation_designer',
                        'studio_native_sqlserver_preview','studio_native_sqlserver_preview_runner','dataset_analyze',
                        'saved_analysis','studio_lineage','data_notifications','notification_card'):
             add(api/'services'/(module+'.py'),'/app/app/services')
         shutil.copyfile(root/'voice-dashboard/img/logo.png',directory/'notification-logo.png')
-        lines += ['COPY --chmod=644 notification-logo.png /app/app/services/',
+        lines += ['COPY notification-logo.png /app/app/services/',
                   '''RUN CORE_API_URL=https://fixture.invalid BEAM_X_CONNECTION=fixture BEAM_X_TOKEN=fixture python -B -c "from app.routes import studio_dataset_refresh_api, data_notifications_api, enterprise_architecture_api, c1_studio_native_connections_api; from app.services import studio_lineage, saved_analysis, data_notifications, studio_native_sqlserver_preview"''']
     elif name=='studio-worker':
+        if dynamic_sql:
+            add(api/'services/studio_native_pipeline_dispatcher.py','/app/app/services')
         for module in ('batch_sources','batch_progress'):
             add(reader.parent/'app'/(module+'.py'),'/opt/studio-worker/app')
         add(api/'services/studio_native_query_policy.py','/opt/studio-worker/app')

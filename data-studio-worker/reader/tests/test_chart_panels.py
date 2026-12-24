@@ -25,6 +25,29 @@ class PanelTests(unittest.TestCase):
                               'bars':[{'field':'qty','match':'account','values':s} for s in ['x','y,z']],
                               'line':{'field':'amount'}}}
 
+    def test_cross_filter_profile_categories_and_scope(self):
+        spec = dict(dimension='', chart_type='kpi', aggregation='sum', measure='amount')
+        def total(field, operator, value):
+            query = dict(spec, filters=[dict(column=field, operator=operator, value=value)])
+            result = aggregate_parquet(self.root, query, dict(column='org', values=['a']))
+            return result['rows'][0]['value']
+        self.assertEqual(total('new','profile_in','true,1'),65)
+        self.assertEqual(total('new','profile_rest','true,1'),25)
+        self.assertEqual(total('split','profile_in','f,P'),25)
+        self.assertEqual(total('age','profile_band','1:25,45,66'),25)
+        self.assertEqual(total('age','profile_band','3:25,45,66'),15)
+        self.assertIsNone(total('split','profile_in',"M') OR TRUE --"))
+        with self.assertRaises(ValueError):
+            total('age','profile_band','1:45,25,66')
+
+    def test_profile_remainder_includes_null_like_the_donut(self):
+        pq.write_table(pa.table({'patient':[' true ', '1', None, '0', 'FALSE']}),
+                       self.root / 'example.parquet')
+        for op, expected in [('profile_in', 2), ('profile_rest', 3)]:
+            result = aggregate_parquet(self.root, dict(chart_type='kpi', aggregation='count',
+                filters=[dict(column='patient',operator=op,value='true,1')]))
+            self.assertEqual(result['rows'][0]['value'],expected)
+
     def run_query(self, access=None):
         out = aggregate_parquet(self.root, self.spec, access)
         self.assertFalse(out['truncated'])
@@ -85,3 +108,24 @@ class PanelTests(unittest.TestCase):
         self.spec['panel']['metrics']=[dict(revenue,field='unknown')]
         with self.assertRaises(ValueError):
             self.run_query()
+
+class DynamicProfileTests(unittest.TestCase):
+    def test_tabs_top_and_raw_filter(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            pq.write_table(pa.table({'id':[1,1,2,3,4], 'age':[12,12,30,55,80],
+                                     'kind':['A,B','A,B','A,B',None,'C']}),
+                           root/'rows.parquet')
+            groups = [{'field':'kind','top':1}, {'field':'kind','top':8},
+                      {'field':'kind','categories':[{'values':'c'}]}]
+            spec = dict(dimension='age', chart_type='profile_mix', aggregation='count', limit=250,
+                        panel=dict(type='profile_mix', key='id', scope='', breaks='25,45,66', groups=groups))
+            rows = aggregate_parquet(root,spec,None)['rows']
+            self.assertEqual(sum(r['value'] for r in rows if r['series']=='0:A,B'),2)
+            self.assertEqual(sum(r['value'] for r in rows if r['series']=='0*'),2)
+            self.assertTrue(any(r['series']=='1~' and r['dimension']=='2' for r in rows))
+            self.assertTrue(any(r['series']=='2#0' and r['dimension']=='3' for r in rows))
+            for op,value,expected in [('profile_set','[null]',1),('profile_exclude','["A,B"]',2)]:
+                spec['filters']=[dict(column='kind',operator=op,value=value)]
+                rows=aggregate_parquet(root,spec,None)['rows']
+                self.assertEqual(sum(r['value'] for r in rows if r['series'].startswith('1')),expected)

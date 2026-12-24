@@ -23,7 +23,10 @@ def bind_fixed_inputs(owner, run_id, graph):
 def bind_native_direct_inputs(owner, run_id, graph, resolve_authorized_dataset, resolve_target, *, leased_parquet=False, destination_binder=None):
     """Prepare Direct inputs from metadata pinned to the job's active lease."""
     validate_batch_graph(graph)
-    if any(source['kind'] not in ('fixed', 'dataset') for source in graph['sources']):
+    if any(source['kind'] == 'file' for source in graph['sources']):
+        if not os.getenv('STUDIO_FILE_SOURCE_ROOT') or os.getenv('CA_SHARED_SLOT'):
+            raise ValueError('BATCH_SOURCE_NOT_AVAILABLE')
+    if any(source['kind'] not in ('fixed', 'dataset', 'file') for source in graph['sources']):
         raise ValueError('BATCH_SOURCE_NOT_AVAILABLE')
     if any('destination' in output for output in graph['outputs']) and destination_binder is None:
         raise ValueError('BATCH_UNSUPPORTED_COMPONENT')
@@ -145,6 +148,8 @@ def bind_leased_direct_inputs(store, worker_id, owner, run_id, graph):
 
 def pin_private_driver_sources(environment, request, allowed_ips):
     """Bring the native binder's explicit private address policy into Spark."""
+    from app.services.studio_native_query_policy import pin_leased_query
+    pin_leased_query(environment, request['sources'])
     if 'STUDIO_SQL_ALLOW_PRIVATE' in environment:
         return  # An explicit driver policy takes precedence.
     addresses = {

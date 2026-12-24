@@ -18,7 +18,12 @@ export function useThemeCanvas(draw: DrawThemeFrame, paused: boolean, maxWidth: 
     };
     const tick = (now: number) => {
       frame = 0;
-      if (!canMove()) return;
+      // A media preference can change before the change event reaches us.
+      // Render the still frame so transient effects are not frozen mid-burst.
+      if (!canMove()) {
+        paint(now);
+        return;
+      }
       if (now - lastFrame >= 32) {
         paint(now);
         lastFrame = now;

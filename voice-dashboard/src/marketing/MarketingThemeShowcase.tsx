@@ -13,7 +13,7 @@ import '../theme/themes/lunar-eclipse.css';
 import '../theme/themes/solar-ember.css';
 import '../theme/themes/saturn-veil.css';
 
-type ShowcaseTheme = 'cosmic-black' | 'aurora' | 'jec-skywave' | 'solaris' | 'lunar-eclipse' | 'lunar-dawn' | 'saturn-veil';
+type ShowcaseTheme = 'cosmic-black' | 'aurora' | 'jec-skywave' | 'solaris' | 'lunar-eclipse' | 'lunar-dawn' | 'saturn-veil' | 'crimson-nebula' | 'aureum-eclipse' | 'lyra-dawn';
 type ThemeOption = {
   id: ShowcaseTheme;
   title: string;
@@ -31,6 +31,9 @@ const THEME_OPTIONS: readonly ThemeOption[] = [
   { id: 'lunar-eclipse', title: 'Lunar Eclipse', label: 'Midnight Orbit', mood: 'Midnight indigo with a shadowed lunar core and silver-blue highlights.', environment: 'Lunar Core', performance: 'Immersive' },
   { id: 'lunar-dawn', title: 'Solar Ember', label: 'Solar Corona', mood: 'A warm solar core with amber light and slow-moving clouds.', environment: 'Solar Core', performance: 'Immersive' },
   { id: 'saturn-veil', title: 'Saturn Veil', label: 'Ringed Planet', mood: 'A rose-colored planet encircled by a band of orbiting particles.', environment: 'Saturn Core', performance: 'Immersive' },
+  { id: 'crimson-nebula', title: 'Crimson Nebula', label: 'Rose Gold', mood: 'A burgundy planet with rose-gold orbits in a deep maroon nebula.', environment: 'Crimson Core', performance: 'Immersive' },
+  { id: 'aureum-eclipse', title: 'Helios Crown', label: 'Pearl Gold', mood: 'A pearl planet crowned in gold, surrounded by sunlit nebulae and stardust.', environment: 'Helios Core', performance: 'Immersive' },
+  { id: 'lyra-dawn', title: 'Lyra Dawn', label: 'First Light', mood: 'A rose sunrise over a rotating planet in a violet starfield.', environment: 'Lyra Core', performance: 'Immersive' },
 ] as const;
 
 const sampleBars = [31, 48, 44, 61, 55, 71, 66, 84, 76, 91];

@@ -14,6 +14,7 @@ import type {
 } from './themes';
 // The Design System entry owns stylesheet ordering.
 import '../design-system/index.css';
+import { folderMotif } from './folderMotif';
 
 interface ThemeContextValue {
   themeId: CoreThemeId;
@@ -66,6 +67,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     document.documentElement.style.colorScheme =
       theme.appearance === 'light' ? 'light' : 'dark';
 
+    const ink = getComputedStyle(root).getPropertyValue('--core-primary-strong').trim();
+    root.style.setProperty('--folder-motif', folderMotif(themeId, ink));
     window.localStorage.setItem(CORE_THEME_STORAGE_KEY, themeId);
   }, [themeId]);
 

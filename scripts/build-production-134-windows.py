@@ -35,10 +35,14 @@ def pin(digest):
     return name
 
 
-def frontend(*, briefing=False, studio_release=False):
+def frontend(*, briefing=False, studio_release=False, registry=False, tenant=False):
     flags = ['CONNECTIONS_TRIAL','PIPELINE_DRAFTS','PIPELINE_RUNTIME','PIPELINE_DIRECT','SCHEDULER',
              'CHARTS','DASHBOARD_DRAFTS','SQL_QUERY_PREVIEW','SQL_QUERY_SAVE']
     env = {k:v for k,v in os.environ.items() if not k.startswith('VITE_')}
+    if tenant:
+        env['VITE_NATIVE_TENANT']='nitrasanata-dharma'
+    if registry:
+        env['VITE_NATIVE_REGISTRY']='enabled'
     if studio_release:
         env.update(VITE_STUDIO_HEALTH_CENTER='YES_LOCAL_ONLY', VITE_STUDIO_ANALYZE='YES_LOCAL_ONLY',
                    VITE_STUDIO_PRESENTATION_DESIGNER='YES_LOCAL_ONLY', VITE_STUDIO_LINEAGE='YES_LOCAL_ONLY',

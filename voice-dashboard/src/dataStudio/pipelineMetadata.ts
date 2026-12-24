@@ -28,7 +28,7 @@ export { pipelineApi, nativePipelineRuntime } from './pipelineClient';
 
 export function nativeBatchReadiness(document: PipelineDocument) {
   if (!nativePipelineRuntime || !document.graph) return '';
-  if (document.graph.sources.some(source => source.kind !== 'fixed' && !(nativePipelineDirect && source.kind === 'dataset')) || (!nativePipelineDirect && document.graph.outputs.some(output => 'destination' in output)))
+  if (document.graph.sources.some(source => source.kind !== 'fixed' && !(nativePipelineDirect && (source.kind === 'dataset' || source.kind === 'file'))) || (!nativePipelineDirect && document.graph.outputs.some(output => 'destination' in output)))
     return nativePipelineDirect ? 'Gunakan Fixed Input atau dataset native yang didukung.' : 'Pipeline native saat ini mendukung Fixed Input tanpa tujuan eksternal.';
   return '';
 }

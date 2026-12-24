@@ -1,7 +1,7 @@
 .dhc [data-health],.dhc-cell {--tone:var(--core-primary)}
 :is(.dhc-cell,.dhc [data-health])[data-health=failed] {--tone:var(--core-danger-text,#ff91a1)}
-:is(.dhc-cell,.dhc [data-health])[data-health=watch] {--tone:#ffd27d}
-:is(.dhc-cell,.dhc [data-health])[data-health=running] {--tone:#c7b6ff}
+:is(.dhc-cell,.dhc [data-health])[data-health=watch] {--tone:var(--folder-caution)}
+:is(.dhc-cell,.dhc [data-health])[data-health=running] {--tone:var(--core-primary-strong)}
 :is(.dhc-cell,.dhc [data-health])[data-health=ready] {--tone:var(--core-success-text,#79e6be)}
 :is(.dhc-cell,.dhc [data-health])[data-health=unknown] {--tone:var(--core-text-secondary)}
 .studio-window-content .datasets-page-catalog .datasets-catalog-list > li.datasets-row-shell:has(>.dhc-cell) {
@@ -52,7 +52,7 @@ dialog.dhc {
 .dhc button:hover {border-color:var(--core-primary)}
 .dhc header,.dhc-sync,.dhc-detail dl div,.dhc-job>div {display:flex;align-items:center;justify-content:space-between;gap:12px}
 
-.dhc [role=alert] {padding:10px 22px;color:#ffd27d}
+.dhc [role=alert] {padding:10px 22px;color:var(--folder-caution)}
 .dhc-detail {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:24px;padding:22px}
 .dhc-detail .dhc-finding {display:flex;align-items:center;gap:8px;color:var(--tone);background:color-mix(in srgb,var(--tone) 9%,transparent);padding:10px;border-radius:8px;margin-bottom:6px}
 .dhc-detail dl {margin:14px 0}

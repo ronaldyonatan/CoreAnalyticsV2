@@ -1,3 +1,4 @@
+import {useChartRotation} from './ChartRotation';
 import { ComponentStyles } from '../design-system/ComponentStyles';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
@@ -1157,7 +1158,7 @@ export default function DemographyChart({
   const sceneIsLight = visual.lightMaterials;
   const [hover3D, setHover3D] = useState<Hover3D | null>(null);
   const [tooltipPosition, setTooltipPosition] = useState({ x: 0, y: 0 });
-  const [autoRotate, setAutoRotate] = useState(() => !presentation || (!isStaticTheme && !window.matchMedia('(prefers-reduced-motion: reduce)').matches));
+  const [autoRotate, setAutoRotate] = useChartRotation(() => !presentation || (!isStaticTheme && !window.matchMedia('(prefers-reduced-motion: reduce)').matches));
   const [showPeriodFilter, setShowPeriodFilter] = useState(false);
   const [internalDonutMode, setInternalDonutMode] = useState<DemographyDonutMode>('gender');
   const [ageTransitionToken, setAgeTransitionToken] = useState(0);
@@ -1354,7 +1355,7 @@ export default function DemographyChart({
       >
         {/* HEADER + PERIOD FILTER */}
         <div
-          className="relative shrink-0 border-b px-4 pt-4 pb-3 backdrop-blur-xl"
+          className="cl-scene-header relative shrink-0 border-b px-4 pt-4 pb-3 backdrop-blur-xl"
           style={{
             borderColor: 'var(--core-border)',
             background: sceneIsLight
@@ -1405,7 +1406,7 @@ export default function DemographyChart({
               </button>
 
               {presentation?.controls}
-              {onMonthChange && <button
+              {(onMonthChange || onYtdToggle) && <button
                 type="button"
                 onClick={() => setShowPeriodFilter((prev) => !prev)}
                 className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[8px] font-black uppercase tracking-[0.12em] transition-all ${
@@ -1433,6 +1434,7 @@ export default function DemographyChart({
 
               <button
                 type="button"
+                data-folder-close=""
                 onClick={() => onExpand('demography')}
                 className="flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-400/40 text-cyan-200 transition-all hover:bg-cyan-400/10 hover:text-white"
                 title="Close fullscreen"
@@ -1445,7 +1447,7 @@ export default function DemographyChart({
           </div>
 
           {/* PERIOD FILTER - collapsed by default to save 3D canvas space */}
-          {onMonthChange && !showPeriodFilter && (
+          {(onMonthChange || onYtdToggle) && !showPeriodFilter && (
             <div className="mt-2 flex items-center justify-center">
               <button
                 type="button"
@@ -1462,11 +1464,12 @@ export default function DemographyChart({
             </div>
           )}
 
-          {onMonthChange && showPeriodFilter && (
+          {(onMonthChange || onYtdToggle) && showPeriodFilter && (
             <div className="demography-filter-panel mt-2 rounded-lg border border-cyan-400/15 bg-[#03111f]/45 px-2.5 py-2 backdrop-blur-md">
               <div className="flex flex-wrap items-center justify-center gap-1 md:gap-1.5">
-                <button
+                {onYtdToggle && <button
                   type="button"
+                  aria-pressed={ytdActive}
                   onClick={() => onYtdToggle?.()}
                   className={`rounded-md border px-2.5 py-1 text-[8px] font-black tracking-[0.12em] transition-all duration-300 sm:text-[9px] ${
                     ytdActive
@@ -1480,9 +1483,9 @@ export default function DemographyChart({
                   }
                 >
                   YTD
-                </button>
+                </button>}
 
-                {MONTHS.map((month, index) => {
+                {onMonthChange && MONTHS.map((month, index) => {
                   const monthNumber = index + 1;
                   const active = safeSelectedMonth === monthNumber;
 
@@ -1490,6 +1493,7 @@ export default function DemographyChart({
                     <button
                       key={month}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => onMonthChange?.(monthNumber)}
                       disabled={isPeriodLoading && active}
                       className={`min-w-[34px] rounded-md border px-1.5 py-1 text-[8px] font-bold tracking-[0.08em] transition-all duration-300 sm:min-w-[39px] sm:px-2 sm:text-[9px] ${

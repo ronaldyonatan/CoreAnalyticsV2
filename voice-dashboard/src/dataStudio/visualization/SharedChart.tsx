@@ -1,3 +1,4 @@
+import type {PointFilter} from '../dashboardInteractions';
 import {
   Bar, BarChart, CartesianGrid, Cell, LabelList, Legend,
   Line, LineChart, Area, AreaChart, Pie, PieChart,
@@ -35,14 +36,22 @@ const tooltipStyle = {
 };
 const legendStyle = { color: muted, fontSize: 11, paddingTop: 6 };
 
-export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, rows, title = '', height = 370, properties, onSelectDimension, compact = false }: {
-  kind: ChartKind; panel?: PanelConfig; panelPeriod?:PanelPeriod; panelViewer?:PanelViewer; truncated?: boolean; rows: ChartResultRow[]; title?: string; height?: number; properties?: ChartProperties; onSelectDimension?: (value: string) => void; compact?: boolean;
+export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, rows, title = '', height = 370, properties, onSelectDimension, pointFilter, compact = false }: {
+  kind: ChartKind; panel?: PanelConfig; panelPeriod?:PanelPeriod; panelViewer?:PanelViewer; truncated?: boolean; rows: ChartResultRow[]; title?: string; height?: number; properties?: ChartProperties; onSelectDimension?: (value: string) => void; pointFilter?:PointFilter; compact?: boolean;
 }) {
   if (truncated && (panel?.type==='pie'||panel?.type==='donut')) {
     return <div className="cl-panel-empty">Kategori terlalu banyak untuk menghitung proporsi. Persempit dengan filter.</div>;
   }
-  if (panel && kind === panel.type) return <CombinedPanel panel={panel} period={panelPeriod} viewer={panelViewer} rows={rows} properties={properties} title={title} height={height}/>;
+  if (panel && kind === panel.type) return <CombinedPanel pointFilter={pointFilter} panel={panel} period={panelPeriod} viewer={panelViewer} rows={rows} properties={properties} title={title} height={height}/>;
   const p = properties;
+  const selected = pointFilter?.active?.value;
+  const selectAxis = onSelectDimension ? (state:{activeLabel?:string|number}) => {
+    if (state.activeLabel != null) onSelectDimension(String(state.activeLabel));
+  } : undefined;
+  const choose = (value:string) => onSelectDimension ? {
+    onClick:()=>onSelectDimension(value), role:'button', tabIndex:0, 'aria-pressed':selected===value,
+    onKeyDown:(e:React.KeyboardEvent)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelectDimension(value);}},
+  } : {};
   const formatValue = (n: unknown) => formatChartValue(n, p);
   const formatPercent = (n: unknown) => `${new Intl.NumberFormat('id-ID', { maximumFractionDigits: p?.decimals ?? 2 }).format(asNumber(n))}%`;
   const baseColors = p?.colorDirection === 'reverse' ? [...palette].reverse() : palette;
@@ -111,7 +120,7 @@ export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, 
     const C = kind === 'cumulative_line' || kind === 'slope' ? LineChart : kind === 'combo' ? ComposedChart : BarChart;
     return <div role="img" aria-label={title || kind} style={{ width: '100%', height: chartHeight, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
       {message ? <div className="chart-empty" style={{ flex: 1 }}>{message}</div> : <div style={{ flex: 1, minHeight: 0 }}>
-        <ResponsiveContainer width="100%" height="100%"><C data={data} layout={horizontal ? 'vertical' : 'horizontal'}
+        <ResponsiveContainer width="100%" height="100%"><C data={data} onClick={selectAxis} layout={horizontal ? 'vertical' : 'horizontal'}
           margin={{ top: 24, right: horizontal ? 64 : 32, left: 14, bottom: 24 }}>
           {p?.showGrid !== false && <CartesianGrid stroke={gridColor} strokeOpacity={0.58} strokeDasharray="3 5" vertical={horizontal} horizontal={!horizontal} />}
           {p?.showTooltip !== false && <Tooltip contentStyle={tooltipStyle} formatter={valueFormatter} />}
@@ -157,7 +166,7 @@ export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, 
           const label = matrix.series.length > 1 || matrix.seriesValues[seriesIndex] !== null ? `${dimension} · ${name}` : dimension;
           const description = value === null ? `${label}: tidak ada nilai; target ${formatValue(target)}`
             : `${label}: ${formatValue(value)} / ${formatValue(target)} · ${formatPercent(percentage)}${percentage! > 100 ? ' (melebihi target; batang dibatasi 100%)' : ''}`;
-          return <div className="ca-chart-progress-item" key={`${dimensionIndex}:${seriesIndex}`} title={p?.showTooltip !== false ? description : undefined}>
+          return <div className="ca-chart-progress-item" {...choose(dimension)} key={`${dimensionIndex}:${seriesIndex}`} title={p?.showTooltip !== false ? description : undefined}>
             <div className="ca-chart-progress-heading" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
               <span>{label}</span><span>{value === null ? `— / ${formatValue(target)}` : `${formatValue(value)} / ${formatValue(target)} · ${formatPercent(percentage)}${percentage! > 100 ? ' (melebihi target)' : ''}`}</span>
             </div>
@@ -184,7 +193,7 @@ export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, 
     const alignment = { textAlign: p?.tableTextAlign ?? 'left' } as const;
     return <div className="chart-table"><table><thead><tr>
       <th style={alignment}>Dimension</th>{dataKeys.map(k => <th key={k} style={alignment}>{k === 'value' ? 'Value' : k}</th>)}
-    </tr></thead><tbody>{table.map(row => <tr key={String(row.dimension)} onClick={() => onSelectDimension?.(String(row.dimension))}>
+    </tr></thead><tbody>{table.map(row => <tr key={String(row.dimension)} {...choose(String(row.dimension))}>
       <td style={alignment}>{row.dimension}</td>{dataKeys.map(k => <td key={k} style={alignment}>{formatValue(row[k])}</td>)}
     </tr>)}</tbody></table></div>;
   }
@@ -192,9 +201,9 @@ export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, 
     const values = table.map(r => ({ name: String(r.dimension), value: asNumber(r.value) }));
     return <div role="img" aria-label={title || 'Pie chart'} style={{ width: '100%', height: chartHeight, minWidth: 0 }}>
       <ResponsiveContainer width="100%" height="100%"><PieChart>
-        <Pie data={values} dataKey="value" nameKey="name" cx="50%" cy="45%"
+        <Pie data={values} onMouseEnter={(_,i)=>pointFilter?.preview?.({column:pointFilter.dimension,value:values[i].name})} onMouseLeave={()=>pointFilter?.preview?.()} onClick={onSelectDimension ? (_,i)=>onSelectDimension(values[i].name) : undefined} dataKey="value" nameKey="name" cx="50%" cy="45%"
           innerRadius={kind === 'donut' ? '52%' : 0} outerRadius="72%" isAnimationActive={false}>
-          {values.map((v, i) => <Cell key={`${v.name}:${i}`} fill={colors[i % colors.length]} onClick={() => onSelectDimension?.(v.name)} />)}
+          {values.map((v, i) => <Cell key={`${v.name}:${i}`} fill={colors[i % colors.length]} opacity={!selected || v.name===selected ? 1 : 0.32} />)}
         </Pie>
         {p?.showTooltip !== false && tooltip}{legend}
       </PieChart></ResponsiveContainer>
@@ -212,7 +221,7 @@ export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, 
     });
     return <div role="img" aria-label={title || 'Waffle'} style={{ width: '100%', minHeight: chartHeight, display: 'flex', flexDirection: legendDirection, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 12 }}>
       <svg viewBox="0 0 520 260" width="100%" style={{ minWidth: 0, maxHeight: chartHeight - 85 }} aria-hidden="true">
-        {cells.map(cell => <rect key={cell.index} x={cell.index % 10 * 52 + 5} y={Math.floor(cell.index / 10) * 26 + 2} width="43" height="19" rx="3" fill={cell.color}><title>{cell.name}: {formatValue(cell.value)}</title></rect>)}
+        {cells.map(cell => <rect key={cell.index} onClick={onSelectDimension ? ()=>onSelectDimension(cell.name) : undefined} x={cell.index % 10 * 52 + 5} y={Math.floor(cell.index / 10) * 26 + 2} width="43" height="19" rx="3" fill={cell.color}><title>{cell.name}: {formatValue(cell.value)}</title></rect>)}
       </svg>
       {p?.showLegend !== false && <div style={{ display: 'flex', flexWrap: 'wrap', flexDirection: sideLegend ? 'column' : 'row', maxWidth: sideLegend ? '32%' : undefined, flexShrink: 0, overflowWrap: 'anywhere', gap: 12, color: muted, fontSize: axisFont }}>{values.slice(0, 12).map(v => <span key={v.name}><span style={{ color: v.color }}>■</span> {shorten(v.name, 20)} · {formatValue(v.value)}</span>)}</div>}
     </div>;
@@ -229,7 +238,7 @@ export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, 
           const nextWidth = i + 1 < values.length ? Math.max(55, 480 * values[i+1].value / max) : width;
           const y = 10 + i * ((h - 20) / values.length);
           const dy = (h - 25) / values.length - 4;
-          return <g key={v.name}><path d={`M${350-width/2} ${y}H${350+width/2}L${350+nextWidth/2} ${y+dy}H${350-nextWidth/2}Z`} fill={v.color} opacity=".88"><title>{v.name}: {formatValue(v.value)}</title></path><text x="350" y={y+dy/2+4} textAnchor="middle" fontSize={Math.min(axisFont,12)} fill="var(--ca-chart-text, #e9f4ff)" stroke="var(--ca-chart-bg, #071725)" strokeWidth="2" paintOrder="stroke">{shorten(v.name, 24)} · {formatValue(v.value)}</text></g>;
+          return <g key={v.name} {...choose(v.name)}><path d={`M${350-width/2} ${y}H${350+width/2}L${350+nextWidth/2} ${y+dy}H${350-nextWidth/2}Z`} fill={v.color} opacity=".88"><title>{v.name}: {formatValue(v.value)}</title></path><text x="350" y={y+dy/2+4} textAnchor="middle" fontSize={Math.min(axisFont,12)} fill="var(--ca-chart-text, #e9f4ff)" stroke="var(--ca-chart-bg, #071725)" strokeWidth="2" paintOrder="stroke">{shorten(v.name, 24)} · {formatValue(v.value)}</text></g>;
         })}
       </svg>
     </div>;
@@ -250,7 +259,7 @@ export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, 
     let running = 0;
     const data = table.map(r => { const change = asNumber(r.value); const next = running + change; const offset = Math.min(running, next); running = next; return { dimension: String(r.dimension), offset, positive: Math.max(0, change), negative: Math.max(0, -change), change }; });
     return <div role="img" aria-label={title || 'Waterfall'} style={{ width: '100%', height: chartHeight, minWidth: 0 }}>
-      <ResponsiveContainer width="100%" height="100%"><BarChart data={data} margin={{ top: 20, right: 24, left: 14, bottom: 18 }}>
+      <ResponsiveContainer width="100%" height="100%"><BarChart data={data} onClick={selectAxis} margin={{ top: 20, right: 24, left: 14, bottom: 18 }}>
         {grid}{p?.showTooltip !== false && <Tooltip contentStyle={tooltipStyle} formatter={(value, name) => name === 'offset' ? null : formatValue(value)} />}
         {p?.showXAxis !== false && <XAxis dataKey="dimension" tick={chartTick} axisLine={axisLine} tickLine={false} tickFormatter={v => shorten(v, 14)} angle={-25} textAnchor="end" height={74} />}
         {p?.showYAxis !== false && <YAxis width={64} tick={chartTick} tickFormatter={axisNumber} />}
@@ -265,7 +274,7 @@ export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, 
     const data = table.map((r, i) => ({ name: String(r.dimension), size: Math.max(0, asNumber(r.value)), fill: colors[i % colors.length] })).filter(r => r.size > 0);
     if (!data.length) return <div className="chart-empty">Treemap membutuhkan nilai positif.</div>;
     return <div role="img" aria-label={title || 'Treemap'} style={{ width: '100%', height: chartHeight, minWidth: 0 }}>
-      <ResponsiveContainer width="100%" height="100%"><Treemap data={data} dataKey="size" nameKey="name" stroke="var(--ca-chart-bg, #071725)" isAnimationActive={false}>
+      <ResponsiveContainer width="100%" height="100%"><Treemap data={data} onClick={onSelectDimension ? node=>{if(node.name!=null) onSelectDimension(String(node.name));} : undefined} dataKey="size" nameKey="name" stroke="var(--ca-chart-bg, #071725)" isAnimationActive={false}>
         {p?.showTooltip !== false && tooltip}
       </Treemap></ResponsiveContainer>
     </div>;
@@ -296,7 +305,7 @@ export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, 
     if (!normalized.hasPositive) return <div className="chart-empty">Grafik 100% membutuhkan setidaknya satu nilai positif; total semua kategori tidak boleh nol.</div>;
     const C = kind === 'stacked100' ? BarChart : AreaChart;
     return <div role="img" aria-label={title || kind} style={{ width: '100%', height: chartHeight, minWidth: 0 }}>
-      <ResponsiveContainer width="100%" height="100%"><C data={normalized.table} margin={{ top: 24, right: 24, left: 14, bottom: 18 }}>
+      <ResponsiveContainer width="100%" height="100%"><C data={normalized.table} onClick={selectAxis} margin={{ top: 24, right: 24, left: 14, bottom: 18 }}>
         {grid}{p?.showTooltip !== false && <Tooltip contentStyle={tooltipStyle} formatter={formatPercent} />}{legend}
         {p?.showXAxis !== false && <XAxis dataKey="dimension" tick={chartTick} axisLine={axisLine} tickLine={false}
           label={p?.xAxisLabel ? { value: p.xAxisLabel, position: 'insideBottom', offset: -6 } : undefined}
@@ -350,7 +359,7 @@ export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, 
             const range = max / scale - min / scale;
             const fraction = missing || !range ? 0.5 : Math.max(0, Math.min(1, (value / scale - min / scale) / range));
             const description = `${xLabel}: ${dimension}; ${yLabel}: ${name}; ${missing ? 'Tidak ada nilai' : formatValue(value)}`;
-            return <td key={dimension} aria-label={description} title={p?.showTooltip !== false ? description : undefined}
+            return <td key={dimension} {...(missing ? {} : choose(dimension))} aria-label={description} title={p?.showTooltip !== false ? description : undefined}
               style={{ ...cellStyle, background: missing ? 'transparent' : `color-mix(in srgb, ${colors[0]} ${15 + fraction * 40}%, var(--ca-chart-panel, var(--studio-panel, #0b1827)))`, textAlign: 'center' }}>
               {missing ? '—' : p?.showDataLabels ? formatValue(value) : null}
             </td>;
@@ -370,7 +379,7 @@ export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, 
       dimension, ...Object.fromEntries(keys.map((key, seriesIndex) => [key, matrix.values[dimensionIndex][seriesIndex]])),
     }));
     return <div role="img" aria-label={title || 'Radar'} style={{ width: '100%', height: chartHeight, minWidth: 0 }}>
-      <ResponsiveContainer width="100%" height="100%"><RadarChart data={data} cx="50%" cy="48%" outerRadius="68%" margin={{ top: 24, right: 40, left: 40, bottom: 24 }}>
+      <ResponsiveContainer width="100%" height="100%"><RadarChart data={data} onClick={selectAxis} cx="50%" cy="48%" outerRadius="68%" margin={{ top: 24, right: 40, left: 40, bottom: 24 }}>
         {p?.showGrid !== false && <PolarGrid stroke={gridColor} strokeOpacity={0.58} />}
         <PolarAngleAxis dataKey="dimension" tick={p?.showXAxis === false ? false : chartTick} axisLine={false} tickLine={false} tickFormatter={v => shorten(v, 18)} />
         <PolarRadiusAxis domain={[0, 'auto']} tick={p?.showYAxis === false ? false : chartTick} axisLine={false} tickLine={false}
@@ -389,7 +398,7 @@ export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, 
     const message = pareto.hasNegative ? 'Pareto tidak mendukung nilai negatif.'
       : !pareto.hasPositive ? 'Pareto membutuhkan setidaknya satu nilai positif; total semua kategori tidak boleh nol.' : null;
     return <div role="img" aria-label={title || 'Pareto'} style={{ width: '100%', height: chartHeight, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-      {message ? <div className="chart-empty" style={{ flex: 1 }}>{message}</div> : <div style={{ flex: 1, minHeight: 0 }}><ResponsiveContainer width="100%" height="100%"><ComposedChart data={pareto.data} margin={{ top: 24, right: 16, left: 14, bottom: 18 }}>
+      {message ? <div className="chart-empty" style={{ flex: 1 }}>{message}</div> : <div style={{ flex: 1, minHeight: 0 }}><ResponsiveContainer width="100%" height="100%"><ComposedChart data={pareto.data} onClick={selectAxis} margin={{ top: 24, right: 16, left: 14, bottom: 18 }}>
         {grid}{legend}
         {p?.showTooltip !== false && <Tooltip contentStyle={tooltipStyle} formatter={(value, _name, item) =>
           item.dataKey === 'cumulative' ? [formatPercent(value), 'Kumulatif'] : [formatValue(value), 'Value']} />}
@@ -413,7 +422,7 @@ export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, 
   }
   if (kind === 'composed') {
     return <div role="img" aria-label={title || kind} style={{ width: '100%', height: chartHeight, minWidth: 0 }}>
-      <ResponsiveContainer width="100%" height="100%"><ComposedChart data={table} margin={{ top: 18, right: 24, left: 14, bottom: 18 }}>
+      <ResponsiveContainer width="100%" height="100%"><ComposedChart data={table} onClick={selectAxis} margin={{ top: 18, right: 24, left: 14, bottom: 18 }}>
         {grid}{p?.showTooltip !== false && tooltip}{legend}
         {p?.showXAxis !== false && <XAxis dataKey="dimension" tick={chartTick} axisLine={axisLine} tickLine={false} tickFormatter={v => shorten(v, 14)} angle={-25} textAnchor="end" height={74} />}
         {p?.showYAxis !== false && <YAxis width={64} tick={chartTick} axisLine={false} tickLine={false} tickFormatter={axisNumber} />}
@@ -426,7 +435,7 @@ export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, 
   if (kind === 'line' || kind === 'area' || kind === 'step') {
     const C = kind === 'area' ? AreaChart : LineChart;
     return <div role="img" aria-label={title || kind} style={{ width: '100%', height: chartHeight, minWidth: 0 }}>
-      <ResponsiveContainer width="100%" height="100%"><C data={table} margin={{ top: 18, right: 24, left: 14, bottom: 18 }} onClick={state => { if (state?.activeLabel != null) onSelectDimension?.(String(state.activeLabel)); }}>
+      <ResponsiveContainer width="100%" height="100%"><C data={table} margin={{ top: 18, right: 24, left: 14, bottom: 18 }} onClick={selectAxis}>
         {grid}{p?.showTooltip !== false && tooltip}{legend}
         {p?.showXAxis !== false && <XAxis dataKey="dimension" tick={chartTick} axisLine={axisLine} tickLine={false}
           label={p?.xAxisLabel ? { value: p.xAxisLabel, position: "insideBottom", offset: -6 } : undefined} tickFormatter={v => shorten(v, 14)} angle={compact ? 0 : -25} textAnchor={compact ? "middle" : "end"} height={compact ? 30 : 74}
@@ -467,13 +476,14 @@ export function SharedChart({ kind, panel, panelPeriod, panelViewer, truncated, 
         {!horizontal && p?.showYAxis !== false && <YAxis type="number" width={columnPanel ? 35 : 64} {...(columnPanel ? compactColumnAxis(rows,p) : {})} tick={columnPanel ? panelTick : chartTick} axisLine={false}
           tickLine={false} tickFormatter={axisNumber} label={!columnPanel && p?.yAxisLabel ? { value: p.yAxisLabel, angle: -90, position: "insideLeft" } : undefined} />}
         {dataKeys.map((k, i) => <Bar key={k} name={k === 'value' ? 'Value' : k} dataKey={k}
-          onClick={(entry: { dimension?: string }) => { if (entry.dimension != null) onSelectDimension?.(String(entry.dimension)); }}
+          onClick={onSelectDimension ? (_,index)=>onSelectDimension(String(table[index].dimension)) : undefined}
           stackId={kind === 'stacked' ? 'total' : undefined}
           fill={columnPanel && i === 0 ? p.columnColor || '#00bcff' : colors[i % colors.length]}
           maxBarSize={columnPanel ? 32 : undefined}
           radius={kind === 'stacked' ? 0 : (horizontal ? [0, 3, 3, 0] : [3, 3, 0, 0])}
           barSize={kind === 'lollipop' ? 3 : undefined}
           isAnimationActive={false}>
+          {selected && table.map((row,index)=><Cell key={index} opacity={row.dimension===selected ? 1 : 0.35}/>)}
           {dataKeys.length === 1 && p?.showDataLabels && rows.length <= 250 &&
             <LabelList dataKey={k} position={horizontal ? 'right' : 'top'}
               formatter={formatValue} fontSize={axisFont} fill={muted} />}

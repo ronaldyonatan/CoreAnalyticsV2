@@ -1,0 +1,50 @@
+.dd-shell .dd-motifs {min-width:0;margin:14px 0;padding:12px;border:1px solid var(--studio-border);border-radius:12px}
+.dd-motifs legend {padding:0 6px;font-weight:600}
+.dd-motif-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,98px),1fr));gap:8px}
+.dd-shell .dd-motif-list button {display:grid;gap:7px;min-width:0;padding:5px 5px 8px;font-size:12px}
+.dd-shell .dd-motif-list button[aria-pressed=true] {box-shadow:0 0 0 2px var(--core-primary);font-weight:700}
+.dd-shell .dd-settings-dialog .dd-motifs label {display:flex;flex-direction:row;align-items:center;gap:9px;cursor:pointer;margin:14px 0 0}
+.dd-shell .dd-settings-dialog .dd-motifs input[type=checkbox] {width:16px!important;height:16px!important;min-height:0;padding:0;margin:0;accent-color:var(--core-primary)}
+.dd-swatch {position:relative;overflow:hidden;height:56px;border-radius:6px}
+.dd-shell .dd-layout .dd-canvas[data-backdrop] {background-image:none!important;isolation:isolate}
+.dd-canvas[data-backdrop]>.dd-scenery {z-index:-1}
+.dd-shell .dd-layout .dd-canvas[data-backdrop] :is(.dd-card,.dd-content-block,.dd-daily-controls)[data-sky] {background-image:none!important}
+.dd-canvas[data-backdrop] .ek-hero :is(.ek-sky),.dd-canvas[data-backdrop] .ek-hero::before,.dd-canvas[data-backdrop] .ek-hero::after {display:none}
+.dd-scenery {
+  --ink:var(--core-primary,#67d8ef);
+  --tint:color-mix(in srgb,var(--ink) 21%,transparent);
+  --fine:color-mix(in srgb,var(--ink) 10%,transparent);
+  --glint:color-mix(in srgb,var(--ink) 48%,transparent);
+  position:absolute;inset:0;overflow:hidden;pointer-events:none;
+}
+.dd-swatch .dd-scenery {--tint:var(--glint);--fine:color-mix(in srgb,var(--ink) 23%,transparent);--step:12px}
+.dd-scenery::before,.dd-scenery::after {content:"";position:absolute;inset:-6%;pointer-events:none}
+.dd-scenery[data-pattern=cosmic]::before {
+  background:radial-gradient(ellipse 60% 40% at 48% 83%,var(--tint),transparent),
+    radial-gradient(ellipse 75% 35% at 45% 105%,transparent 74%,var(--glint) 74.4%,var(--fine) 75%,transparent 83%);
+}
+.dd-scenery[data-pattern=cosmic]::after {
+  background:radial-gradient(circle at 24% 15%,var(--glint) 1px,transparent 1.5px) 0 0/var(--step,117px) 89px,
+    radial-gradient(circle at 61% 76%,var(--glint) .8px,transparent 1.4px) 0 0/73px 59px,
+    radial-gradient(circle at 78% 40%,var(--glint) .6px,transparent 1px) 0 0/41px 33px;
+}
+.dd-scenery[data-pattern=aurora]::before {
+  background:radial-gradient(ellipse 90% 64% at 12% -18%,transparent 61%,var(--tint) 80%,transparent 100%),
+    radial-gradient(ellipse 90% 80% at 100% 116%,transparent 45%,var(--tint) 68%,transparent 95%);
+}
+.dd-scenery[data-pattern=aurora]::after {background:linear-gradient(148deg,transparent 25%,var(--fine),transparent 65%)}
+.dd-scenery[data-pattern=contour]::before {
+  background:repeating-radial-gradient(ellipse 75% 58% at 18% 98%,transparent 0 calc(var(--step,32px) - 1.5px),var(--tint) var(--step,32px),transparent calc(var(--step,32px) + 1px));
+  mask-image:linear-gradient(43deg,#000,transparent 56%,#000);
+}
+.dd-scenery[data-pattern=grid]::before {
+  background:linear-gradient(to right,var(--fine) 1px,transparent 1px),linear-gradient(var(--fine) 1px,transparent 1px);
+  background-size:var(--step,44px) var(--step,44px);
+}
+.dd-scenery[data-pattern=grid]::after {background:radial-gradient(ellipse 35% 75% at 45% 20%,var(--tint),transparent)}
+@media(prefers-reduced-motion:no-preference) {
+  .dd-scenery[data-motion]:not([data-pattern=grid])::before {animation:dd-drift 28s ease-in-out infinite alternate}
+  .dd-scenery[data-motion]::after {animation:dd-shimmer 12s ease-in-out infinite alternate}
+}
+@keyframes dd-drift {from{transform:translate(-3%,-2%)}to{transform:translate(3%,2%)}}
+@keyframes dd-shimmer {from{opacity:.52;transform:translateX(-3%)}to{opacity:1;transform:translateX(3%)}}

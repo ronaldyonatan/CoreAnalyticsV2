@@ -49,8 +49,17 @@ SQL
     )
     [[ "$jobs" == 0 ]] || { echo "Worker masih sibuk. Coba kembali setelah antrean selesai."; exit 1; }
     services+=(studio-worker) ;;
+  --with-files)
+    db=(docker exec -i postgres-db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -X -w -U "$POSTGRES_USER" -d coreanalytics -At -v ON_ERROR_STOP=1')
+    jobs=$("${db[@]}" <<'SQL'
+SELECT count(*) FROM ca_studio.job_run WHERE run_status IN ('RUNNING','QUEUED');
+SQL
+    )
+    [[ "$jobs" == 0 ]] || { echo "Worker masih sibuk."; exit 1; }
+    "${db[@]}" < voice-auth-backend/migrations/149_native_pipeline_file_sources.sql
+    services+=(studio-worker) ;;
   --web-only) ;; # Existing shared plane, migrations already applied.
-  *) echo 'Usage: apply-local.sh [--web-only|--with-alerts|--with-query-worker]' >&2; exit 2 ;;
+  *) echo 'Usage: apply-local.sh [--web-only|--with-files|--with-alerts|--with-query-worker]' >&2; exit 2 ;;
 esac
 "${compose[@]}" up -d --pull never --no-deps "${services[@]}"
 curl --retry 30 --retry-delay 2 --retry-all-errors -fsS -H 'Origin: http://localhost:8080' -H 'X-Core-Organization: local' -H 'Content-Type: application/json' -d '{}' http://localhost:8080/voice-api/api/local-org/session

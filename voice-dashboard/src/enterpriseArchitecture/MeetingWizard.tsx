@@ -1,3 +1,4 @@
+import { inPtWorkspace, ptAllowed } from '../marketing/organizationTransport';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { enabled as decksEnabled } from '../presentation/decks';
 import { projectRecordDate, type ProjectRecord } from './projectRecords';
@@ -7,7 +8,7 @@ const steps = ['Jadwal', 'Peserta', 'Presentasi', 'Notulen', 'Tinjau'];
 export const reviewStep = steps.length - 1;
 
 function MeetingReview({ meeting, editing }: { meeting: ProjectRecord; editing: boolean }) {
-  const deck = decksEnabled && meeting.presentationDeck;
+  const deck = decksEnabled && ptAllowed('Meeting Presentation') && meeting.presentationDeck;
   const manual = meeting.presentationText?.trim() || /<img\b/i.test(meeting.presentationHtml || '');
   const guests = meeting.invitees ?? [];
   return <div className="ea-meeting-review">
@@ -22,7 +23,7 @@ function MeetingReview({ meeting, editing }: { meeting: ProjectRecord; editing: 
     </dl>
     <h4>Peserta undangan · {guests.length}</h4>
     {meeting.participants && <p>{meeting.participants}</p>}
-    <p>{editing ? 'Perubahan tidak mengirim ulang undangan secara otomatis.' : guests.length
+    <p>{inPtWorkspace() && !meeting.inviteOnCreate ? 'Peserta hanya dicatat. Email tidak dikirim.' : editing ? 'Perubahan tidak mengirim ulang undangan secara otomatis.' : guests.length
       ? 'Setelah disimpan, peserta berikut akan menerima undangan kalender melalui email.'
       : 'Tidak ada undangan yang akan dikirim.'}</p>
     {!!guests.length && <ul>{guests.map(g => <li key={g.email}><strong>{g.name}</strong> · {g.email}</li>)}</ul>}

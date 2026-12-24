@@ -99,10 +99,22 @@ def local_query_tables(query):
 
 def verify_local_base_tables(target, query):
     from app.connectors.sqlserver import open_readonly_connection
+    from app.services.studio_native_query_policy import native_production
     tables = local_query_tables(query)
+    production = native_production('voice-auth') or native_production('studio-worker')
+    if production:
+        from app.services.studio_source_query_sqlserver import _IDENTITY_CHECK, validate_guarded_query
+        validate_guarded_query(query, target.username)
     quote = lambda value: '[' + value.replace(']', ']]') + ']'
     with closing(open_readonly_connection(target)) as connection, closing(connection.cursor()) as cursor:
         connection.timeout = min(target.timeout, 30)
+        if production:
+            cursor.execute(_IDENTITY_CHECK)
+            row = cursor.fetchone()
+            if (not row or len(row) != 9 or not isinstance(row[0], str)
+                    or row[0].casefold() != target.username.casefold()
+                    or any(permission != 0 for permission in row[1:])):
+                raise ValueError('QUERY_EXECUTION_IDENTITY_UNSAFE')
         for schema, table in tables:
             name = (quote(schema) + '.' if schema else '') + quote(table)
             cursor.execute("SELECT o.object_id FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id "
@@ -110,4 +122,13 @@ def verify_local_base_tables(target, query):
                 "AND s.name NOT IN ('sys','INFORMATION_SCHEMA') "
                 "AND HAS_PERMS_BY_NAME(QUOTENAME(s.name)+'.'+QUOTENAME(o.name),'OBJECT','SELECT')=1", name)
             if not cursor.fetchone(): raise ValueError('QUERY_LOCAL_BASE_TABLE_REQUIRED')
+            if production:
+                # An object or column grant can exist without a database-wide grant.
+                cursor.execute("""SELECT CASE WHEN EXISTS (
+                    SELECT 1 FROM sys.fn_my_permissions(?, 'OBJECT')
+                    WHERE permission_name IN ('UPDATE','INSERT','DELETE','ALTER','CONTROL','TAKE OWNERSHIP')
+                    ) THEN 1 ELSE 0 END""", name)
+                access = cursor.fetchone()
+                if not access or access[0] != 0:
+                    raise ValueError('QUERY_EXECUTION_IDENTITY_UNSAFE')
     return tables

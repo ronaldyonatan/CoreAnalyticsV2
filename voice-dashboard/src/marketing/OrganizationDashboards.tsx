@@ -84,7 +84,20 @@ export default function OrganizationDashboards({actor,slug,name,library,t}:Scree
       datasets.set(c.asset,{dataset_id:c.asset,dataset_name:c.source,connection_id:'',connection_name:name,
         source_schema:'',source_name:c.source,access_mode:'STORED',storage_status:'READY'});
     }
-    const source:OrganizationSource={charts,datasets:[...datasets.values()],query:(chart,spec,signal)=>{
+    const source:OrganizationSource={charts,datasets:[...datasets.values()],
+      analyze:async <T,>(id:string,signal:AbortSignal,body?:object):Promise<T>=>{
+        const studio=async (params:object)=>{
+          const response=await fetch('/voice-api/api/local-org/studio',{method:'POST',credentials:'same-origin',signal,
+            headers:{'Content-Type':'application/json','X-Core-Organization':'local'},body:JSON.stringify({...params,actor,slug})});
+          if(!response.ok)throw Error('ANALYZE_DENIED');
+          return response.json();
+        };
+        if(!datasets.has(id))throw Error('ANALYZE_DENIED');
+        const state:import('./OrganizationStudio').Catalog=await studio({op:'list'});
+        const asset=state.assets.find(a=>a.id===id);
+        if(!asset?.latest||!['dataset','pipeline'].includes(asset.kind))throw Error('ANALYZE_DENIED');
+        return studio({...body,op:'analyze',id,kind:asset.kind,snapshot:asset.latest.id});
+      },query:(chart,spec,signal)=>{
       const {dimension,filters}=spec as {dimension:string;filters:unknown[]};
       return request<ChartResult>(library?'view-data':'edit-data',
         {...(library?version:{}),chart,dimension,filters},signal);

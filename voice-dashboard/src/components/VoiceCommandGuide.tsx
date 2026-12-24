@@ -130,14 +130,14 @@ export default function VoiceCommandGuide({
         aria-label="Close Voice Command Guide"
         onClick={onClose}
         className="absolute inset-0 cursor-default"
-        style={{ background: 'rgba(0, 5, 14, .78)' }}
+        style={{ background: 'var(--folder-dim)' }}
       />}
 
       <section
         className="relative z-10 flex max-h-[94vh] w-full max-w-[1180px] flex-col overflow-hidden rounded-2xl border font-mono"
         style={{
           borderColor: 'var(--core-border-strong)',
-          background: 'color-mix(in srgb, var(--core-surface-strong) 84%, transparent)',
+          background: embedded ? 'transparent' : 'var(--folder-decorated)',
           backdropFilter: 'blur(10px)',
           WebkitBackdropFilter: 'blur(10px)',
           color: 'var(--core-text)',

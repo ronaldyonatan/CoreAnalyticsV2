@@ -60,11 +60,33 @@ def validate_panel(spec):
     if not re.fullmatch(r'-?[0-9]{1,9}(,\s*-?[0-9]{1,9}){2}', panel['breaks']):
         return False
     limits = list(map(int, panel['breaks'].split(',')))
-    return (limits == sorted(set(limits)) and isinstance(panel['groups'], list)
-            and len(panel['groups']) == 2 and all(
-                fields(g, ('field', 'label', 'values', 'other', 'first', 'second',
-                           'shortA', 'shortB', 'colorA', 'colorB'), ('other',))
-                and any(v.strip() for v in g['values'].split(','))
-                and not ({v.strip().lower() for v in g['values'].split(',') if v.strip()} &
-                         {v.strip().lower() for v in g['other'].split(',') if v.strip()})
-                for g in panel['groups']))
+    groups = panel['groups']
+    if limits != sorted(set(limits)) or not isinstance(groups, list) or not 1 <= len(groups) <= 6:
+        return False
+    for g in groups:
+        if not isinstance(g, dict):
+            return False
+        if 'top' in g:
+            if (set(g) != {'field','label','top'} or type(g['top']) is not int or not 1 <= g['top'] <= 8
+                    or not fields({k:g[k] for k in ('field','label')}, ('field','label'))):
+                return False
+        elif 'categories' in g:
+            if (set(g) != {'field','label','categories'} or not isinstance(g['categories'], list)
+                    or not 1 <= len(g['categories']) <= 8
+                    or not fields({k:g[k] for k in ('field','label')}, ('field','label'))):
+                return False
+            seen, names = set(), set()
+            for item in g['categories']:
+                if not fields(item, ('label','color','values')):
+                    return False
+                values = {v.strip().lower() for v in item['values'].split(',') if v.strip()}
+                if not 1 <= len(values) <= 128 or seen & values or item['label'] in names:
+                    return False
+                seen.update(values)
+                names.add(item['label'])
+        elif not (fields(g, ('field','label','values','other','first','second','shortA','shortB','colorA','colorB'), ('other',))
+                  and any(v.strip() for v in g['values'].split(','))
+                  and not ({v.strip().lower() for v in g['values'].split(',') if v.strip()} &
+                           {v.strip().lower() for v in g['other'].split(',') if v.strip()})):
+            return False
+    return True

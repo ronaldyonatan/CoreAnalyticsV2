@@ -158,3 +158,107 @@ html[data-appearance=light] .cl-panel {--cl-cyan:#00758a;--cl-title:#075c6f;--cl
 .cl-column-fullscreen-actions button[aria-pressed=true]{border-color:var(--core-primary,#24e7fd);background:color-mix(in srgb,var(--core-primary,#24e7fd) 20%,var(--core-control,#132a3a))}
 .cl-column-fullscreen>.cl-flat-full{height:100%}
 .cl-column-fullscreen-title{position:absolute;left:20px;top:17px;z-index:2;color:var(--core-primary,#24e7fd);font:700 12px ui-monospace,monospace;letter-spacing:.05em;text-transform:uppercase}.cl-column-fullscreen-title span{color:var(--core-text-secondary,#abc)}
+
+/* The tab stays mounted when switching views. Only the body paints the motif. */
+html dialog.cl-panel-modal.cl-chart-folder {
+  --lip:36px;
+  --tab:min(320px,78%);
+  --edge:var(--core-border-strong,#41758d);
+  box-sizing:border-box;
+  padding:0;
+  background:transparent !important;
+  border:1px solid var(--edge);
+  clip-path:polygon(0 0,var(--tab) 0,calc(var(--tab) + 24px) var(--lip),100% var(--lip),100% 100%,0 100%);
+}
+.cl-chart-folder>.cl-folder-tab {
+  display:flex;align-items:center;gap:10px;
+  box-sizing:border-box;height:var(--lip);padding:0 8px 0 16px;
+  background:var(--folder-glass,var(--core-panel,#102333));
+  color:var(--core-text);font:600 13px monospace;
+}
+.cl-folder-tab::after {
+  content:"";position:absolute;left:var(--tab);top:0;width:24px;height:var(--lip);
+  background:linear-gradient(to top right,transparent 47%,var(--edge) 50%,transparent 53%);
+}
+.cl-folder-tab>span{color:var(--core-primary);font-size:18px}
+.cl-folder-tab>strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;width:calc(var(--tab) - 76px)}
+.cl-chart-folder .cl-folder-tab>button {
+  display:grid;place-items:center;width:28px;height:28px;min-height:0;
+  padding:0;border:none;background:transparent;color:inherit;font:20px monospace;cursor:pointer;border-radius:50%;
+}
+.cl-folder-tab>button:hover{background:color-mix(in srgb,currentColor 12%,transparent)}
+.cl-chart-folder>.cl-folder-body {
+  position:relative;height:calc(100% - var(--lip));overflow:hidden;
+  background:var(--folder-decorated,var(--core-panel,#102333));
+}
+.cl-folder-body::before {
+  content:"";position:absolute;left:calc(var(--tab) + 24px);right:0;top:0;
+  height:1px;background:var(--edge);pointer-events:none;z-index:10;
+}
+.cl-folder-body>.cl-column-fullscreen{background:transparent}
+
+/* Keep standalone 3D controls intact outside the dashboard folder. */
+dialog.cl-chart-folder .cl-folder-body [data-folder-close]{display:none!important}
+html[data-theme] dialog.cl-chart-folder .cl-folder-body :is(.daily-3d-shell,.cl-scene-header,.cl-three-wrap,.cl-three-header,.cl-column-fullscreen){
+  background:transparent!important;
+  backdrop-filter:none!important;
+  border-color:var(--core-border)!important;
+  color:var(--core-text)!important;
+}
+html[data-theme] dialog.cl-chart-folder .cl-scene-header>.absolute.h-px{display:none}
+html[data-theme] dialog.cl-chart-folder .cl-scene-header :is([class*="text-cyan"],[class*="text-sky"]),
+html[data-theme] dialog.cl-chart-folder .cl-three-header strong{color:var(--core-primary)!important}
+html[data-theme] dialog.cl-chart-folder .cl-scene-header span.bg-cyan-300{
+  background:var(--core-primary)!important;box-shadow:0 0 10px var(--core-primary)!important;
+}
+html[data-theme] dialog.cl-chart-folder .cl-folder-body :is(.cl-scene-header,.cl-three-header,.cl-panel-actions,.cl-column-fullscreen-actions) :is(button,.rounded-lg.border,.rounded-md.border){
+  background:color-mix(in srgb,var(--core-panel) 76%,transparent)!important;
+  border-color:var(--core-border-strong)!important;color:var(--core-text)!important;box-shadow:none!important;
+}
+html[data-theme] dialog.cl-chart-folder .cl-folder-body :is(.cl-scene-header,.cl-three-header,.cl-panel-actions,.cl-column-fullscreen-actions) button:is(:hover,[aria-pressed=true]){
+  color:var(--core-primary)!important;border-color:var(--core-primary)!important;
+}
+
+html[data-theme] dialog.cl-chart-folder .cl-folder-body .cl-scene-header :is(.demography-filter-panel,.daily-revenue-filter-panel) button[aria-pressed=true]{
+  background:var(--core-primary)!important;color:var(--core-bg)!important;
+  border-color:var(--core-primary)!important;
+  box-shadow:0 0 10px color-mix(in srgb,var(--core-primary) 28%,transparent)!important;
+  font-weight:900;text-decoration:underline;text-underline-offset:3px;
+}
+.cl-three-header,.cl-three-header div{flex-wrap:wrap;align-items:center}
+.cl-slice-period select{padding:6px 9px;border-radius:7px;background:var(--core-panel);color:var(--core-text);border:1px solid var(--core-border-strong);font:inherit}
+html[data-theme] dialog.cl-chart-folder .cl-folder-body .cl-three-header .cl-slice-period button[aria-pressed=true]{background:var(--core-primary)!important;color:var(--core-bg)!important}
+.dd-period-view{display:flex;flex-direction:column;height:100%;min-height:0}
+.dd-period-view>.dx-inline{flex:1;min-height:0}
+.dd-period-content{flex:1;min-height:0;overflow:auto;position:relative}
+.dd-period-content .cl-expand{display:none!important}
+.dd-period-tools{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:10px;font:600 12px system-ui;color:var(--core-text)}
+.dd-period-tools :is(input,button){color:inherit;background:var(--core-panel);border:1px solid var(--core-border-strong);border-radius:8px;padding:6px 10px;cursor:pointer}
+.dd-period-tools button[aria-pressed=true]{background:var(--core-primary);color:var(--core-bg)}
+.dd-period-tools :disabled{opacity:.55;cursor:default}
+.dd-period-view>.dd-period-tools{justify-content:flex-end;padding:8px 16px;font:700 11px ui-monospace,monospace}
+.dd-period-tools>strong{margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:48%;letter-spacing:.14em;text-transform:uppercase;color:var(--core-primary)}
+.dd-period-tools>input{width:76px;text-align:center;font:inherit}
+.dd-month-strip{margin:0 14px 10px;padding:9px;border-radius:10px;border:1px solid var(--core-border);background:color-mix(in srgb,var(--core-primary) 6%,transparent);text-align:center;color:var(--core-text);font:700 10px ui-monospace,monospace;letter-spacing:.1em}
+.dd-month-strip>div{display:flex;justify-content:center;flex-wrap:wrap;gap:6px}
+.dd-month-strip button,.dd-month-strip b{font:inherit;letter-spacing:inherit;background:var(--core-panel);color:inherit;border:1px solid var(--core-border-strong);border-radius:7px;padding:6px 9px;min-width:40px;cursor:pointer}
+.dd-month-strip button:hover{border-color:var(--core-primary)}
+.dd-month-strip button[aria-pressed=true]{color:var(--core-bg);background:var(--core-primary);text-decoration:underline;text-underline-offset:3px;box-shadow:0 0 12px color-mix(in srgb,var(--core-primary) 26%,transparent)}
+.dd-month-strip small{display:block;margin-top:9px;color:var(--core-muted)}
+.dd-month-strip b{color:var(--core-text);padding:3px 9px;cursor:default}
+.dd-period-content :is(.cl-scene-header,.cl-three-header){display:none!important}
+.dd-period-view>.dd-period-tools{padding:14px 18px 10px;gap:9px}
+.dd-period-tools>strong{font-size:14px;letter-spacing:.2em}
+.dd-period-tools>strong::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:currentColor;box-shadow:0 0 12px currentColor;margin-right:10px}
+.dd-period-tools>button{height:34px;white-space:nowrap;letter-spacing:.09em}
+.dd-period-tools>.dd-rotate,.dd-period-tools>button[aria-expanded]{font-size:10px;padding-inline:13px}
+.dd-period-tools>.dd-rotate[aria-pressed=true]{background:transparent;color:var(--core-primary)}
+.dd-period-tools>.dd-mode,.cl-panel-scene button.cl-flat-switch{min-width:92px;padding-inline:16px;white-space:nowrap;flex-shrink:0;box-sizing:border-box}
+.dd-preview-period{align-self:center;margin:0 0 10px;padding:5px 14px;background:var(--core-panel);border:1px solid var(--core-border-strong);border-radius:7px;font:700 9px monospace;letter-spacing:.12em;color:var(--core-primary);cursor:pointer}
+.dd-month-strip>button{float:right;margin-top:4px}
+
+.cl-segments,.cl-mix-legend,.cl-band-legend {flex-wrap:wrap;max-height:6em;overflow:auto}
+.cl-segments {justify-content:center}
+.cl-segments button {overflow-wrap:anywhere;max-width:100%}
+.cl-mix-legend span {flex-basis:64px}
+.cl-panel-editor summary[draggable] {cursor:grab}

@@ -1,9 +1,11 @@
 /** Shared Chart Library contract. Existing dashboards can migrate via adapters. */
 export type ChartKind = 'calendar_combo' | 'profile_mix' | 'filter_dropdown' | 'filter_date' | 'column' | 'bar' | 'line' | 'area' | 'stacked' | 'grouped' | 'pie' | 'donut' | 'kpi' | 'table' | 'composed' | 'treemap' | 'radial' | 'lollipop' | 'waterfall' | 'waffle' | 'funnel' | 'bullet' | 'stacked100' | 'area100' | 'heatmap' | 'radar' | 'pareto' | 'step' | 'cumulative_line' | 'cumulative_bar' | 'variance' | 'slope' | 'combo' | 'progress';
 export type ChartAggregation = 'count' | 'sum' | 'avg' | 'min' | 'max';
-export type ChartFilterOperator = 'eq' | 'neq' | 'contains' | 'gt' | 'gte' | 'lt' | 'lte';
+export type ChartFilterOperator = 'eq' | 'neq' | 'contains' | 'gt' | 'gte' | 'lt' | 'lte'
+  | 'profile_in' | 'profile_rest' | 'profile_band' | 'profile_set' | 'profile_exclude';
 export type ChartFilter = { column: string; operator: ChartFilterOperator; value: string };
 export type ChartProperties = {
+  intelligence?: import('../executiveModel').Rules;
   calendarGrain?: 'day' | 'week' | 'month';
   columnStyle?: 'standard' | 'compact';
   pie3dStyle?: 'bars' | 'pie';
@@ -18,6 +20,10 @@ export type ChartProperties = {
   negativeParentheses: boolean; fontSize: number; chartHeight: number;
   gaugeTarget: number; noDataMessage: string; colorDirection: 'normal' | 'reverse';
   fullscreen3d: boolean;
+  showFullscreenMonth?: boolean;
+  showFullscreenYtd?: boolean;
+  followDashboardPeriod?: boolean;
+  fullscreenDateColumn?: string;
   orientation: 'vertical' | 'horizontal';
   trendStyle: 'linear' | 'smooth' | 'step';
   trendMarkers: boolean;

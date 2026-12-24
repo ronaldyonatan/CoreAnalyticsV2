@@ -1,5 +1,7 @@
 /* quartz: theme values only. Component structure belongs to design-system. */
-[data-theme="quartz"] {
+[data-theme="quartz"],
+[data-theme="lyra-dawn"],
+[data-theme="aureum-eclipse"] {
   --core-bg: #edf8fc;
   --core-bg-secondary: #dfeff5;
   --core-surface: rgba(247, 252, 254, 0.98);

@@ -1,10 +1,12 @@
+import {useContext} from 'react';
+import {FullscreenDrill} from './ExpandablePanel';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import DailyRevenueChart from '../../components/DailyRevenueChart';
 import DemographyChart from '../../components/DemographyChart';
 import {useTheme} from '../../theme/ThemeContext';
 import {Chart3DBoundary} from '../chart3d/Chart3DBoundary';
-import {MultiPanel3D} from './MultiPanel3D';
-import {calendarAxes, calendarData, calendarMonths, calendarWeeks, profileBands} from './panelConfig';
+import {Profile3D,MultiPanel3D} from './MultiPanel3D';
+import {fullscreenFilters, calendarAxes, calendarData, calendarMonths, calendarWeeks, profileBands} from './panelConfig';
 import type {CalendarConfig, PanelPeriod, ProfileConfig, PieConfig} from './panelConfig';
 import type {ChartProperties, ChartResultRow} from './chartTypes';
 
@@ -25,6 +27,7 @@ function canRenderScene() {
 }
 
 export function PanelFullscreen({panel,rows,title,properties,period,tab,setTab,mode,close,renderFlat}:Props) {
+  const drill=useContext(FullscreenDrill);
   const {isStaticTheme}=useTheme();
   const [webgl]=useState(canRenderScene);
   const [three,setThree]=useState(!isStaticTheme && properties?.fullscreen3d!==false);
@@ -63,10 +66,10 @@ export function PanelFullscreen({panel,rows,title,properties,period,tab,setTab,m
     }
   };
 
-  const flat=(notice?:string)=><div className={'cl-panel cl-flat-full cl-'+panel.type}>
+  const flat=(notice?:string)=>drill&&!mode?<>{drill(close,notice?undefined:()=>setThree(true),preview)}</>:<div className={'cl-panel cl-flat-full cl-'+panel.type}>
     {!mode && <div className="cl-panel-actions">
       {!notice && <button type="button" onClick={()=>setThree(true)}>3D</button>}
-      <button type="button" aria-label={'Tutup '+title} onClick={close}>×</button>
+      <button type="button" aria-label={'Tutup '+title} data-folder-close="" onClick={close}>×</button>
     </div>}
     {notice && <small role="status">{notice}</small>}
     {preview && <small>{preview.month}{ytd?' · YTD':''}</small>}
@@ -74,14 +77,25 @@ export function PanelFullscreen({panel,rows,title,properties,period,tab,setTab,m
   </div>;
   if (mode ? mode==='2d' : !three) return flat();
   if (!webgl) return flat('WebGL 2 tidak tersedia. Grafik ditampilkan dalam 2D.');
-  const controls=!mode && <button type="button" className="cl-flat-switch" onClick={()=>setThree(false)}>2D</button>;
+  const controls=!mode && <button type="button" className="cl-flat-switch" onClick={()=>setThree(false)}>{drill?'2D Drill':'2D'}</button>;
+  const filters=fullscreenFilters(panel.type,properties);
   const common={
     isLoaded:true, isFullscreen:true, selectedYear:year, selectedMonth, isPeriodLoading:pending,
-    onExpand:close, onMonthChange:period ? (m:number)=>void changePeriod(m,ytd) : undefined,
+    onExpand:close, onMonthChange:period && filters.month ? (m:number)=>void changePeriod(m,ytd) : undefined,
   };
   let scene:ReactNode;
+    const periodControls=period&&selectedMonth&&(filters.month||filters.ytd)?
+      <div className="cl-slice-period" role="group" aria-label="Periode grafik">
+        {filters.month?<label>Bulan <select aria-label="Bulan grafik" value={selectedMonth} disabled={pending}
+          onChange={e=>void changePeriod(Number(e.target.value),ytd)}>
+          {['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'].map((name,i)=>
+            <option key={name} value={i+1}>{name} {year}</option>)}
+        </select></label>:<span>{month}</span>}
+        {filters.ytd&&<button type="button" aria-pressed={ytd} disabled={pending}
+          onClick={()=>void changePeriod(selectedMonth,!ytd)}>{ytd?'✓ YTD':'YTD'}</button>}
+      </div>:null;
   if (panel.type==='pie' || panel.type==='donut') {
-    scene=<MultiPanel3D panel={panel} rows={data} title={title} controls={controls} close={close} pieStyle={properties?.pie3dStyle ?? 'bars'}/>;
+    scene=<MultiPanel3D panel={panel} rows={data} title={title} controls={<>{periodControls}{controls}</>} close={close} pieStyle={properties?.pie3dStyle ?? 'bars'}/>;
   } else if (panel.type==='calendar_combo' && properties?.calendarGrain && properties.calendarGrain!=='day') {
     const points=properties.calendarGrain==='month' ? monthly?.data : calendar ? calendarWeeks(calendar.data) : undefined;
     if (!points) return flat('Tidak ada data untuk periode ini.');
@@ -94,14 +108,19 @@ export function PanelFullscreen({panel,rows,title,properties,period,tab,setTab,m
       dailyData={calendar.data.map(d=>({day:d.day,adm:d.bar0,sur:d.bar1,rev:d.line}))}
       presentation={{title:title.replace(/\s+on$/i,''),controls,bars:panel.bars,line:panel.line,unit:panel.unit,axes:calendarAxes(calendar.data)}}/>;
   } else if (panel.type==='profile_mix') {
+    const groups=panel.groups.filter(g=>'values' in g);
+    if(groups.length!==2||panel.groups.length!==2){
+      scene=<Profile3D {...{panel,tab,setTab,title}} rows={data} controls={<>{periodControls}{controls}</>}/>;
+    }else{
     const second=profileBands(data,panel,1);
     const bands=profileBands(data,panel,0).map((b,i)=>({
       label:b.label,male:b.first,female:b.second,newPatient:second[i].first,returningPatient:second[i].second,
     }));
     scene=<DemographyChart {...common} ytdActive={ytd}
-      onYtdToggle={()=>{if(selectedMonth) void changePeriod(selectedMonth,!ytd);}}
+      onYtdToggle={period && filters.ytd && selectedMonth ? ()=>void changePeriod(selectedMonth,!ytd) : undefined}
       donutMode={tab===0?'gender':'patient_type'} onDonutModeChange={value=>setTab(value==='gender'?0:1)}
-      presentation={{title,controls,bands,groups:panel.groups,subtitle:panel.subtitle,distribution:panel.distribution}}/>;
+      presentation={{title,controls,bands,groups,subtitle:panel.subtitle,distribution:panel.distribution}}/>;
+    }
   } else return flat('Jenis chart belum didukung.');
   return <Chart3DBoundary fallback={flat('Tampilan 3D tidak tersedia. Grafik ditampilkan dalam 2D.')}>
     <div className="cl-panel-scene daily-tracking-expanded-chart" aria-busy={pending}>

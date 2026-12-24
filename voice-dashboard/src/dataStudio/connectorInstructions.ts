@@ -71,7 +71,7 @@ export function connectorInstructions(type: string, language: SpotlightLanguage)
       purpose = t('Gunakan untuk melihat daftar tabel dan contoh data di Google BigQuery dengan akun layanan.', 'Browse tables and sample records in Google BigQuery using a service account.');
       source('Cloud reports', 'demo-clinic-01', 'daily_reports',
         t('Salin ID proyek Google Cloud yang memuat data. Periksa ID jika nama tampilan proyek berbeda.', 'Copy the Google Cloud project ID for the data. Check the ID if the display name differs.'),
-        t('Isi ID dataset di dalam proyek tersebut. Pilih tabel setelah koneksi berhasil.', 'Enter the dataset ID inside that project. Choose the table after connecting.'));
+        t('Opsional. Kosongkan untuk memilih dataset saat membuat sumber data.', 'Optional. Leave blank to choose the dataset after connecting.'));
       form.login_username = 'reader@demo-clinic-01.iam.gserviceaccount.com';
       usage = t('Akses terbatas pada daftar dan pratinjau tabel sesuai izin akun layanan. Eksekusi SQL BigQuery dan ETL belum tersedia.', 'Table lists and previews depend on service account access. BigQuery SQL jobs and ETL are unavailable here.');
       break;

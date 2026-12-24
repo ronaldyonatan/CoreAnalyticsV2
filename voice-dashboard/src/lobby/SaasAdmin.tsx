@@ -1,3 +1,5 @@
+import OrganizationFeatures, {type Features} from './OrganizationFeatures';
+import {dedicated,tenantRoot,tenantHeaders,tenantUrl} from '../marketing/dedicated';
 import { coreConfirm } from '../components/coreDialog';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Activity, Building2, Cpu, Database, RefreshCw, Search, ShieldCheck, Users} from 'lucide-react';
@@ -16,8 +18,8 @@ type Resources = {workers:number; readers:number; workerLimit:number; readerLimi
   services:Record<string,{cpu:number;ram:number}>};
 type Overview = {organizations:Org[]; plans:Record<string,Limits>;
   sample:{sampled_at:string; resources:Resources|null}|null};
-const url = '/voice-api/api/studio/saas-admin';
-const getOptions = {credentials:'include',cache:'no-store'} as const;
+const url = dedicated ? tenantRoot+'registry' : '/voice-api/api/studio/saas-admin';
+const getOptions = {headers:dedicated?tenantHeaders:undefined,credentials:'include',cache:'no-store'} as const;
 const GiB = 1024**3;
 
 export function AdminButton({open}:{open:(rect:DOMRect)=>void}) {
@@ -31,6 +33,48 @@ export function AdminButton({open}:{open:(rect:DOMRect)=>void}) {
   },[]);
   return allowed ? <button type="button" className="studio-header-button lobby-tool-label" title="SaaS Admin" aria-label="SaaS Admin" onClick={e=>open(e.currentTarget.getBoundingClientRect())}>
     <ShieldCheck size={16} aria-hidden/><span>SaaS Admin</span></button> : null;
+}
+
+type Registration = {features?:Features;slug:string; name:string; admin:string; domain:string; created:string};
+
+export function OrganizationRegistry({en}:{en:boolean}) {
+  const [rows,setRows]=useState<Registration[]>();
+  const [revision,reload]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    fetch(url,{...getOptions,signal:controller.signal}).then(async response=>{
+      const result=response.ok && await response.json();
+      if(!controller.signal.aborted)setRows(Array.isArray(result?.organizations)?result.organizations:[]);
+    }).catch(()=>{if(!controller.signal.aborted)setRows([]);});
+    return ()=>controller.abort();
+  },[revision]);
+  return <section className="sa-console">
+    <header className="sa-row"><div><small>COREANALYTICS / PRODUCTION</small>
+      <h2>{dedicated?(en?'Switch organization':'Pindah organisasi'):(en?'Organization onboarding':'Persiapan organisasi')}</h2></div>
+      <button disabled={!rows} onClick={()=>{setRows(undefined);reload(n=>n+1);}}><RefreshCw size={15}/>{en?'Refresh':'Muat ulang'}</button>
+    </header>
+    {!rows?<p role="status">{en?'Checking access…':'Memeriksa akses…'}</p>:!rows.length?
+      <p role="alert">{en?'Organization unavailable. Check your access.':'Organisasi tidak tersedia. Periksa akses Anda.'}</p>:
+      rows.map(org=><div key={org.slug} className="sa-body">
+        <article className="sa-box">
+          <div className="sa-row"><h3>{org.name}</h3><small>{new Date(org.created).toLocaleDateString(en?'en-GB':'id-ID',{timeZone:'Asia/Jakarta',dateStyle:'long'})}</small></div>
+          <div className="sa-resources"><strong><ShieldCheck size={18}/>{en?'Internal admin':'Admin internal'}</strong>{org.admin}</div>
+          <div className="sa-resources"><strong><Database size={18}/>{dedicated?(en?'Dedicated database':'Database terpisah'):(en?'Private schema':'Skema terpisah')}</strong>{org.slug}</div>
+          <p>{en?'This organization starts empty. Existing accounts, datasets and Telegram settings stay in the original installation.':'Organisasi ini dimulai kosong. Akun, dataset, dan pengaturan Telegram tetap di instalasi asal.'}</p>
+          {dedicated&&org.features&&<OrganizationFeatures features={org.features} name={org.name} slug={org.slug} en={en}/>}
+        </article>
+        {dedicated ? <aside className="sa-box">
+          <small>{en?'INTERNAL ACCESS':'AKSES INTERNAL'}</small>
+          <h3>{org.domain}</h3>
+          <p>{en?'No owner assigned. Only approved members can sign in.':'Owner belum ditunjuk. Hanya anggota yang disetujui dapat masuk.'}</p>
+          <button type="button" onClick={()=>location.replace(tenantUrl+'&scope=internal')}>{en?'Open organization':'Masuk organisasi'} →</button>
+        </aside> : <aside className="sa-box"><small>{en?'PENDING ACTIVATION':'MENUNGGU AKTIVASI'}</small>
+          <h3>{en?'Owner not assigned':'Owner belum ditunjuk'}</h3>
+          <p>{org.domain} · {en?'Unverified domain':'Domain belum diverifikasi'}</p>
+          <p>{en?'Member login, invitations and Data Studio are disabled for this organization.':'Login anggota, undangan, dan Data Studio belum aktif untuk organisasi ini.'}</p>
+        </aside>}
+      </div>)}
+  </section>;
 }
 
 function bytes(size?:number|null) {

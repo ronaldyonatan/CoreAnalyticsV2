@@ -137,7 +137,7 @@ function ActivityWizard({ initial, kpis, onSave, onCancel }: {
   </section>;
 }
 
-export default function EnterpriseArchitecture({ authorizedRoutes, onExit, userId, userName, preparing = false, intro = false, returning }: { authorizedRoutes: string[]; onExit: () => void; userId?: string; userName?: string; preparing?: boolean; intro?: boolean; returning?: 'travel' | 'handoff' | null }) {
+export default function EnterpriseArchitecture({ authorizedRoutes, organizationName, onExit, userId, userName, preparing = false, intro = false, returning }: { authorizedRoutes: string[]; organizationName?: string; onExit: () => void; userId?: string; userName?: string; preparing?: boolean; intro?: boolean; returning?: 'travel' | 'handoff' | null }) {
   const { language } = useSpotlightLanguage();
   const en = language === 'en';
   const { isStaticTheme } = useTheme();
@@ -221,9 +221,10 @@ export default function EnterpriseArchitecture({ authorizedRoutes, onExit, userI
       { transformOrigin: '0 0', transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`, opacity: .55 },
       { transformOrigin: '0 0', transform: 'translate(0, 0) scale(1)', opacity: 1 },
     ], { duration: 467, easing: 'cubic-bezier(.22,.72,.2,1)', fill: 'both' });
+    const shade = getComputedStyle(dialog, '::backdrop');
     const backdrop = dialog.animate([
       { backgroundColor: 'rgba(0,5,14,0)', backdropFilter: 'blur(0px)' },
-      { backgroundColor: 'rgba(0,5,14,.72)', backdropFilter: 'blur(6px)' },
+      { backgroundColor: shade.backgroundColor, backdropFilter: shade.backdropFilter },
     ], { duration: 467, easing: 'cubic-bezier(.22,.72,.2,1)', fill: 'both', pseudoElement: '::backdrop' });
     planAnimations.current = [panel, backdrop];
   }, [planEditor, motion, isStaticTheme]);
@@ -331,7 +332,7 @@ export default function EnterpriseArchitecture({ authorizedRoutes, onExit, userI
   return <section ref={shell} className="ea-shell" data-motion={!paused ? 'on' : 'off'} data-preparing={preparing || undefined} data-intro={intro || undefined} data-returning={returning || undefined} aria-label="Enterprise Architecture" aria-hidden={preparing || undefined}>
     <div className="ea-atmosphere" aria-hidden="true"><div className="ea-meteors"><i /><i /><i /></div></div>
     <main className="ea-main" ref={scroll}>
-      <header className="ea-toolbar"><span className="ea-kicker">Enterprise Architecture</span><div className="ea-actions lobby-command-tools lobby-quick-tools">
+      <header className="ea-toolbar"><span className="ea-kicker">Enterprise Architecture{organizationName&&<small className="ea-organization">{organizationName}</small>}</span><div className="ea-actions lobby-command-tools lobby-quick-tools">
         <label>{en ? 'RKAT year' : 'Tahun RKAT'}<select value={year} onChange={e => { setYear(Number(e.target.value)); setPlanEditor(false); setPlan(null); setKpi(null); setActivity(null); setUnitStep(0); }}>
           {Array.from({ length: 5 }, (_, i) => start + i).map(y => <option key={y}>{y}</option>)}</select></label>
         <div className="ea-toolbar-icons">
